@@ -73,6 +73,16 @@ function turnError(error: unknown, fallback: string): ProviderError {
   );
 }
 
+function userInput(text: string, parts?: RunProviderInput['parts']) {
+  return (
+    parts?.map((part) =>
+      part.type === 'image'
+        ? { type: 'image', url: 'data:' + part.mime + ';base64,' + part.data }
+        : { ...part, text_elements: [] },
+    ) ?? [{ type: 'text', text }]
+  );
+}
+
 export async function runCodex(
   input: RunProviderInput,
   workspace: Workspace,
@@ -757,11 +767,7 @@ export async function runCodex(
     input.confirmHardware?.();
     const started = await request('turn/start', {
       threadId: id,
-      input: input.parts?.map((part) =>
-        part.type === 'image'
-          ? { type: 'image', url: 'data:' + part.mime + ';base64,' + part.data }
-          : { ...part, text_elements: [] },
-      ) ?? [{ type: 'text', text: input.prompt }],
+      input: userInput(input.prompt, input.parts),
       cwd: workspace.root,
       approvalPolicy,
       approvalsReviewer,
@@ -799,7 +805,7 @@ export async function runCodex(
         });
         if (result.status !== 'applied') throw Error('Reviewer change unavailable');
       });
-    input.onSteer(async (message: string) => {
+    input.onSteer(async (message, parts) => {
       await ready;
       if (settled || threadId === undefined || turnId === undefined) {
         throw new ProviderError('failed', 'Codex turn is no longer active', 'codex');
@@ -807,7 +813,7 @@ export async function runCodex(
       await request('turn/steer', {
         threadId,
         expectedTurnId: turnId,
-        input: [{ type: 'text', text: message }],
+        input: userInput(message, parts),
       });
     });
     await Promise.race([ready, finished]);

@@ -18,7 +18,7 @@ You'll also want [Claude Code](https://code.claude.com/docs) or the [Codex CLI](
 
 ## What it does
 
-- **Runs many threads at once.** Each one can work in [its own Git worktree](docs/workspaces.md), see [what the others are changing](docs/coordination.md) and wait for one to finish.
+- **Runs many threads at once.** Threads in [separate Git worktrees](docs/workspaces.md) can edit the same files in parallel. [See where edits overlap or steer a thread](docs/coordination.md) while it works.
 - **Builds teams.** In [Swarm](docs/swarm.md), several agents split a task and report to a lead. In **Review**, one agent checks another's work. **Zerg** is for when subtlety has failed you.
 - **Keeps you in charge.** Approve commands one by one in Ask mode, steer an agent in the middle of a turn, or stop it.
 - **Waits so you don't have to.** [Schedule work](docs/schedules.md), run it overnight, or sleep until a usage limit resets.

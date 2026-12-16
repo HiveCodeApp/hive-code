@@ -696,10 +696,10 @@ export async function runClaude(
     if (input.signal.aborted) throw cancelled();
     const ready = setup();
     ready.catch(() => undefined);
-    input.onSteer(async (message: string) => {
+    input.onSteer(async (message, parts) => {
       await ready;
       if (settled) throw new ProviderError('failed', 'Claude run is no longer active', 'claude');
-      const uuid = sendUser(message);
+      const uuid = sendUser(message, parts);
       if (uuid === undefined) throw new ProviderError('failed', 'Claude run is no longer active', 'claude');
       pendingSteers.add(uuid);
       // A steer that lands after the final result still has to be answered before the run ends.

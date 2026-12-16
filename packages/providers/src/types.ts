@@ -35,6 +35,7 @@ export type ProviderEvent =
   | ProviderUsage;
 
 export type InputPart = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string };
+export type Steer = (message: string, parts?: InputPart[]) => Promise<void>;
 
 export interface RunProviderInput {
   parts?: InputPart[];
@@ -64,7 +65,7 @@ export interface RunProviderInput {
     eligibleForAuto?: () => boolean,
   ) => Promise<boolean>;
   onFinalText?: (text: string) => void;
-  onSteer: (callback: (message: string) => Promise<void>) => void;
+  onSteer: (callback: Steer) => void;
 }
 
 export function automatic(input: RunProviderInput) {
