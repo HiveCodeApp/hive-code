@@ -9,6 +9,7 @@ import { Dj } from './Dj';
 import { Film, directFilm } from './Film';
 import { Sky } from './Sky';
 import { SetList } from './SetList';
+import type { DraftVideo } from './task';
 import { useVideoSource } from './videos';
 import { Player } from './player';
 import { RhythmRun } from './run';
@@ -21,13 +22,17 @@ type Props = {
   flight: Flight;
   sound: ArcadeSound;
   held: boolean;
-  draftVideo?: (url: string) => void;
+  draftVideo?: DraftVideo;
 };
 const format = (n: number) => n.toLocaleString('en-US');
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const countIn = (run: RhythmRun) => Math.max(0, Math.ceil((run.readyAt - run.time) / beat(run.song)));
 const rating = (run: RhythmRun) =>
   run.feedback && run.time - run.feedback.time < 0.62 ? run.feedback.rating : '';
+function timing(offset: number) {
+  const ms = Math.round(Math.abs(offset) * 1000);
+  return ms ? ms + ' ms ' + (offset < 0 ? 'early' : 'late') : 'Right on time';
+}
 
 export default function RooftopRhythm({ session, flight, held, sound, draftVideo }: Props) {
   const [run] = useState(() => (session.run ??= new RhythmRun()));
@@ -40,6 +45,7 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
   const visuals = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const board = useRef<HTMLCanvasElement>(null);
+  const inputs = useRef(new Map<string, Lane>());
   const progress = useRef<HTMLDivElement>(null);
   const start = useRef<HTMLButtonElement>(null);
   const resume = useRef<HTMLButtonElement>(null);
@@ -63,6 +69,7 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
   }
   function pause() {
     run.pause();
+    inputs.current.clear();
     listen();
     update();
   }
@@ -75,6 +82,7 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
     if (held) return;
     listen();
     fail('');
+    inputs.current.clear();
     if (resuming) run.resume();
     else run.start();
     if (song.id === 'video') player.video(sound, song, run.time, video.current!, videoError);
@@ -86,11 +94,24 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
     fail('');
     update();
   }
-  function press(lane: Lane) {
+  function press(lane: Lane, source: string) {
     if (held || run.phase !== 'playing') return;
     const t = player.time();
     if (t === undefined) return;
+    const down = inputs.current;
+    const active = [...down.values()].includes(lane);
+    down.set(source, lane);
+    if (active) return;
     run.hit(lane, t);
+    update();
+  }
+  function release(source: string) {
+    const down = inputs.current;
+    const lane = down.get(source);
+    if (lane === undefined) return;
+    down.delete(source);
+    if (run.phase !== 'playing' || [...down.values()].includes(lane)) return;
+    run.release(lane, player.time() ?? run.time);
     update();
   }
 
@@ -108,7 +129,7 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
     const lane = directions.findIndex((name) => event.key === 'Arrow' + name);
     if (playing && lane >= 0) {
       event.preventDefault();
-      if (!event.repeat) press(lane as Lane);
+      if (!event.repeat) press(lane as Lane, event.key);
     } else if (
       (playing || paused) &&
       (event.code === 'KeyP' || (event.code === 'Space' && event.target === stage.current))
@@ -120,6 +141,7 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
       }
     }
   });
+  const keyup = useEffectEvent((event: KeyboardEvent) => release(event.key));
 
   useLayoutEffect(() => {
     const quiet = () => pause();
@@ -127,14 +149,17 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
       if (document.hidden) quiet();
     };
     const keys = (event: KeyboardEvent) => keydown(event);
+    const lift = (event: KeyboardEvent) => keyup(event);
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
     const motion = () => setFilm(!preference.matches);
     preference.addEventListener('change', motion);
     document.addEventListener('keydown', keys);
+    document.addEventListener('keyup', lift);
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('blur', quiet);
     return () => {
       document.removeEventListener('keydown', keys);
+      document.removeEventListener('keyup', lift);
       document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('blur', quiet);
       preference.removeEventListener('change', motion);
@@ -254,11 +279,22 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
                 onPointerDown={(e) => {
                   if (e.button === 0) {
                     e.preventDefault();
-                    press(i as Lane);
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    press(i as Lane, 'pointer' + e.pointerId);
                   }
                 }}
+                onPointerUp={(e) => release('pointer' + e.pointerId)}
+                onPointerCancel={(e) => release('pointer' + e.pointerId)}
+                onLostPointerCapture={(e) => release('pointer' + e.pointerId)}
+                onKeyDown={(e) => {
+                  if (e.key !== ' ' && e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (!e.repeat) press(i as Lane, e.key);
+                }}
                 onClick={(e) => {
-                  if (e.detail === 0) press(i as Lane);
+                  if (e.detail !== 0) return;
+                  press(i as Lane, 'tap');
+                  release('tap');
                 }}
               />
             ))}
@@ -294,11 +330,11 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
                 text={
                   count
                     ? 'Get ready'
-                    : verdict === 'Great' || verdict === 'Good'
-                      ? run.feedback!.offset! > 0
-                        ? 'Late'
-                        : 'Early'
-                      : ''
+                    : verdict && run.feedback?.offset !== undefined && verdict !== 'Miss'
+                      ? timing(run.feedback.offset)
+                      : verdict === 'Dropped'
+                        ? 'Hold to the end'
+                        : ''
                 }
               />
             </small>
@@ -311,7 +347,16 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
             </small>
             <h2>Paused</h2>
             <p>
-              <RuntimeText text={error || 'Press the matching arrow when it reaches the outlined key.'} />
+              <RuntimeText
+                text={
+                  error ||
+                  (run.holds.size
+                    ? 'Press ' +
+                      [...run.holds.keys()].map((lane) => directions[lane]).join(' + ') +
+                      ' again during the count-in and hold to the end of the ribbon.'
+                    : 'Match each arrow to its outline. Hold through a ribbon while you tap other lanes.')
+                }
+              />
             </p>
             <button ref={resume} className="rr-primary" onClick={() => begin(true)}>
               <Play size={17} fill="currentColor" />
@@ -377,9 +422,9 @@ export default function RooftopRhythm({ session, flight, held, sound, draftVideo
       <div className="rush-keys rr-controls">
         <Volume sound={sound} quiet onChange={update} />
         <span className="rr-instructions">
-          Press <b>← ↓ ↑ →</b> or tap a lane as the arrows line up.
+          Press <b>← ↓ ↑ →</b> or tap a lane. Hold through each ribbon.
         </span>
-        <span className="rr-hint">Tap as arrows line up.</span>
+        <span className="rr-hint">Tap arrows. Hold ribbons.</span>
         <button
           aria-label={filmLabel}
           data-tip={filmLabel}

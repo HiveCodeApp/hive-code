@@ -1011,11 +1011,12 @@ export async function serve(
         if (req.method === 'POST') return send(200, engine.savePersonal(section, body));
         return send(405, 'Read or save a setting.');
       }
-      if (web && (path === '/api/extensions' || path.startsWith('/api/extensions/')))
-        return web.extensionRequest({
+      if (web?.ownerRoute(path))
+        return await web.ownerRequest({
           path,
           method: req.method,
           body,
+          threads: () => engine.list,
           extensions,
           updating: closed || draining,
           broadcast,

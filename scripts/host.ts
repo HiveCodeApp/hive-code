@@ -21,7 +21,7 @@ const result = await build({
 const notices = createNotices(process.cwd());
 for (const path of Object.keys(result.metafile.inputs)) {
   if (
-    /^(?:apps\/(?:web|desktop|mobile)\/|apps\/server\/src\/(?:web|extensions)\.ts$|packages\/extensions\/)/.test(
+    /^(?:apps\/(?:web|desktop|mobile)\/|apps\/server\/src\/(?:web|extensions|rhythm-import)\.ts$|packages\/extensions\/|packages\/contracts\/src\/rhythm\.ts$)/.test(
       path,
     )
   )

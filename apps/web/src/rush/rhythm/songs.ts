@@ -4,6 +4,7 @@ export const directions = ['Left', 'Down', 'Up', 'Right'] as const;
 export const levels = ['Easy', 'Normal', 'Hard'] as const;
 export type Level = (typeof levels)[number];
 export type Lane = 0 | 1 | 2 | 3;
+export type Step = { time: number; lane: Lane; end?: number };
 
 export type VideoSong = {
   id: 'video';
@@ -122,17 +123,26 @@ export function bars(song: Song) {
     // Cut to half time on the bridge, then resolve to the tonic.
     const steps = last ? 'L.DuU...' : drop ? 'U.l.R.d.' : pattern;
     const lead = last ? [melody[0], chord[1] + 12, chord[0] + 36] : drop ? [melody[0], melody[2]] : melody;
-    return { chord, steps, lead, chorus, drop, last, bar };
+    // Sustain the downbeat in the second half of each two-bar phrase.
+    // Leave an eighth note free before a repeat of the same arrow.
+    const repeat = steps.toUpperCase().indexOf(steps[0], 1);
+    const sustain =
+      last || (!drop && bar % 2 === 0) ? 0 : Math.min(drop ? 3 : 2.5, repeat < 0 ? 4 : (repeat - 1) / 2);
+    return { chord, steps, lead, chorus, drop, last, bar, sustain };
   });
 }
 
 export function chart(song: Track, level: Level) {
-  const notes: { time: number; lane: Lane }[] = [];
+  const notes: Step[] = [];
   if (song.id === 'video') {
     if (song.map) {
       const difficulty = levels.indexOf(level) + 1;
-      for (const [ms, direction, minimum] of song.map.notes)
-        if (minimum <= difficulty) notes.push({ time: ms / 1000, lane: 'LDUR'.indexOf(direction) as Lane });
+      for (const [ms, direction, minimum, hold] of song.map.notes) {
+        if (minimum > difficulty) continue;
+        const note: Step = { time: ms / 1000, lane: 'LDUR'.indexOf(direction) as Lane };
+        if (hold) note.end = (ms + hold) / 1000;
+        notes.push(note);
+      }
       return notes;
     }
     // Follow the calibrated beat grid for the entire file. Rotate and mirror
@@ -145,16 +155,21 @@ export function chart(song: Track, level: Level) {
       const bar = Math.floor(i / 8);
       const index = 'LDUR'.indexOf(patterns[bar % 4][i % 8].toUpperCase());
       const lane = (Math.floor(bar / 4) % 2 ? 3 - index : index) as Lane;
-      notes.push({ time, lane });
+      const note: Step = { time, lane };
+      const end = time + (level === 'Easy' ? 1 : 1.5) * beat(song);
+      if (i % 16 === 8 && end <= song.seconds - 0.3) note.end = end;
+      notes.push(note);
     }
     return notes;
   }
-  for (const { steps, bar } of bars(song)) {
+  for (const { steps, bar, sustain } of bars(song)) {
     for (const [i, step] of [...steps].entries()) {
       if (step === '.' || (level === 'Easy' && i % 4) || (level === 'Normal' && step !== step.toUpperCase()))
         continue;
       const lane = 'LDUR'.indexOf(step.toUpperCase()) as Lane;
-      notes.push({ time: (4 * bar + i / 2) * beat(song), lane });
+      const note: Step = { time: (4 * bar + i / 2) * beat(song), lane };
+      if (i === 0 && sustain) note.end = note.time + (level === 'Easy' ? 1 : sustain) * beat(song);
+      notes.push(note);
     }
   }
   return notes;

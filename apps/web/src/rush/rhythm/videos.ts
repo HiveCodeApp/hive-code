@@ -1,16 +1,17 @@
 import { useLayoutEffect, type RefObject } from 'react';
+import { maxVideoBytes } from '../../../../../packages/contracts/src/rhythm.ts';
 import { levels, type VideoSong } from './songs.ts';
 import { recordKey } from './run.ts';
 import { estimateTempo } from './tempo.ts';
 import { parseMap } from './map.ts';
 
-export const maxVideoBytes = 250 * 1024 * 1024;
+export { maxVideoBytes };
 export const validDuration = (s: number) => s >= 5 && s <= 600;
 export const validTempo = (bpm: number, first: number, seconds: number) =>
   bpm >= 60 && bpm <= 200 && first >= 0 && first <= seconds - 1;
 
-// Keep blobs in the current browser profile. They never pass through the
-// project service, the desktop bridge, chat attachments or a remote provider.
+// The library lives in this profile. Only an explicitly requested agent
+// import reads files from the local service. The library is never uploaded.
 function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     const open = indexedDB.open('hive-rooftop-rhythm', 1);
@@ -61,6 +62,8 @@ export async function savedVideos(): Promise<VideoSong[]> {
 }
 
 export const saveVideo = (video: VideoSong) => transaction('readwrite', (store) => store.put(video));
+export const addVideo = (video: VideoSong) => transaction('readwrite', (store) => store.add(video));
+export const hasVideo = (key: string) => transaction('readonly', (store) => store.getKey(key));
 export async function removeVideo(video: VideoSong) {
   await transaction('readwrite', (store) => store.delete(video.key));
   resetScores(video);
@@ -86,6 +89,37 @@ export function useVideoSource(ref: RefObject<HTMLVideoElement | null>, file?: B
       URL.revokeObjectURL(url);
     };
   }, [ref, file]);
+}
+
+export async function measureVideo(media: HTMLVideoElement) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), 15000);
+  function waitFor(event: 'loadedmetadata' | 'seeked') {
+    return new Promise<void>((resolve, reject) => {
+      const fail = () => reject(Error('Couldn’t read this video. Try another MP4 or WebM.'));
+      signal.addEventListener('abort', fail, { once: true });
+      media.addEventListener('error', fail, { signal, once: true });
+      media.addEventListener(event, () => resolve(), { once: true, signal });
+    });
+  }
+  try {
+    if (media.readyState < 1) await waitFor('loadedmetadata');
+    if (media.duration === Infinity) {
+      // Some WebM recordings omit the duration. Force a seek to the end
+      // so the decoder measures the final timestamp.
+      const seeked = waitFor('seeked');
+      media.currentTime = 1e6;
+      await seeked;
+      media.currentTime = 0;
+    }
+    if (!media.videoWidth || !validDuration(media.duration))
+      throw Error('Use a playable video between 5 seconds and 10 minutes.');
+    return media.duration;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 
 export async function analyze(file: Blob) {

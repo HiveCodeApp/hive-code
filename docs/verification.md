@@ -261,7 +261,7 @@ Run from the checkout using the local demo and Playwright Chromium. Execute one 
 
 ```sh
 pnpm typecheck
-pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts
 pnpm exec tsx scripts/extensions.ts check examples/extensions/constellations.json
 pnpm exec tsx scripts/extensions.ts check examples/extensions/local-builds.json
 pnpm desktop:build

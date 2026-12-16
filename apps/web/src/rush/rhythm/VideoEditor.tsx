@@ -4,6 +4,7 @@ import { RuntimeText } from '../../RuntimeCheck';
 import { levels, type VideoSong } from './songs.ts';
 import {
   analyze,
+  measureVideo,
   removeVideo,
   resetScores,
   saveVideo,
@@ -67,36 +68,20 @@ export function VideoEditor({
     if (!active) preview.current?.pause();
   }, [active]);
 
-  async function read(measured = false) {
+  async function read() {
     const media = preview.current!;
-    if (!measured && media.duration === Infinity) {
-      // Some local WebM files omit duration metadata. Seeking to the end
-      // lets the decoder measure the final timestamp.
-      media.addEventListener(
-        'seeked',
-        () => {
-          if (!current.current) return;
-          media.currentTime = 0;
-          void read(true);
-        },
-        { once: true },
-      );
-      media.currentTime = 1e6;
-      return;
-    }
-    if (!media.videoWidth || !validDuration(media.duration)) {
-      setError('Use a playable video between 5 seconds and 10 minutes.');
-      return;
-    }
-    setSeconds(media.duration);
-    if (song.map) {
-      try {
-        const map = parseMap(song.map, media.duration);
+    try {
+      const measured = await measureVideo(media);
+      if (!current.current) return;
+      setSeconds(measured);
+      if (song.map) {
+        const map = parseMap(song.map, measured);
         setTip('Timed map · ' + map.notes.length + ' steps across three levels');
         setBusy(false);
-      } catch (error) {
-        setError((error as Error).message);
+        return;
       }
+    } catch (error) {
+      if (current.current) setError((error as Error).message);
       return;
     }
     if (existing) return;
