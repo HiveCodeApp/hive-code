@@ -164,6 +164,11 @@ export class Store {
     }
     return versions;
   }
+  private rollback() {
+    // SQLite may already have rolled back on a full disk or I/O failure.
+    // A second ROLLBACK would replace the original error.
+    if (this.db.isTransaction) this.db.exec('ROLLBACK');
+  }
   // A specialist and its saved notes must be forgotten together.
   personalTransaction<T>(action: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -172,7 +177,7 @@ export class Store {
       this.db.exec('COMMIT');
       return result;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      this.rollback();
       throw error;
     }
   }
@@ -431,7 +436,7 @@ export class Store {
       this.db.exec('COMMIT');
       this.revision = revision;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      this.rollback();
       throw error;
     }
   }
@@ -493,7 +498,7 @@ export class Store {
       this.db.exec('COMMIT');
       this.revision = revision;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      this.rollback();
       throw error;
     }
   }

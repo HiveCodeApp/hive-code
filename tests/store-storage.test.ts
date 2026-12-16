@@ -35,6 +35,52 @@ function diskBytes(path: string) {
   );
 }
 
+for (const operation of ['write', 'receive', 'personal'] as const) {
+  test(`a full database preserves the SQLite error and earlier data during ${operation}`, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'hive-page-limit-'));
+    const filePath = join(dir, 'project.sqlite');
+    let store = new Store(filePath);
+    t.after(() => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    });
+    const saved = thread('saved');
+    store.write([saved], 'create', ['original', 'create', saved.id]);
+    const revision = store.revision;
+    const context = store.context();
+    // Limit this connection only. A real SQLITE_FULL can end the transaction
+    // automatically, unlike a trigger that aborts a single statement.
+    const db = store['db'];
+    const pages = Number(db.prepare('PRAGMA page_count').get()!.page_count);
+    db.exec('PRAGMA max_page_count=' + pages);
+    const file = attachment('oversized', 256 * 1024);
+    const next = thread('new', file);
+    const attempt = () => {
+      if (operation === 'write')
+        store.write([next], 'create', ['retry', 'create', next.id], undefined, [file]);
+      else if (operation === 'receive')
+        store.receive([next], [{ ...file.ref, data: file.data }], store.schema, 3);
+      else
+        store.personalTransaction(() => store.saveContext({ ...context, notes: 'x'.repeat(file.ref.size) }));
+    };
+    assert.throws(attempt, { errcode: 13 });
+    assert.equal(db.isTransaction, false);
+    assert.deepEqual(store.read(), [saved]);
+    assert.equal(store.revision, revision);
+    assert.deepEqual(store.context(), context);
+    assert.equal(store.receipt('original')?.result, saved.id);
+    assert.equal(store.receipt('retry'), undefined);
+    assert.equal(store.attachment(file.ref.id), undefined);
+    store.close();
+    store = new Store(filePath);
+    assert.deepEqual(store.read(), [saved]);
+    assert.equal(store.receipt('retry'), undefined);
+    store.write([next], 'create', ['retry', 'create', next.id], undefined, [file]);
+    assert.equal(store.receipt('retry')?.result, next.id);
+    assert.equal(store.storage().attachmentCount, 1);
+  });
+}
+
 test('in-memory storage counts stored bytes once, including files shared by queued turns', (t) => {
   const store = new Store(':memory:');
   t.after(() => store.close());
