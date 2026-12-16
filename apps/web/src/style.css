@@ -1246,8 +1246,27 @@ pre {
 .thread-worktree {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   padding-inline: 5px;
+}
+.thread-worktree > span {
+  margin-left: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thread-worktree > span {
+    interpolate-size: allow-keywords;
+    width: auto;
+    transition: width 180ms ease-out, margin-left 180ms ease-out, opacity 160ms ease-out;
+  }
+}
+/* Match the compact worktree picker without removing its accessible text. */
+@container composer (width < 490px) {
+  .thread-worktree > span {
+    width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
 }
 .thread-controls button {
   min-height: 32px;

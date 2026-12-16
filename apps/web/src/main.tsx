@@ -3006,7 +3006,8 @@ function App() {
                               className="thread-worktree"
                               data-tip="This thread edits its own Git worktree. Its changes stay separate from the project folder until you integrate them."
                             >
-                              <GitFork size={14} /> Own worktree
+                              <GitFork size={14} />
+                              <span>Own worktree</span>
                             </span>
                           )}
                           {t.status === 'sleeping' && !t.waitFor && (
