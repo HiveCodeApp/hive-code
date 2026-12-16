@@ -23,7 +23,7 @@ export function useSidebarProjects(ready: boolean) {
     let next: ProjectThreads | HostProjects;
     if (desktop) {
       next = await desktop.projectThreads!();
-      if (next.threads.some((t) => t.copy?.repo)) {
+      if (desktop.computers?.start || next.threads.some((t) => t.copy?.repo)) {
         const choices = await desktop.projects().catch(() => undefined);
         if (choices)
           next = {

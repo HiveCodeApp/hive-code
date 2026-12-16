@@ -14,6 +14,7 @@ export function CopyReader({
   close,
   theme,
   notice,
+  actions,
   children,
 }: {
   row: ProjectThread;
@@ -22,6 +23,7 @@ export function CopyReader({
   close: () => void;
   theme: ReactNode;
   notice: ReactNode;
+  actions: ReactNode;
   children: (thread: Thread) => ReactNode;
 }) {
   const [result, set] = useState<ThreadCopy | string>();
@@ -79,19 +81,25 @@ export function CopyReader({
           <div className="chat-notices">
             <ChatAlerts inactive={false}>{notice}</ChatAlerts>
           </div>
-          <div className="copy-caption">
-            <span>
-              Read-only copy · {name} · Saved {copyAge(copy?.at ?? row.copy!.seen, now)}
-            </span>
-            {copy && copy.family.length > 1 && (
-              <Dropdown
-                aria-label="Team member"
-                value={member}
-                onChange={(id) => startTransition(() => select(id))}
-                options={copy.family.map((t) => ({ value: t.id, label: t.id === row.id ? 'Lead' : t.title }))}
-              />
-            )}
-          </div>
+          <ViewTransition default="thread-heading">
+            <div className="copy-caption">
+              <span>
+                Read-only copy · {name} · Saved {copyAge(copy?.at ?? row.copy!.seen, now)}
+              </span>
+              {copy && copy.family.length > 1 && (
+                <Dropdown
+                  aria-label="Team member"
+                  value={member}
+                  onChange={(id) => startTransition(() => select(id))}
+                  options={copy.family.map((t) => ({
+                    value: t.id,
+                    label: t.id === row.id ? 'Lead' : t.title,
+                  }))}
+                />
+              )}
+              {actions}
+            </div>
+          </ViewTransition>
           <div className="log" key={member}>
             <section className="timeline">
               {thread ? (

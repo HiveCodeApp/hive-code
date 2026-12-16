@@ -11,7 +11,7 @@ import { apiPath, fadePage, projectDesktop } from './api';
 import { ChatNotice, ConnectionNotice } from './ChatNotice';
 import './computers.css';
 
-const phases = {
+export const phases = {
   connected: 'Connected',
   connecting: 'Connecting…',
   reconnecting: 'Reconnecting…',

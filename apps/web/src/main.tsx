@@ -2,7 +2,9 @@ import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
 import { HostPicker, changeProject, projectStatus } from './HostProjects';
 import { ComputerSwitcher, useComputers, computerName, openComputer, ComputerNotice } from './Computers';
-import { ownerOf } from './computerProjects';
+import { useChatMoves, usePlacement } from './ChatMoves';
+import { hostProjectId } from '../../../packages/contracts/src/host-projects';
+import { ownerOf, moveLabel, placementError, placementProject } from './computerProjects';
 import { CopyReader } from './CopyReader';
 import { projectDesktop, apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
@@ -107,6 +109,8 @@ import {
   Menu,
   Mic,
   Monitor,
+  Ellipsis,
+  LoaderCircle,
   Moon,
   Pencil,
   RefreshCw,
@@ -528,6 +532,9 @@ function App() {
     [snapshotOnline, setOnline] = useState(false),
     [error, fail] = useState('');
   const computers = useComputers();
+  const moves = useChatMoves(computers, fail);
+  const placement = usePlacement(computers);
+  const [placing, setPlacing] = useState(false);
   const current = computers?.computers.find((c) => c.current);
   const online = snapshotOnline && (!current || current.phase === 'connected');
   const rhythm = useRhythmImports(online && !locked ? state?.threads : undefined);
@@ -890,6 +897,7 @@ function App() {
     if (state?.history?.focus !== undefined) stream.current?.refresh();
   }, [selected, state?.history?.focus]);
   const t = state?.threads.find((x) => x.id === selected);
+  const blockedByMove = !!t && moves.busy(t.parent ?? t.id);
   const loadingHistory =
     !!t && (t.historyDeferred || (state?.history?.focus !== undefined && state.history.focus !== selected));
   const timeline = useMemo(
@@ -1182,6 +1190,35 @@ function App() {
     const signature = JSON.stringify([command, files?.map((f) => f.id)]);
     let accepted = false;
     try {
+      const recovery = book.current;
+      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
+      // A retry with an unresolved local receipt must go back to the same service.
+      if (
+        command.kind === 'create' &&
+        placement &&
+        !previouslyUnconfirmed &&
+        !uncertain.current.has(signature)
+      ) {
+        const reason = placementError(placement.list, placement.choice, moves.here, !!files?.length);
+        if (reason) return fail(reason);
+        if (!files?.length) {
+          const project = sidebar.projects.find((p) => p.current);
+          if (!project) return fail('Could not find this project. Try again.');
+          setPlacing(true);
+          try {
+            const reply = await window.hiveDesktop!.computers!.start!({
+              kind: 'start',
+              computer: placement.choice,
+              project: placementProject(project),
+              command,
+            });
+            if (!reply.ok) return fail(reply.reason);
+            if (!reply.here) return { id: reply.thread, elsewhere: true };
+          } catch {
+            return fail('Could not confirm delivery. Check the other computer before trying again.');
+          }
+        }
+      }
       let payload = command;
       if (files?.length && (command.kind === 'create' || command.kind === 'send')) {
         try {
@@ -1191,8 +1228,6 @@ function App() {
           return;
         }
       }
-      const recovery = book.current;
-      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
       let key: string;
       try {
         key = recovery
@@ -1262,6 +1297,7 @@ function App() {
         'Delivery unconfirmed. Check the thread before retrying. Sending the same command again here will reuse its receipt.',
       );
     } finally {
+      setPlacing(false);
       if (move && !accepted) setMoving(undefined);
       sending.current = false;
       wait(false);
@@ -1624,6 +1660,7 @@ function App() {
   };
   const submit = async () => {
     if (
+      blockedByMove ||
       editorThread !== selected ||
       missingThread ||
       loadingHistory ||
@@ -1702,7 +1739,7 @@ function App() {
           },
       attachments.files,
     );
-    if (result) rhythm.submitted(draft, result.id);
+    if (result && !result.elsewhere) rhythm.submitted(draft, result.id);
     if (result && unchanged()) {
       setModes((old) => {
         const next = { ...old };
@@ -1727,7 +1764,7 @@ function App() {
         resetContext();
         setSeparateDraft(false);
         setSchedule(undefined);
-        if (latestDraft.current.selected === '') navigate(result.id);
+        if (!result.elsewhere && latestDraft.current.selected === '') navigate(result.id);
       }
     }
   };
@@ -1851,7 +1888,7 @@ function App() {
       threads={state.threads}
       navigate={navigate}
       send={send}
-      pending={pending || !online || loadingHistory}
+      pending={pending || !online || loadingHistory || blockedByMove}
       reviewDraft={!!reviews['team:' + t.id]}
       draft={drafts['team:' + t.id] ?? ''}
       write={(text) => setDrafts((prev) => ({ ...prev, ['team:' + t.id]: text }))}
@@ -1920,10 +1957,13 @@ function App() {
     }
   };
   const target = context.target;
-  const menuThread = target && rows.find((t) => t.id === target.id);
+  const menuThread =
+    target && (rows.find((t) => t.id === target.id) ?? (target.id === t?.id ? t : undefined));
+  const copyOwner = copyRow?.copy && ownerOf(computers, copyRow.copy.host);
   const threadRow = (x: SidebarThread) => {
     const remote = 'project' in x;
-    const machine = machineName(remote ? x : undefined);
+    const progress = moves.progress(x.id);
+    const machine = progress ? moveLabel(progress, computers!) : machineName(remote ? x : undefined);
     const name = remote
       ? (x.copy?.projectName ?? sidebar.projects.find((p) => p.id === x.project)?.name)
       : threadProject;
@@ -2002,7 +2042,9 @@ function App() {
               <span className="thread-footer">
                 <span className="thread-machine" data-tip={machine}>
                   <Monitor size={13} />
-                  <span>{machine}</span>
+                  <ViewTransition default="thread-heading">
+                    <span>{machine}</span>
+                  </ViewTransition>
                 </span>
                 {!remote && !x.parent && x.provider !== 'demo' && (
                   <span className="thread-lead" data-tip={'Lead · ' + names[x.provider]}>
@@ -2041,7 +2083,9 @@ function App() {
             {compact && multiple && (
               <span className="thread-machine compact-computer" data-tip={machine}>
                 <Monitor size={12} />
-                <span>{machine}</span>
+                <ViewTransition default="thread-heading">
+                  <span>{machine}</span>
+                </ViewTransition>
               </span>
             )}
             {compact && name && (
@@ -2076,11 +2120,16 @@ function App() {
   };
   return (
     <div className="app" data-browser-project={tabProject ?? undefined} style={chatTextStyle(chatText)}>
+      {moves.dialog}
       {target && menuThread && (
         <ThreadMenu
           key={target.opened}
           target={target}
           thread={menuThread}
+          destinations={
+            moves.busy(target.id) ? [] : moves.destinations.map((c) => ({ id: c.id, name: computerName(c) }))
+          }
+          continueOn={(to) => moves.run({ kind: 'move', thread: target.id, from: moves.here, to })}
           projects={sidebar.projects}
           close={context.close}
           disabled={'project' in menuThread ? dictating : pending || !online}
@@ -2316,12 +2365,43 @@ function App() {
               key={copyRow.id}
               row={copyRow}
               name={machineName(copyRow)}
+              actions={
+                copyOwner &&
+                copyOwner.id !== moves.here && (
+                  <div className="computer-actions">
+                    {copyOwner.phase === 'connected' && hostProjectId.safeParse(copyRow.project).success && (
+                      <button
+                        className="gold"
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() =>
+                          void openComputer(copyOwner.id, copyRow.project, copyRow.id).catch((e) =>
+                            fail(e.message),
+                          )
+                        }
+                      >
+                        Open on {computerName(copyOwner)}
+                      </button>
+                    )}
+                    {window.hiveDesktop?.computers?.move && (
+                      <button
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() =>
+                          moves.run({ kind: 'move', thread: copyRow.id, from: copyOwner.id, to: moves.here })
+                        }
+                      >
+                        Continue here
+                      </button>
+                    )}
+                  </div>
+                )
+              }
               menu={() => showMenu(true)}
               close={() => viewCopy()}
               theme={theme}
               notice={
                 <>
                   {connection}
+                  {moves.notice(copyRow.id)}
                   <ChatNotice timerKey={error} dismiss={() => fail('')}>
                     {error && <div role="alert">{error}</div>}
                   </ChatNotice>
@@ -2422,6 +2502,18 @@ function App() {
           >
             <GitBranch size={16} />
           </button>
+          {t && !t.parent && moves.destinations.length > 0 && (
+            <ViewTransition default="thread-heading">
+              <button
+                aria-label="Thread actions"
+                data-tip="Thread actions"
+                aria-haspopup="menu"
+                onClick={(e) => context.header(t.id, e.currentTarget, !e.detail)}
+              >
+                <Ellipsis size={17} />
+              </button>
+            </ViewTransition>
+          )}
           <TerminalButton />
           {t && !activeThread && !t.retired && !t.handoff && !t.pairedRound && t.status !== 'sleeping' && (
             <button
@@ -2493,6 +2585,7 @@ function App() {
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
               {connection}
+              {moves.notice(t?.parent ?? selected)}
               <ChatNotice>
                 {looksLikeSecret(editorDraft) && (
                   <div role="status">
@@ -3191,6 +3284,7 @@ function App() {
                     )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
+                    {!selected && placement?.picker(pending)}
                     <div className="composer-project-slot">
                       {canSwitch ? (
                         <button
@@ -3231,19 +3325,25 @@ function App() {
                         <button
                           key={stopThread ? 'stop' : 'send'}
                           className="submit"
-                          aria-label={stopThread ? stopLabel : 'Send'}
+                          aria-busy={(placing && !selected) || undefined}
+                          aria-label={
+                            placing && !selected ? 'Starting chat' : stopThread ? stopLabel : 'Send'
+                          }
                           data-tip={
-                            !online
-                              ? 'Disconnected · commands paused'
-                              : stopThread
-                                ? stopLabel
-                                : destinationMachine
-                                  ? 'Send to ' + destinationMachine.name
-                                  : activeThread
-                                    ? 'Queue follow-up'
-                                    : 'Send'
+                            placing && !selected
+                              ? 'Starting chat…'
+                              : !online
+                                ? 'Disconnected · commands paused'
+                                : stopThread
+                                  ? stopLabel
+                                  : destinationMachine
+                                    ? 'Send to ' + destinationMachine.name
+                                    : activeThread
+                                      ? 'Queue follow-up'
+                                      : 'Send'
                           }
                           disabled={
+                            blockedByMove ||
                             editorThread !== selected ||
                             !!missingThread ||
                             loadingHistory ||
@@ -3259,7 +3359,10 @@ function App() {
                           {stopThread ? (
                             <Square size={15} fill="currentColor" rx={3} />
                           ) : (
-                            <ArrowUp size={19} />
+                            <span className="send-icon">
+                              <ArrowUp size={19} />
+                              {placement && !selected && <LoaderCircle className="starting-chat" size={18} />}
+                            </span>
                           )}
                         </button>
                       )}

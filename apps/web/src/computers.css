@@ -144,3 +144,88 @@
 .copy-header > span {
   flex: 1;
 }
+.tools .runs-on {
+  max-width: 190px;
+  font-size: 12px;
+  gap: 5px;
+  padding: 6px 8px;
+}
+.runs-label,
+.runs-on > svg:first-of-type {
+  order: -1;
+  color: var(--muted);
+  flex: none;
+}
+.runs-on > svg:first-of-type {
+  display: none;
+}
+@media (width < 1050px) {
+  .tools .runs-on {
+    max-width: 120px;
+  }
+  .runs-label {
+    display: none;
+  }
+  .runs-on > svg:first-of-type {
+    display: block;
+  }
+}
+.copy-caption .computer-actions {
+  margin-left: auto;
+  min-width: 0;
+}
+.copy-caption .computer-actions button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.copy-confirm {
+  max-width: 410px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.copy-confirm .computer-actions {
+  justify-content: flex-end;
+}
+.send-icon {
+  display: grid;
+  place-items: center;
+}
+.send-icon svg {
+  grid-area: 1 / 1;
+}
+.submit[aria-busy] .send-icon svg:first-child,
+.starting-chat {
+  opacity: 0;
+}
+.submit[aria-busy] .starting-chat {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .send-icon svg {
+    transition: opacity 150ms ease-out;
+  }
+  .submit[aria-busy] .starting-chat {
+    animation: chat-spin 1s linear infinite;
+  }
+}
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@container composer (width < 435px) {
+  .runs-on .dropdown-value,
+  .runs-on > svg:last-child {
+    display: none;
+  }
+  .tools .runs-on {
+    padding-inline: 7px;
+  }
+}
+.chat-notice .move-status strong {
+  display: block;
+}
+.chat-notice .move-status .computer-actions {
+  margin-top: 6px;
+}

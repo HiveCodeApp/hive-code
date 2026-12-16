@@ -19,7 +19,15 @@ In the desktop app, open **Settings → Computers**. Enter an SSH destination su
 
 Select the computer at the bottom of the sidebar to switch computers or see machine activity. **Make preferred** chooses where Hive opens. Removing a connection leaves everything on the server. **Settings → Machines** still manages paired computers that take individual tasks.
 
+In a new chat, **Runs on** remembers your last choice on this device. **Auto** starts on your preferred computer unless it’s busy or can’t run the chat. You can also pick a connected computer. With attachments, choose **Auto** or the computer you’re viewing to send there. The first chat in a project can take a few minutes while Hive gets the files ready.
+
+To move a chat and its agents, right-click the chat or open **Thread actions** in its header. Choose **Continue on…** and a computer. Hive stops safely, copies the chat and files, then opens the chat there. You can follow the move in the sidebar or the chat. If the connection drops, Hive can wait for it to return. If the move fails, choose **Try again** or **Dismiss**.
+
 Each chat lists the computer that runs it. Select a chat to open it there. While that computer is offline, you can read the last saved copy. If you lose the connection during a turn, work continues on the server and Hive tries to reconnect. The project filter groups chats from the same GitHub repository.
+
+In a saved copy, choose **Open on** followed by the computer’s name to return to the live chat, or **Continue here** to move it. If the computer is offline, check the saved time before confirming. Newer work stays on a separate branch when the other computer returns.
+
+To connect an account on another computer, switch to it, open **Settings → Accounts & models → Accounts**, select the account and choose **Sign in**. Follow the prompts in the terminal.
 
 To stop sharing a project’s chats, open that project and choose **Settings → Computers → Keep on this PC** (on a server, **Keep on this computer**). Hive removes existing copies on the other computers. See [how shared chats work](computers.md).
 
