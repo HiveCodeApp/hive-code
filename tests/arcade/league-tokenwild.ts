@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import type { ArcadeCheck } from './check.ts';
 
 const check: ArcadeCheck = async ({ page, dialog, search, grid, back, button }) => {
-  // The first frame and input can each span several seconds on software WebGL.
-  // Give both games the same allowance as the opening match.
+  // Exercise the real renderers in their lower-load modes. Shader uploads
+  // and the first input can still take several frames on software WebGL.
   page.setDefaultTimeout(45_000);
+  await page.evaluate(() => {
+    localStorage.setItem('tokenwild.options', JSON.stringify({ quality: 'eco' }));
+    localStorage.setItem('rush-league-2', JSON.stringify({ detail: 'speed' }));
+  });
   const tokens = () => page.evaluate(() => JSON.parse(localStorage.getItem('tokenwild.save')!).game.tokens);
   for (const mode of ['village', 'court', 'field', 'restore']) {
     const village = mode === 'village' || mode === 'restore';
