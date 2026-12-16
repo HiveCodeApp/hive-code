@@ -165,6 +165,7 @@ import { Changes } from './Changes';
 import { Arcade, type ArcadeHandle } from './rush/Arcade';
 import { useRhythmImports } from './rush/rhythm/useRhythmImports';
 import { useDictation } from './Dictation';
+import { ariaShortcut, formatShortcut, useShortcutActions, useShortcuts } from './shortcuts';
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
 import './style.css';
@@ -191,16 +192,20 @@ function subscribeTerminal(listener: () => void) {
   window.addEventListener('hive-terminal', listener);
   return () => window.removeEventListener('hive-terminal', listener);
 }
+function shortcutTip(label: string, keys: string[]) {
+  return keys.length ? label + ' · ' + formatShortcut(keys) : label;
+}
 function TerminalButton() {
+  const { terminal } = useShortcuts();
   const shown = useSyncExternalStore(subscribeTerminal, () => root.hasAttribute('data-terminal-visible'));
   if (!window.hiveDesktop?.terminal) return null;
   return (
     <button
       className="terminal-button"
-      data-tip={(shown ? 'Hide' : 'Show') + ' terminal · Ctrl+`'}
+      data-tip={shortcutTip(shown ? 'Hide terminal' : 'Show terminal', terminal)}
       aria-pressed={shown}
       aria-label="Terminal"
-      aria-keyshortcuts="Control+`"
+      aria-keyshortcuts={ariaShortcut(terminal)}
       onClick={() => window.hiveDesktop?.terminal?.()}
     >
       <SquareTerminal size={16} />
@@ -525,6 +530,8 @@ function DraftNotice({ reason, done, team }: { reason?: DraftReview; done: () =>
 }
 
 function App() {
+  const shortcuts = useShortcuts();
+  const searchField = useRef<HTMLInputElement>(null);
   // A model list that loads can give an alias its version: draw every model name again.
   const modelRevision = useSyncExternalStore(subscribeModelNames, modelNamesVersion);
   const [keepHere, setKeepHere] = useState(false);
@@ -1148,28 +1155,87 @@ function App() {
   const streamingMessage =
     t?.active && t.status === 'running' && last?.role === 'assistant' ? last : undefined;
   const showAccounts = manageAccounts || (!entered && !state?.accounts.some((a) => a.connected));
+  const projectUnavailable =
+    missingProject ||
+    (sidebar.host &&
+      tabProject !== null &&
+      !sidebar.projects.some((p) => p.current && 'open' in p && p.open));
+  const moves = useChatMoves(computers, fail, moveBlocker);
+  const blockedByMove = !!t && moves.busy(t.parent ?? t.id);
+  const workspaceReady =
+    !!state && !state.checkingAccounts && !locked && !replacement && !showAccounts && !projectUnavailable;
+  const composerReady =
+    workspaceReady &&
+    !copyRow &&
+    !blockedByMove &&
+    editorThread === selected &&
+    !loadingHistory &&
+    !t?.handoff &&
+    !t?.pairedRound &&
+    !t?.retired;
+  const voiceBlocked =
+    !composerReady || !online || pending || savingPermission || !!reviewRequired || !!missingThread;
+  type VoiceDraft = { id: string; text: string; files?: DraftFile[] };
+  const originalVoiceDraft = useRef<VoiceDraft>(undefined);
+  const voiceSubmission = useRef<VoiceDraft>(undefined);
+  const appendVoice = (id: string, text: string, sendNow = false) => {
+    const transcript = spellDraft(text, dictionary?.entries ?? []);
+    const append = (before: string) => [before, transcript].filter(Boolean).join(' ');
+    setDrafts((d) => ({ ...d, [id]: append(d[id]) }));
+    const original = originalVoiceDraft.current;
+    if (sendNow && original?.id === id && transcript.trim())
+      voiceSubmission.current = { ...original, text: append(original.text) };
+  };
   const {
     busy: dictating,
+    toggleDictation,
+    sendDictation,
     controls,
     message: voiceMessage,
     dismissMessage: dismissVoice,
     destination,
   } = useDictation({
+    shortcuts,
     chatNotices: true,
     draftId: selected,
     hasDraft,
-    disabled: !!copyRow || !state || showAccounts || !!t?.retired || pending || !!replacement,
+    disabled: !composerReady || pending,
+    sendDisabled: voiceBlocked,
+    onRequestSend: () => {
+      originalVoiceDraft.current = { id: selected, text: draft, files: attachments.drafts[selected] };
+    },
     locked: locked || !!replacement,
-    onText: (id, text) =>
-      setDrafts((d) => ({
-        ...d,
-        [id]: [d[id], spellDraft(text, dictionary?.entries ?? [])].filter(Boolean).join(' '),
-      })),
+    onText: appendVoice,
+    onSend: (id, text) => appendVoice(id, text, true),
+  });
+  // Keep an editable transcript on any intervening edit or navigation, even if
+  // the user returns to the same thread before the recognizer finishes.
+  useLayoutEffect(() => {
+    const files = attachments.drafts[selected];
+    const matches = (item: VoiceDraft) =>
+      item.id === selected && selected === editorThread && item.text === draft && item.files === files;
+    if (dictating) {
+      if (originalVoiceDraft.current && !matches(originalVoiceDraft.current))
+        originalVoiceDraft.current = undefined;
+      return;
+    }
+    originalVoiceDraft.current = undefined;
+    // Wait for the combined draft to commit so routing, attachments and recovery
+    // all use the same text as a manual send. Never retry a blocked submission.
+    const request = voiceSubmission.current;
+    voiceSubmission.current = undefined;
+    if (
+      request &&
+      matches(request) &&
+      !voiceBlocked &&
+      !document.querySelector('dialog[open], [aria-modal="true"]')
+    )
+      void submit();
   });
   const draftSlots = useMemo(() => Object.keys(drafts).filter((slot) => drafts[slot].trim()), [drafts]);
   const unsent = draftSlots.length > 0;
   const dirty = unsent || pending || dictating || Object.values(attachments.drafts).some((f) => f.length);
-  const moveBlocker = (id: string) => {
+  function moveBlocker(id: string): string | undefined {
     if (!online || pending || sending.current) return 'Wait for Hive to reconnect and finish saving.';
     // The menu, a retry and the copy confirmation can each begin a move.
     // A hidden agent's editor can still hold the only copy of a file or text.
@@ -1186,9 +1252,7 @@ function App() {
         return 'Send or clear unsent work in this thread and its team before moving. Find drafts in Settings → General → Workspace health.';
       for (const thread of state?.threads ?? []) if (thread.parent === member) family.add(thread.id);
     }
-  };
-  const moves = useChatMoves(computers, fail, moveBlocker);
-  const blockedByMove = !!t && moves.busy(t.parent ?? t.id);
+  }
   const confirmPageChange = () =>
     !dirty ||
     confirm('Switch projects? Copy any unsent work first. Unsaved edits and attachments may be lost.');
@@ -1214,7 +1278,32 @@ function App() {
     if (dirty || !online || editorThread || copyRow || target?.phase !== 'connected') return explain();
     void openComputer(placed.computer, placed.project, placed.thread).catch(explain);
   }, [placed, computers, dirty, online, editorThread, copyRow]);
-  const pickerReady = !!state && !state.checkingAccounts && !locked && !showAccounts && !dictating;
+  const pickerReady = workspaceReady && canSwitch && !dictating;
+  useShortcutActions(shortcuts, {
+    ...(window.hiveDesktop?.terminal && { terminal: () => window.hiveDesktop?.terminal?.() }),
+    ...(pickerReady && { openProject: () => showProjects('open') }),
+    ...(workspaceReady && {
+      newThread: () => newThread(),
+      settings: () => showSettings(true),
+      search: () => {
+        if (matchMedia('(max-width: 800px)').matches) showMenu(true);
+        requestAnimationFrame(() => searchField.current?.select());
+      },
+    }),
+    ...(composerReady && {
+      focus: () => {
+        showMenu(false);
+        box.current?.focus();
+      },
+    }),
+    // Consume the configured send key in the editor even during a move or
+    // recovery. A temporarily blocked send must leave the draft untouched.
+    send: () => {
+      if (composerReady) void submit();
+    },
+    ...((composerReady || dictating) && { dictate: toggleDictation }),
+    ...(dictating && { sendVoice: sendDictation }),
+  });
   useLayoutEffect(
     () =>
       window.hiveDesktop?.onOpenProject?.(() => {
@@ -1579,10 +1668,7 @@ function App() {
         bar={<SetupBar theme={theme} />}
       />
     );
-  if (
-    missingProject ||
-    (sidebar.host && tabProject !== null && !sidebar.projects.some((p) => p.current && 'open' in p && p.open))
-  )
+  if (projectUnavailable)
     return (
       <main className="lock">
         <div>
@@ -1781,7 +1867,7 @@ function App() {
     : pending || !online
       ? 'Waiting for Hive to reconnect or finish saving…'
       : terminalRunning
-        ? 'End the terminal session to restart. Open it with Ctrl+`.'
+        ? 'End the terminal session to restart.'
         : settings
           ? 'Close settings to restart.'
           : dictating
@@ -2599,7 +2685,10 @@ function App() {
           <label className="search">
             <Search size={15} />
             <input
+              ref={searchField}
               aria-label="Find a thread"
+              aria-keyshortcuts={ariaShortcut(shortcuts.search)}
+              data-tip={shortcutTip('Find a thread', shortcuts.search)}
               value={search}
               placeholder="Find a thread"
               onChange={(e) => filter(e.target.value)}
@@ -2616,7 +2705,12 @@ function App() {
               <Folder size={17} />
             </button>
           )}
-          <button aria-label="New thread" data-tip="New thread" onClick={newThread}>
+          <button
+            aria-label="New thread"
+            aria-keyshortcuts={ariaShortcut(shortcuts.newThread)}
+            data-tip={shortcutTip('New thread', shortcuts.newThread)}
+            onClick={newThread}
+          >
             <Pencil size={16} />
           </button>
         </div>
@@ -2764,7 +2858,8 @@ function App() {
           <button
             className="utility"
             aria-label="Settings"
-            data-tip="Settings"
+            aria-keyshortcuts={ariaShortcut(shortcuts.settings)}
+            data-tip={shortcutTip('Settings', shortcuts.settings)}
             onClick={() => showSettings(true)}
           >
             <Settings size={17} />
@@ -2847,9 +2942,12 @@ function App() {
             <button
               className="project-picker"
               aria-label="Open project"
+              aria-keyshortcuts={ariaShortcut(shortcuts.openProject)}
               disabled={dictating}
               data-tip={
-                dictating ? 'Finish dictation before switching projects' : 'Open project · ' + state.project
+                dictating
+                  ? 'Finish dictation before switching projects'
+                  : shortcutTip('Open project · ' + state.project, shortcuts.openProject)
               }
               onClick={() => showProjects('open')}
             >
@@ -3417,13 +3515,7 @@ function App() {
                         attachments.insert(e.clipboardData.files);
                       }
                     }}
-                    onKeyDown={(e) => {
-                      attachments.erase(e);
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        void submit();
-                      }
-                    }}
+                    onKeyDown={attachments.erase}
                   >
                     {attachments.files.length ? (
                       <AttachmentEditor box={box} draft={editorDraft} attachments={attachments} />
@@ -3437,6 +3529,7 @@ function App() {
                           activeThread ? 'Send a follow-up…' : 'Describe a task, ask a question, or dictate…'
                         }
                         aria-label="Message"
+                        aria-keyshortcuts={ariaShortcut(shortcuts.focus)}
                         maxLength={32000}
                         value={editorDraft}
                         onValue={write}
@@ -3779,6 +3872,9 @@ function App() {
                           aria-label={
                             placing && !selected ? 'Starting chat' : stopThread ? stopLabel : 'Send'
                           }
+                          aria-keyshortcuts={
+                            stopThread || (placing && !selected) ? undefined : ariaShortcut(shortcuts.send)
+                          }
                           data-tip={
                             writeFailed
                               ? 'Unable to save changes · work stopped'
@@ -3788,11 +3884,14 @@ function App() {
                                   ? 'Disconnected · commands paused'
                                   : stopThread
                                     ? stopLabel
-                                    : destinationMachine
-                                      ? 'Send to ' + destinationMachine.name
-                                      : activeThread
-                                        ? 'Queue follow-up'
-                                        : 'Send'
+                                    : shortcutTip(
+                                        destinationMachine
+                                          ? 'Send to ' + destinationMachine.name
+                                          : activeThread
+                                            ? 'Queue follow-up'
+                                            : 'Send',
+                                        shortcuts.send,
+                                      )
                           }
                           disabled={
                             blockedByMove ||

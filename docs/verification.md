@@ -83,6 +83,7 @@ pnpm exec tsx tests/specialist-browser.ts
 pnpm exec tsx tests/personal-browser.ts
 pnpm exec tsx tests/personal-swarm-browser.ts
 pnpm exec tsx tests/dictation-browser.ts
+pnpm exec tsx tests/shortcuts-browser.ts
 pnpm exec tsx tests/phone-voice-browser.ts
 pnpm exec tsx tests/voice-offer-browser.ts
 pnpm exec tsx tests/agent-library-browser.ts

@@ -21,10 +21,16 @@ try {
   });
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
+  const submissions: string[] = [];
+  let allowSend = false;
   page.on('pageerror', (error) => errors.push(error.message));
   await page.context().addCookies([{ name: 'hive', value: app.createSession(), url: origin }]);
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
+    if (allowSend && url.pathname === '/api/command') {
+      submissions.push(route.request().postDataJSON().command.prompt);
+      return route.continue();
+    }
     if (url.origin !== origin || url.pathname === '/api/command') {
       errors.push(url.origin !== origin ? 'Unexpected external request' : 'Dictation sent a command');
       return route.abort();
@@ -279,8 +285,64 @@ try {
   await page.getByRole('button', { name: 'Send', exact: true, disabled: false }).waitFor();
   assert.deepEqual(app.threads(), []);
   assert.deepEqual(errors, []);
+
+  // A late result cannot send a draft changed after pressing the arrow.
+  const sendVoice = button('Stop dictation and send');
+  await input.fill('Original');
+  await mic.click();
+  await script.evaluate((s) => {
+    s.stall = true;
+  });
+  await sendVoice.click();
+  await input.fill('Edited');
+  await script.evaluate((s) => {
+    s.emit('during transcription', true);
+    s.end();
+    s.stall = false;
+  });
+  await finished('Edited during transcription');
+
+  // Explicit send includes the recognizer's final result and submits exactly once.
+  allowSend = true;
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Sample the composer's actual crossfade while the meter replaces the toolbar.
+  const [fade] = await Promise.all([
+    page.waitForFunction(() => {
+      if (!document.querySelector('.voice-send')) return;
+      return document.getAnimations().some((a) => {
+        const effect = a.effect;
+        if (
+          !(effect instanceof KeyframeEffect) ||
+          !effect.pseudoElement?.startsWith('::view-transition-new(')
+        )
+          return false;
+        const opacity = Number(getComputedStyle(document.documentElement, effect.pseudoElement).opacity);
+        return opacity > 0 && opacity < 1;
+      });
+    }),
+    mic.click(),
+  ]);
+  assert.ok(await fade.jsonValue());
+  await sendVoice.waitFor();
+  await shot('send');
+  await script.evaluate((s) => {
+    s.tail = 'and ready.';
+  });
+  const sent = () => page.waitForResponse((r) => r.url() === origin + '/api/command' && r.ok());
+  await Promise.all([sent(), sendVoice.click()]);
+  await script.evaluate((s) => s.end());
+  await page.waitForFunction(() => location.hash.length > 1);
+  await finished('');
+  await mic.click();
+  await page.locator('.wide .voice-send:enabled').waitFor();
+  await script.evaluate((s) => {
+    s.tail = 'Another message.';
+  });
+  await Promise.all([sent(), page.keyboard.press('Control+Shift+Enter')]);
+  assert.deepEqual(submissions, ['Edited during transcription and ready.', 'Another message.']);
+  assert.deepEqual(errors, []);
   console.log(
-    'Dictation passed · tap, hold, preview, discard, delayed access, quiet finish and no automatic send',
+    'Dictation passed · tap, hold, preview, discard, delayed access, quiet finish and explicit send',
   );
 } finally {
   await browser?.close();

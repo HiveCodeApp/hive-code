@@ -303,6 +303,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.ok(await trigger.evaluate((el) => document.activeElement === el));
   await trigger.click();
   await openDialog(page, button('Manage computers'), 'computers-midway');
+  await settle();
   const address = page.getByLabel('SSH destination');
   await address.fill('studio');
   await address.press('Enter');
@@ -332,9 +333,13 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.locator('.computer-entry').filter({ hasText: 'Studio' }).getByText('Preferred').waitFor();
   await settle();
   const keepHere = page.getByLabel('Keep on this PC');
+  const saveSharing = () =>
+    page.waitForResponse(
+      (r) => r.url().endsWith('/library/share') && r.request().method() === 'POST' && r.ok(),
+    );
   await keepHere.and(page.locator(':enabled')).waitFor();
   await keepHere.scrollIntoViewIfNeeded();
-  await keepHere.click();
+  await Promise.all([saveSharing(), keepHere.click()]);
   await keepHere.and(page.locator(':enabled:checked')).waitFor();
   assert.equal(shared, false);
   await button('Remove').click();
@@ -573,7 +578,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await button('Settings').click();
   await button('Computers').click();
-  await page.getByLabel('Keep on this computer').click();
+  await Promise.all([saveSharing(), page.getByLabel('Keep on this computer').click()]);
   await page.getByLabel('Keep on this computer').and(page.locator(':enabled:not(:checked)')).waitFor();
   assert.equal(shared, true);
   assert.ok(paths.includes('/api/p/' + project + '/library/share'));

@@ -82,7 +82,7 @@ try {
     return frames;
   });
   await settings.hover();
-  const settingsTip = page.getByRole('tooltip', { name: 'Settings', exact: true });
+  const settingsTip = page.getByRole('tooltip', { name: /^Settings · (Ctrl|Meta)\+,/ });
   await settingsTip.waitFor();
   await settingsTip.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await page.keyboard.press('Escape');

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { thisComputer } from '../../../packages/contracts/src/computers.ts';
 import { input, runConsole } from './terminal-runtime.ts';
 import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
+import { defaultTerminal } from '../../../packages/contracts/src/shortcut-keys.ts';
 
 type Panel = {
   /** The computer a shell belongs to. Shells on other computers stay open in the background. */
@@ -26,11 +27,12 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     progress = 0,
     timer: NodeJS.Timeout | undefined;
   const closing = new Set<Promise<void>>();
+  let shortcut = defaultTerminal;
   const send = (panel: Panel, event: object) => {
     if (!panel.view.webContents.isDestroyed()) panel.view.webContents.send('console:event', event);
   };
   function state(panel: Panel) {
-    send(panel, { kind: 'state', dark, title: panel.title, login: panel.login });
+    send(panel, { kind: 'state', dark, title: panel.title, login: panel.login, shortcut });
   }
   function layout() {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return;
@@ -175,6 +177,11 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
   return {
     busy,
     hide,
+    shortcut(keys: string[]) {
+      shortcut = keys;
+      for (const shell of shells.values()) state(shell);
+      if (login) state(login);
+    },
     theme(value: boolean) {
       dark = value;
       for (const shell of shells.values()) state(shell);
