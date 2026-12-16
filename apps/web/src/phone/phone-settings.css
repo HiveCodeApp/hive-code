@@ -148,3 +148,51 @@
 .phone-access .alert-access small {
   color: var(--muted);
 }
+.phone-address {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+}
+.phone-address-editor {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0.72, 0.2, 1),
+    opacity 170ms ease-in-out;
+}
+.phone-address-editor[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.phone-address form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+.phone-address input {
+  width: 100%;
+  font: 12px var(--mono);
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 8px;
+}
+.phone-address input:focus-visible {
+  outline-offset: -2px;
+}
+.phone-address p[role='alert'] {
+  color: #ac4028;
+}
+.phone-address form .phone-access-row {
+  margin-block: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-address-editor {
+    transition: none;
+  }
+}

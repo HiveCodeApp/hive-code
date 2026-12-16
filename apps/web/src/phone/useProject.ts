@@ -39,10 +39,12 @@ function layout(snapshot: PhoneSnapshot) {
     snapshot.draining,
     snapshot.alerts,
     snapshot.voice,
+    snapshot.projects,
     snapshot.accounts.map((a) => a.stamp),
     d
       ? [
           d.id,
+          d.project,
           d.status,
           d.destination,
           d.approval?.id,
@@ -54,13 +56,34 @@ function layout(snapshot: PhoneSnapshot) {
           d.team?.map((member) => [member.id, member.status]),
           d.messages.map((m) => m.id),
         ]
-      : snapshot.threads.map((t) => [t.id, t.status, t.queued, t.question, t.title, t.model, t.chatMode]),
+      : snapshot.threads.map((t) => [
+          t.id,
+          t.project,
+          t.status,
+          t.queued,
+          t.question,
+          t.title,
+          t.model,
+          t.chatMode,
+        ]),
   ]);
 }
 export function useProject(link: Link) {
   const base = 'hive.phone.' + link.audience + '.' + link.id;
   const last = base + '.thread',
-    waiting = base + '.receipt';
+    waiting = base + '.receipt',
+    preference = base + '.project';
+  const [project, setProject] = useState(() => {
+    try {
+      return link.all ? localStorage.getItem(preference) : null;
+    } catch {
+      return null;
+    }
+  });
+  function remember(id: string) {
+    keep(preference, id);
+    setProject(id);
+  }
   const [selected, select] = useState(() => read(last));
   const [snapshot, setSnapshot] = useState<PhoneSnapshot>();
   const [connection, connect] = useState<Connection>('checking');
@@ -116,6 +139,7 @@ export function useProject(link: Link) {
       setSnapshot(undefined);
       keep(waiting);
       keep(last);
+      keep(preference);
       drafts.clear();
       pending.current = undefined;
       setUnknown(false);
@@ -231,7 +255,7 @@ export function useProject(link: Link) {
       window.removeEventListener('pagehide', offline);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [link, selected, revision, busy, open, last, waiting]);
+  }, [link, selected, revision, busy, open, last, waiting, preference]);
 
   const send: Send = async (command) => {
     if (!ready.current || writing.current || pending.current || document.hidden) return false;
@@ -327,6 +351,8 @@ export function useProject(link: Link) {
     (!selected || snapshot?.detail?.id === selected);
   return {
     drafts,
+    project,
+    remember,
     selected,
     open,
     connection,

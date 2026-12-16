@@ -383,7 +383,8 @@ export function SettingsModal({
   const extensionsVisible = searching
     ? terms.every((term) => ('extensions local extensions ' + extensionKeywords).includes(term))
     : category === 'Extensions';
-  const phoneKeywords = 'phone mobile companion pairing control approvals watch revoke permissions';
+  const phoneKeywords =
+    'phone mobile companion pairing control approvals watch revoke permissions private address tailscale serve ssh tunnel';
   const phonesVisible = searching
     ? terms.every((term) => ('machines connections ' + phoneKeywords).includes(term))
     : category === 'Machines';
