@@ -12,7 +12,8 @@ await using sandbox = await mkdtempDisposable(join(tmpdir(), 'hive-host-'));
 const cwd = join(sandbox.path, 'package');
 const home = join(sandbox.path, 'state');
 await cp('release/Hive-host', cwd, { recursive: true });
-assert.deepEqual((await readdir(cwd)).sort(), ['components.json', 'host.mjs', 'third-party.txt']);
+assert.deepEqual((await readdir(cwd)).sort(), ['LICENSE', 'components.json', 'host.mjs', 'third-party.txt']);
+assert.deepEqual(await readFile(join(cwd, 'LICENSE')), await readFile('LICENSE'));
 const service = await readFile(join(cwd, 'host.mjs'), 'utf8');
 assert.ok(
   !/arcade\.html|index\.html|phone\.html|extensions\.sqlite|rooftop-rhythm|rhythm-import|Hive Rhythm/.test(

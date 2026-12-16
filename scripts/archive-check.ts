@@ -42,6 +42,7 @@ const required = [
   'web/index.html',
   'web/phone.html',
   'web/assets/components.json',
+  'web/assets/hive-license.txt',
   'web/assets/third-party.txt',
 ];
 

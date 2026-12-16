@@ -202,7 +202,7 @@ This app runs on the PC itself. Installing it does not pair the PC with another 
 
 ## Licenses and removal
 
-Go to **Settings → General → About → Third-party notices**. Pick a component or type its name with the picker focused. Tab into the text to scroll with the keyboard. Notices load from the installed app. The portable directory also includes the Electron and Chromium notices.
+Go to **Settings → General → About → Licenses and notices**. The reader opens with Hive’s Apache 2.0 license. Pick a dependency or type its name with the picker focused. Tab into the text to scroll with the keyboard. Notices load from the installed app. The portable directory also includes the Electron and Chromium notices.
 
 Before removing Hive, preserve project files and worktrees, revoke connections and back up state. Follow [Stop or remove Hive](removal.md). A patch can leave older terminal files next to the app archive. Keep those files for rollback.
 

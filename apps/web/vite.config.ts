@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { licenseFile } from '../../packages/contracts/src/notices.ts';
 import { createNotices, inventoryFile, noticeFile } from '../../scripts/notices.ts';
 
 // Fonts are stylesheet-only inputs, so they can be absent from the JS chunk graph.
@@ -22,6 +23,11 @@ function attribution(worker = false): Plugin {
       if (worker) return;
       for (const name of [...fonts, 'vite']) notices.include(name);
       const { inventory, text } = notices.emit();
+      this.emitFile({
+        type: 'asset',
+        fileName: licenseFile,
+        source: readFileSync(new URL('../../LICENSE', import.meta.url)),
+      });
       this.emitFile({ type: 'asset', fileName: inventoryFile, source: inventory });
       this.emitFile({ type: 'asset', fileName: noticeFile, source: text });
     },

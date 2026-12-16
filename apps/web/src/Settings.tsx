@@ -621,7 +621,7 @@ export function SettingsModal({
         },
         {
           keywords:
-            'third-party notices third party software dependencies licenses licences credits attribution',
+            'licenses and notices third-party notices third party software dependencies licences credits attribution Apache',
           control: <NoticesSetting />,
         },
       ],

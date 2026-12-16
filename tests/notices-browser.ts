@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtempDisposable, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright';
@@ -30,7 +30,7 @@ async function exercise(page: Page, origin: string, secret: string) {
   });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  const toggle = button('Third-party notices');
+  const toggle = button('Licenses and notices');
   const panel = settings.locator('.notice-panel');
   const component = settings.getByRole('combobox', { name: 'Component', exact: true });
   const license = settings.locator('pre[aria-label="License text"]');
@@ -40,7 +40,7 @@ async function exercise(page: Page, origin: string, secret: string) {
     await page.screenshot({ path: join(shots, name + '.png'), animations: 'disabled' });
   }
   async function settled(open: boolean) {
-    await settings.getByRole('button', { name: 'Third-party notices', expanded: open }).waitFor();
+    await settings.getByRole('button', { name: 'Licenses and notices', expanded: open }).waitFor();
     await page.waitForFunction((open) => {
       const panel = document.querySelector('.notice-panel');
       if (!panel) return !open;
@@ -76,6 +76,8 @@ async function exercise(page: Page, origin: string, secret: string) {
   const sections = (await response.text()).split(noticeDivider);
   await component.waitFor();
   assert.equal(requests, 2);
+  assert.equal((await license.textContent())?.trim(), (await readFile('LICENSE', 'utf8')).trim());
+  await shot('hive-license');
 
   async function visible(name: 'react' | 'three') {
     // Compare the complete license to the matching section in the actual local response.

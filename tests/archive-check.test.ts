@@ -44,6 +44,7 @@ const fixed = [
   'web/phone.html',
   'web/arcade.html',
   'web/assets/components.json',
+  'web/assets/hive-license.txt',
   'web/assets/third-party.txt',
 ];
 const assets = [

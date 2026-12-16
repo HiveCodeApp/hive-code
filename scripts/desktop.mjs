@@ -5,6 +5,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { checkArchive, ptyFiles } from './archive-check.ts';
+import { licenseFile } from '../packages/contracts/src/notices.ts';
 import { createNotices, noticeFile, inventoryFile } from './notices.ts';
 const notices = createNotices(process.cwd());
 async function bundle(options) {
@@ -22,12 +23,15 @@ const dir = resolve('apps/desktop/dist');
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 cpSync('apps/web/dist', dir + '/web', { recursive: true });
+if (!readFileSync(join(dir, 'web', licenseFile)).equals(readFileSync('LICENSE')))
+  throw Error('Bundled Hive license does not match the source.');
 cpSync('apps/desktop/src/updateHelper.cjs', dir + '/updateHelper.cjs');
 writeFileSync(
   dir + '/package.json',
   JSON.stringify({
     name: 'hive',
     productName: 'Hive',
+    license: manifest.license,
     version,
     main: 'main.mjs',
     private: true,
@@ -179,6 +183,7 @@ if (process.argv.includes('--win')) {
   for (const path of [
     ...ptyFiles.map((name) => 'console-runtime/node_modules/node-pty/' + name),
     'web/' + inventoryFile,
+    'web/' + licenseFile,
     'web/' + noticeFile,
   ]) {
     if (!extractFile(file, join(path), false).equals(readFileSync(join(dir, path))))

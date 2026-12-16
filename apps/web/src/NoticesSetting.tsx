@@ -1,6 +1,6 @@
 import { ChevronRight, FileText } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { parseNotices, type Notice } from '../../../packages/contracts/src/notices.ts';
+import { licenseFile, parseNotices, type Notice } from '../../../packages/contracts/src/notices.ts';
 import { Dropdown } from './Dropdown';
 import './notices-setting.css';
 
@@ -23,7 +23,7 @@ function choices(notices: Notice[]) {
 }
 
 function Reader({ items }: { items: ReturnType<typeof choices> }) {
-  const [selected, select] = useState(() => items.find((item) => item.value === 'react') ?? items[0]);
+  const [selected, select] = useState(items[0]);
   const [previous, leave] = useState<typeof selected>();
   return (
     <>
@@ -61,15 +61,29 @@ export function NoticesSetting() {
   useEffect(() => {
     if (!open || items || failed) return;
     const abort = new AbortController();
-    async function read() {
-      const response = await fetch('/assets/third-party.txt', {
+    async function localText(path: string) {
+      const response = await fetch('/' + path, {
         credentials: 'omit',
         redirect: 'error',
         cache: 'no-store',
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
       });
       if (!response.ok) throw Error();
-      const options = choices(parseNotices(await response.text()));
+      return response.text();
+    }
+    async function read() {
+      const [hive, dependencies] = await Promise.all([
+        localText(licenseFile),
+        localText('assets/third-party.txt'),
+      ]);
+      if (!hive.trim()) throw Error();
+      const options = choices(parseNotices(dependencies));
+      options.unshift({
+        value: 'Hive Code',
+        label: 'Hive Code',
+        summary: 'Hive Code · Apache-2.0',
+        text: hive,
+      });
       if (!abort.signal.aborted) loaded(options);
     }
     void read().catch(() => {
@@ -102,7 +116,7 @@ export function NoticesSetting() {
       >
         <FileText size={17} aria-hidden="true" />
         <span>
-          <b>Third-party notices</b>
+          <b>Licenses and notices</b>
         </span>
         <ChevronRight size={16} aria-hidden="true" />
       </button>

@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createNotices } from './notices.ts';
@@ -32,11 +32,13 @@ const [output] = Object.values(result.metafile.outputs);
 if (result.outputFiles.length !== 1 || output.imports.some((item) => !isBuiltin(item.path)))
   throw Error('Hive host must run without installed packages.');
 const { inventory, text } = notices.emit(undefined, 'Hive host');
+const license = readFileSync('LICENSE');
 rmSync(directory, { recursive: true, force: true });
 mkdirSync(directory, { recursive: true });
 const script = result.outputFiles[0].contents;
 writeFileSync(join(directory, 'host.mjs'), script);
+writeFileSync(join(directory, 'LICENSE'), license);
 writeFileSync(join(directory, 'components.json'), inventory);
 writeFileSync(join(directory, 'third-party.txt'), text);
-const bytes = script.length + Buffer.byteLength(inventory) + Buffer.byteLength(text);
+const bytes = script.length + license.length + Buffer.byteLength(inventory) + Buffer.byteLength(text);
 console.log('Built release/Hive-host · ' + bytes + ' bytes including notices');
