@@ -402,7 +402,11 @@ try {
   await page.getByText('Dictating to Review simulated edit').waitFor();
   await settings.click();
   await searchSettings.fill('sign in');
-  await dialog.locator('.account-setting').click();
+  await dialog.getByRole('button', { name: /Add ChatGPT/ }).click();
+  await dialog.getByText(/Install Codex CLI/).waitFor();
+  await page.getByLabel('Close settings').click();
+  await page.getByLabel('Usage', { exact: true }).click();
+  await page.getByRole('button', { name: 'Connect account', exact: true }).click();
   await page.locator('.voice-overlay .voice-accept').waitFor();
   await page.getByText('Back to workspace').click();
   await stopSpeech.click();
@@ -1315,7 +1319,7 @@ try {
   const settingsButton = owner.getByRole('button', { name: 'Settings', exact: true });
   const defaultModel = owner.getByLabel('Default model', { exact: true });
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await defaultModel.press('Enter');
   await owner.getByRole('listbox').getByRole('group', { name: 'Work' }).waitFor();
   await owner.getByRole('heading', { name: 'Settings' }).click();
@@ -1530,7 +1534,7 @@ try {
   // Claude's alias for a family carries no version. The account's model list names it, with the
   // picker closed and nothing remembered on the device.
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await chooseOption(defaultModel, other.id + ':fable');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
@@ -1540,7 +1544,7 @@ try {
   assert.equal(await owner.locator('.catalog').count(), 0);
   await owner.screenshot({ path: '/tmp/hive-model-alias.png' });
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await chooseOption(defaultModel, '');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
