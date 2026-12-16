@@ -1,15 +1,17 @@
-import { rawMouseOptIn, releaseAimLock, requestAimLock } from '../pointer';
+import { hasRawMouseSetting, releaseAimLock, requestAimLock } from '../pointer';
 import type { ArcadeSound } from '../sound';
 import { AimRun, type Mode } from './run';
 import { mouseScale, validMouse, type MouseSettings } from './sensitivity';
 import { center, createStage, look } from './stage';
 
-function read(key: string) {
+function read(key: string, fallback = 0) {
   try {
-    const n = Number(localStorage.getItem('arcade.aim.' + key));
-    return Number.isFinite(n) && n > 0 ? n : 0;
+    const stored = localStorage.getItem('arcade.aim.' + key);
+    if (stored === null) return fallback;
+    const n = Number(stored);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
   } catch {
-    return 0;
+    return fallback;
   }
 }
 
@@ -34,7 +36,7 @@ export class Match {
   best = { relay: read('relay'), click: read('click'), track: read('track') };
   record = false;
   countdown = 0;
-  raw = !rawMouseOptIn || read('raw') === 1;
+  raw = !hasRawMouseSetting || read('raw', 1) === 1;
   direct = false;
   constructor() {
     if (!validMouse(this.mouse)) this.mouse = { sensitivity: this.mouse.sensitivity, dpi: 1600 };
@@ -43,7 +45,7 @@ export class Match {
     if (!validMouse(settings)) return;
     this.mouse = settings;
     this.raw = raw;
-    if (rawMouseOptIn) save('raw', Number(raw));
+    if (hasRawMouseSetting) save('raw', Number(raw));
     save('sensitivity', settings.sensitivity);
     save('dpi', settings.dpi);
     save('hiveDpi', settings.hiveDpi ?? 0);
@@ -263,6 +265,14 @@ export function play(
     options,
   );
   window.addEventListener('keyup', (e) => keys.delete(e.code), options);
+  canvas.addEventListener(
+    'blur',
+    () => {
+      if (!match.direct) pause();
+    },
+    options,
+  );
+  window.addEventListener('hive-backgrounding', pause, options);
   window.addEventListener('blur', pause, options);
   window.addEventListener('pagehide', pause, options);
   document.addEventListener(

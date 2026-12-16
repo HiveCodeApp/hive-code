@@ -296,6 +296,8 @@ export function createEngine(surface, scope, viewport, face) {
     listen(window, 'pointercancel', up, true);
     listen(window, 'mousemove', turn, true);
     listen(surface, 'keydown', key, true);
+    if (!replaying && !game.c.direct) listen(canvas, 'blur', pause);
+    listen(window, 'hive-backgrounding', pause);
     listen(window, 'blur', pause);
     listen(window, 'pagehide', pause);
     listen(document, 'visibilitychange', () => {

@@ -2,7 +2,7 @@ import type { ArcadeReceiver } from '../../../../packages/contracts/src/updates.
 
 const detached = (window as Window & { hiveArcade?: ArcadeReceiver }).hiveArcade;
 const prepare = (window.hiveDesktop?.arcade ?? detached)?.prepareRawMouse;
-export const rawMouseOptIn = !!prepare;
+export const hasRawMouseSetting = !!prepare;
 
 let owner: HTMLCanvasElement | undefined;
 
@@ -24,7 +24,8 @@ export function releaseAimLock(canvas?: HTMLCanvasElement) {
 export async function requestAimLock(canvas: HTMLCanvasElement, current: () => boolean) {
   if (prepare && !(await prepare())) throw new Error('Mouse input unavailable');
   if (!current()) return;
-  if (!canvas.isConnected || !canvas.matches(':focus') || document.hidden) throw new Error('Game inactive');
+  if (!canvas.isConnected || !canvas.matches(':focus') || document.hidden || !document.hasFocus())
+    throw new Error('Game inactive');
   owner = canvas;
   try {
     const request = canvas.requestPointerLock({ unadjustedMovement: true });
