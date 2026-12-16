@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import type { ArcadeCheck } from './check.ts';
 
 const check: ArcadeCheck = async ({ page, dialog, search, grid, back, button }) => {
+  // The first frame and input can each span several seconds on software WebGL.
+  // Give both games the same allowance as the opening match.
+  page.setDefaultTimeout(45_000);
   const tokens = () => page.evaluate(() => JSON.parse(localStorage.getItem('tokenwild.save')!).game.tokens);
   for (const mode of ['village', 'court', 'field', 'restore']) {
     const village = mode === 'village' || mode === 'restore';
@@ -17,7 +20,7 @@ const check: ArcadeCheck = async ({ page, dialog, search, grid, back, button }) 
     } else {
       await game.locator('#' + mode).click();
       await game.locator('#play').click();
-      await game.locator('#stop').waitFor({ timeout: 45000 });
+      await game.locator('#stop').waitFor();
       await page.keyboard.press('ArrowLeft');
       await page.keyboard.press('p');
       await game.locator('#resume').waitFor();

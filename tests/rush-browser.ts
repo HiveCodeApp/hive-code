@@ -87,6 +87,19 @@ async function testArcade() {
   const search = dialog.getByRole('textbox', { name: 'Search games' });
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
+  const clearSearch = async () => {
+    await button('Clear search').click();
+    // Clearing is deferred. Check the full gallery at the original viewport
+    // before resizing it or changing the motion preference for another case.
+    await grid
+      .getByRole('button')
+      .nth(arcadeGames.length - 1)
+      .waitFor();
+    await page.evaluate(async () => {
+      await (document as Document & { activeViewTransition?: ViewTransition }).activeViewTransition?.finished;
+    });
+    assert.equal(await grid.getByRole('button').count(), arcadeGames.length);
+  };
   await grid.waitFor();
   // A focused game check lives in tests/arcade/<flag>.ts, so a new game adds a file here
   // instead of a branch in this one.
@@ -508,7 +521,7 @@ async function testArcade() {
   await page.waitForFunction((read) => read().peak === 0, meter);
   await back.click();
   assert.equal(await search.inputValue(), '  LoCK ');
-  await button('Clear search').click();
+  await clearSearch();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(350);
   await screenshot('gallery-phone');
@@ -670,7 +683,7 @@ async function testArcade() {
       await assertFits();
     }
     await back.click();
-    await button('Clear search').click();
+    await clearSearch();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width: 1280, height: 800 });
   }
