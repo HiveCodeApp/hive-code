@@ -9,6 +9,23 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - On the desktop, choose **Pop out Arcade** from the gallery. The gamepad then brings that window forward. The detached player has a private, temporary session. Closing it discards its progress and settings. It does not overwrite your inline game. Changing projects, hiding Hive in the tray or quitting also closes the window.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
+## Stratos
+
+Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge code** to play the same mix of settings and seed as a friend. Under **Playlists**, try the daily run, follow a circuit or build a custom sequence. Use the sliders beside **Start run** to edit a drill. Choose **Race against** for a live score difference against a simulated pace or your personal best.
+
+- Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
+- **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
+- Open **Settings** for a sensitivity scale, field of view, reticle, frame limit and direct cursor. The browser requests unadjusted mouse movement where supported and falls back to regular capture or direct aiming. The DPI value only changes the distance estimate.
+- **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
+
+## Rush League
+
+Choose basketball or football and press Play. Move between lanes with Left and Right, jump with Space and slide with Down. Watch for timed sports moves. Press P to pause and adjust graphics quality. Docking keeps a paused run in browsers with state-preserving DOM moves. Other browsers keep the coins and high score when leaving a run.
+
+## Tokenwild
+
+Collect resources from farms, place buildings, train bots and choose Raid to attack a base. Drag to pan and scroll to zoom. Press 0 to reset the camera. Tokenwild saves the village and battle checkpoints locally. Use the main window for lasting progress in either game. Both games require WebGL 2 and have their own sound controls.
+
 ## Rooftop Rhythm
 
 Choose **Peach Soda** (96 BPM), **Night Bus** (120 BPM) or **Star Chaser** (148 BPM). The play icon beside each song previews a phrase. Choose Easy, Normal or Hard and start. Each track has an original arrangement and an animated scene generated locally. No streaming account or media download is needed.
@@ -178,7 +195,7 @@ Agent Roll uses WebGL 2. Hovering over its tile or focusing it with the keyboard
 
 ## Sound
 
-The speaker and 0–100% volume slider control games with audio. Pulse Pairs is silent. The initial level is 30%. Click the speaker to mute or restore your level. When local storage is available, the setting survives a reload. Arrow keys adjust the focused slider. Select the course again to steer with arrows.
+The speaker and 0–100% volume slider control games using the shared audio system. Pulse Pairs is silent. The initial level is 30%. Click the speaker to mute or restore your level. When local storage is available, the setting survives a reload. Arrow keys adjust the focused slider. Select the course again to steer with arrows.
 
 The browser synthesizes sounds locally. In Floe Fox, the fox plays a melody as it moves. Thick ice, stars, portals, bumps and splashes have distinct sounds. In Agent Roll, wind rushes in at 36 km/h and grows louder with speed. During jumps the rolling sound drops out and the wind continues. Crossing the finish gate plays a chime before the victory tune. Collecting gems, braking and connecting circuit nodes each have their own cue. In Lock Shift a quiet synth loop plays during a run. Each hit adds a snap and a chime that rises in pitch as the locks open. Pausing, changing games or reviewing a request stops active sounds.
 
@@ -200,9 +217,13 @@ Only the selected game mounts. The host passes a provider palette, work mode, ac
 
 ## Verification
 
+After building, run `pnpm exec tsx tests/rush-browser.ts --league-tokenwild` to exercise both sports, pause, dock recovery and village saves.
+
 Run `pnpm exec tsx --test --test-concurrency=2 tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts` for rendering, timing, holds, scoring, maps and import permissions. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts --rhythm` for keyboard and touch chords, hit positions, motion, audio, local video storage, map changes, drafts and automatic import across a reload. A scripted provider saves a generated test clip and chart in a disposable home. No live account is used.
 
 Run `pnpm exec tsx --test --test-concurrency=2 tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts` for keyboard routes, ledge flight, falls, personal records, gate misses, timeouts, circuits, lock timing, Swarm Survival builds, Midway Magic scoring and the activity boundary. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts` with Playwright Chromium installed to exercise the local demo, search, all 32 course previews, switching, lock sweeps, puzzle completion, touch controls and approval handling. Run `pnpm exec tsx tests/rush-browser.ts --swarm` for a focused check of class selection, equipment previews and the inventory on desktop and mobile. Run `pnpm exec tsx tests/rush-browser.ts --midway` for a complete timed tour, including touch, pause, game switching, the scorecard and replay.
+
+Run `pnpm exec tsx tests/rush-browser.ts --stratos` after building to check the library, challenge codes, aiming, pause, docking, results, replay and simulated standings.
 
 Run `pnpm exec tsx tests/rush-browser.ts --aim` for Aim Relay mouse capture, helmet accuracy, pause and resume, tracking, touch, local records and replay.
 

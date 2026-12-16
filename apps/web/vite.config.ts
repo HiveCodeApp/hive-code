@@ -12,7 +12,16 @@ function attribution(worker = false): Plugin {
         if (item.type === 'chunk') for (const path of Object.keys(item.modules)) notices.track(path);
       if (worker) return;
       // Stylesheet-only font inputs can be absent from the JS chunk graph.
-      for (const name of ['@fontsource-variable/inter', '@fontsource-variable/jetbrains-mono', 'vite'])
+      for (const name of [
+        '@fontsource/anton',
+        '@fontsource/barlow',
+        '@fontsource/barlow-condensed',
+        '@fontsource/lilita-one',
+        '@fontsource/nunito',
+        '@fontsource-variable/inter',
+        '@fontsource-variable/jetbrains-mono',
+        'vite',
+      ])
         notices.include(name);
       const { inventory, text } = notices.emit();
       this.emitFile({ type: 'asset', fileName: inventoryFile, source: inventory });
