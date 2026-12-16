@@ -1,7 +1,14 @@
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
 import { HostPicker, changeProject, projectStatus } from './HostProjects';
-import { ComputerSwitcher, useComputers, computerName, openComputer, ComputerNotice } from './Computers';
+import {
+  AccountComputers,
+  ComputerSwitcher,
+  useComputers,
+  computerName,
+  openComputer,
+  ComputerNotice,
+} from './Computers';
 import { useChatMoves, usePlacement } from './ChatMoves';
 import { hostProjectId } from '../../../packages/contracts/src/host-projects';
 import { ownerOf, moveLabel, placementError, placementProject } from './computerProjects';
@@ -1511,12 +1518,45 @@ function App() {
       setOverride(undefined);
     }
   };
+  const confirmProject = () =>
+    !!window.hiveDesktop?.draftsChanged ||
+    !unsent ||
+    confirm('Switching projects will discard unsent drafts. Continue?');
+  const switchTo = (id: string) => {
+    if (!dictating && confirmProject()) void openComputer(id).catch((e) => fail(e.message));
+  };
+  const connection = (
+    <ComputerNotice current={current} online={online} home={() => switchTo('local')} disabled={dictating} />
+  );
   if (showAccounts)
     return (
       <>
         <SetupBar theme={theme} />
         {floatingVoice}
-        <Accounts state={state} first={!entered} done={finishAccounts} />
+        <main className="account-screen">
+          {computers && (
+            <div className="chat-notices account-notices">
+              <ChatAlerts inactive={false}>
+                {connection}
+                <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                  {error && <div role="alert">{error}</div>}
+                </ChatNotice>
+              </ChatAlerts>
+            </div>
+          )}
+          <Accounts
+            state={state}
+            first={!entered}
+            done={finishAccounts}
+            offline={!!computers && !online}
+            computer={
+              computers &&
+              current && (
+                <AccountComputers list={computers} current={current} open={switchTo} disabled={dictating} />
+              )
+            }
+          />
+        </main>
         <div className="setup-update">
           <UpdateButton hold="Return to the workspace to finish updating." />
         </div>
@@ -1918,16 +1958,6 @@ function App() {
       draft={drafts['team:' + t.id] ?? ''}
       write={(text) => setDrafts((prev) => ({ ...prev, ['team:' + t.id]: text }))}
     />
-  );
-  const confirmProject = () =>
-    !!window.hiveDesktop?.draftsChanged ||
-    !unsent ||
-    confirm('Switching projects will discard unsent drafts. Continue?');
-  const switchTo = (id: string) => {
-    if (!dictating && confirmProject()) void openComputer(id).catch((e) => fail(e.message));
-  };
-  const connection = (
-    <ComputerNotice current={current} online={online} home={() => switchTo('local')} disabled={dictating} />
   );
   const machineName = (row?: ProjectThread) => {
     const owner = row?.copy ? ownerOf(computers, row.copy.host) : current;

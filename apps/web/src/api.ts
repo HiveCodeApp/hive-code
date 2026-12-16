@@ -37,7 +37,7 @@ export function fadePage() {
   if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
     // Let the outgoing tab fade while the next document starts loading.
     // A cancelled navigation or a bfcache restore must leave it usable.
-    for (const el of document.querySelectorAll('.app,dialog[open]')) {
+    for (const el of document.querySelectorAll('.app,.account-screen,dialog[open]')) {
       el.animate([{ opacity: 1 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], {
         duration: 360,
         easing: 'ease-out',

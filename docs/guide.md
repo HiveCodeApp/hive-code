@@ -15,7 +15,7 @@
 
 ### Using Hive on several computers
 
-In the desktop app, open **Settings → Computers**. Enter an SSH destination such as `user@server` or a name from your SSH config and choose **Check**. Compare the fingerprint with one you trust from the server or its administrator. If they match, confirm, name the computer and choose **Add server**. Choose **Install Hive** or **Update Hive** if prompted. If the server is newer, update the desktop app.
+In the desktop app, choose **Add a server** during account setup on **This PC**, or open **Settings → Computers**. Enter an SSH destination such as `user@server` or a name from your SSH config and choose **Check**. Compare the fingerprint with one you trust from the server or its administrator. If they match, confirm, name the computer and choose **Add server**. Choose **Install Hive** or **Update Hive** if prompted. If the server is newer, update the desktop app.
 
 Select the computer at the bottom of the sidebar to switch computers or see machine activity. **Make preferred** chooses where Hive opens. Removing a connection leaves everything on the server. **Settings → Machines** still manages paired computers that take individual tasks.
 
@@ -27,7 +27,7 @@ Each chat lists the computer that runs it. Select a chat to open it there. While
 
 In a saved copy, choose **Open on** followed by the computer’s name to return to the live chat, or **Continue here** to move it. If the computer is offline, check the saved time before confirming. When the other computer returns, Hive keeps its newer work there as a separate chat.
 
-To connect an account on another computer, switch to it, open **Settings → Accounts & models → Accounts**, select the account and choose **Sign in**. Follow the prompts in the terminal.
+During account setup, select the computer name next to **Accounts on** to switch computers. To sign in on another computer, select the account during setup or in **Settings → Providers**, choose **Sign in** and follow the prompts in the terminal.
 
 To stop sharing a project’s chats, open that project and choose **Settings → Computers → Keep on this PC** (on a server, **Keep on this computer**). Hive removes existing copies on the other computers. See [how shared chats work](computers.md).
 
