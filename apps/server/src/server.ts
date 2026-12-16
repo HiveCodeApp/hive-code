@@ -856,6 +856,7 @@ export async function serve(
     running: liveCount(),
     limit,
     gpu: !!host.gpu,
+    compute: hardware(false, true).local,
   });
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();

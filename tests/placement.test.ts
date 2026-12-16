@@ -15,6 +15,7 @@ import {
   type StartRequest,
 } from '../packages/contracts/src/placement.ts';
 import { draftTarget } from '../packages/contracts/src/draft-target.ts';
+import type { ComputeHost } from '../packages/worker/src/compute-fit.ts';
 
 const [mine, theirs, reviewer] = [randomUUID(), randomUUID(), randomUUID()];
 const server = 'a'.repeat(16);
@@ -284,4 +285,67 @@ test('a receipt collision never confirms a different command or permits a blind 
   );
   assert.deepEqual(calls, ['/api/command']);
   assert.ok('uncertain' in result && result.uncertain);
+});
+
+const machine = (gpus: ComputeHost['gpus'] = []): ComputeHost => ({
+  id: 'host',
+  local: true,
+  ageMs: 1000,
+  cpuPercent: 10,
+  memoryAvailable: 32 * 1024 ** 3,
+  memoryTotal: 64 * 1024 ** 3,
+  diskAvailable: 500 * 1024 ** 3,
+  diskTotal: 1000 * 1024 ** 3,
+  agents: 0,
+  gpus,
+  onBattery: false,
+  gpuBusy: false,
+});
+const checkedCard = {
+  name: 'NVIDIA GeForce RTX 4090',
+  vramBytes: 24 * 1024 ** 3,
+  utilization: 0.02,
+  runtime: { backend: 'cuda' as const, driver: true, torch: true },
+};
+const training = { prompt: 'Train the PyTorch model on the GPU with CUDA' };
+
+test('Auto sends GPU work to a computer with a free, checked GPU when the chosen one has none', () => {
+  const place = auto([pc({ compute: machine([checkedCard]) }), studio({ compute: machine() })], training);
+  assert.ok('id' in place);
+  assert.equal(place.id, 'local');
+  assert.match(place.why, /Studio would run this on its processor, so it started on This PC/);
+
+  // Ordinary work stays on the preferred computer.
+  const plain = auto([pc({ compute: machine([checkedCard]) }), studio({ compute: machine() })]);
+  assert.ok('id' in plain);
+  assert.equal(plain.id, server);
+});
+
+test('Auto keeps GPU work where it is when that GPU works, or when no other one is free and checked', () => {
+  const both = auto(
+    [pc({ compute: machine([checkedCard]) }), studio({ compute: machine([checkedCard]) })],
+    training,
+  );
+  assert.ok('id' in both && both.id === server);
+  const busy = auto(
+    [pc({ compute: { ...machine([checkedCard]), gpuBusy: true } }), studio({ compute: machine() })],
+    training,
+  );
+  assert.ok('id' in busy && busy.id === server);
+  const unchecked = auto(
+    [pc({ compute: machine([{ ...checkedCard, runtime: undefined }]) }), studio({ compute: machine() })],
+    training,
+  );
+  assert.ok('id' in unchecked && unchecked.id === server);
+  const waiting = auto(
+    [pc({ compute: machine([checkedCard]), busy: 'Busy' }), studio({ compute: machine() })],
+    training,
+  );
+  assert.ok('id' in waiting && waiting.id === server);
+  // An owner's own choice is never second-guessed.
+  const chosen = placeChat({ computer: server, project, command: create(training) }, 'local', server, [
+    pc({ compute: machine([checkedCard]) }),
+    studio({ compute: machine() }),
+  ]);
+  assert.ok('id' in chosen && chosen.id === server);
 });

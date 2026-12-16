@@ -1,3 +1,4 @@
+import type { ComputeHost } from '../../worker/src/compute-fit.ts';
 import { z } from 'zod';
 import { command } from './index.ts';
 import { computerId } from './computers.ts';
@@ -34,6 +35,11 @@ export const hostCapacity = z.object({
   running: z.number(),
   limit: z.number(),
   gpu: z.boolean(),
+  /**
+   * The host's live resources and GPU checks, for Auto to send GPU work where a GPU
+   * is free. Older hosts leave it out.
+   */
+  compute: z.custom<ComputeHost>((value) => !!value && typeof value === 'object').optional(),
 });
 export type HostCapacity = z.infer<typeof hostCapacity>;
 
