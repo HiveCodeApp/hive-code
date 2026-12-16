@@ -22,6 +22,8 @@ export type HostInfo = {
   /** It runs as an always-on service that can be updated in place. */
   service: boolean;
 };
+/** GET /api/host-info. The counts cover every project: turns in progress or queued, and threads that need the owner. */
+export type HostStatus = HostInfo & { working: number; waiting: number };
 
 export type ComputerPhase =
   | 'connected'

@@ -1,4 +1,5 @@
 import { hostInfo } from './host-info.ts';
+import type { HostStatus } from '../../../packages/contracts/src/computers.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -51,6 +52,7 @@ import {
   permissionChange,
   request,
   type Provider,
+  type Thread,
 } from '../../../packages/contracts/src/index.ts';
 import {
   coordinationSettings,
@@ -667,6 +669,11 @@ export async function serve(
       broadcast();
     });
   }
+  const tally = (list: readonly Thread[]) => ({
+    working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
+    waiting: list.filter((t) => t.status === 'approval').length,
+  });
+  const counts = () => tally([...open.values()].flatMap((w) => w.engine.list.filter((t) => !t.retired)));
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
@@ -711,8 +718,7 @@ export async function serve(
           ...(unavailable && { unavailable }),
           open: open.has(id),
           current: id === current,
-          working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
-          waiting: list.filter((t) => t.status === 'approval').length,
+          ...tally(list),
         };
       }),
       threads,
@@ -891,7 +897,7 @@ export async function serve(
       }
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
       if (path === '/api/host-info' && req.method === 'GET')
-        return info ? send(200, info) : send(404, 'Not found');
+        return info ? send(200, { ...info, ...counts() } satisfies HostStatus) : send(404, 'Not found');
       const target = route ? open.get(route.project) : main;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {
@@ -1518,6 +1524,9 @@ export async function serve(
   return {
     origin,
     createSession,
+    /** Who this host is to the owner's other computers. */
+    info,
+    counts,
     threads: () => engine.list,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);

@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { openComputers, type ComputersOptions, type Inspection } from '../apps/desktop/src/computers.ts';
+import { explain, openTunnel, readHostKey, sshConsole, sshRemote, word } from '../apps/desktop/src/ssh.ts';
+import { browserAccess, openHome } from '../apps/server/src/runtime.ts';
+import { openProjectCatalog } from '../apps/server/src/project-catalog.ts';
+import { serve } from '../apps/server/src/server.ts';
+import { computerRequest, type ComputerPhase } from '../packages/contracts/src/computers.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
+
+const tsx = createRequire(import.meta.url).resolve('tsx');
+async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
+  for (const end = Date.now() + 20000; Date.now() < end; await wait(25)) {
+    const value = await read();
+    if (value) return value as NonNullable<T>;
+  }
+  throw Error('Timed out');
+}
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'hive-computers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const control = join(root, 'control.json');
+  let state: Record<string, unknown> = { key: randomBytes(32).toString('base64') };
+  const set = (change: Record<string, unknown>) =>
+    writeFileSync(control, JSON.stringify((state = { ...state, ...change })));
+  set({});
+  const launch = {
+    program: process.execPath,
+    args: ['--import', tsx, join(import.meta.dirname, 'fake-ssh.ts'), control],
+  };
+  return { root, set, launch };
+}
+/** A real Hive service standing in for the one on the server. */
+async function server(root: string, port = 0) {
+  const folder = join(root, 'server');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const home = openHome(folder);
+  const catalog = openProjectCatalog(home, { folder: join(root, 'projects') });
+  const access = browserAccess(home.root).secret;
+  const app = await serve({
+    ...home.project(),
+    port,
+    limit: 2,
+    catalog,
+    secret: access,
+    service: true,
+    available: ['demo'],
+    accountRoot: home.root,
+    sampleHost: () => syntheticSample(),
+    sampleGpu: async () => [],
+    discover: async () => {
+      throw Error('Offline fixture');
+    },
+  });
+  return {
+    access,
+    app,
+    port: Number(new URL(app.origin).port),
+    async stop() {
+      await app.suspend();
+      catalog.close();
+      home.close();
+    },
+  };
+}
+
+test('an SSH destination can never become an option or a second argument', () => {
+  const check = (address: string) => computerRequest.safeParse({ kind: 'check', address }).success;
+  for (const good of ['user@server', 'my-vps', 'root@192.0.2.4', 'a.b@host.example.ts.net', '[2001:db8::1]'])
+    assert.ok(check(good), good);
+  for (const bad of ['-oProxyCommand=x', 'a b', 'a;b', '$(x)', 'a\nb', '`x`', '', "a'b"])
+    assert.ok(!check(bad), bad);
+});
+
+test('SSH failures are explained without repeating what the server printed', () => {
+  const marker = 'private banner';
+  for (const [text, expected] of [
+    ['Permission denied (publickey).', /didn’t accept your SSH key/],
+    ['Host key verification failed.', /not the one you confirmed/],
+    ['ssh: Could not resolve hostname x', /address wasn’t found/],
+    ['Connection timed out', /didn’t answer/],
+    ['something new', /couldn’t connect/],
+  ] as const) {
+    const error = explain(marker + '\n' + text, 255);
+    assert.match(error.message, expected);
+    assert.ok(!error.message.includes(marker));
+  }
+});
+
+test('the server key is confirmed first and pinned afterwards', async (t) => {
+  const { root, set, launch } = fixture(t);
+  const key = await readHostKey('user@server', launch);
+  assert.match(key.fingerprint, /^SHA256:[A-Za-z0-9+/]{43}$/);
+  const knownHosts = join(root, 'a folder 100%', 'known');
+  mkdirSync(join(root, 'a folder 100%'));
+  writeFileSync(knownHosts, key.line + '\n');
+  const remote = sshRemote({ address: 'user@server', knownHosts, launch });
+  const odd = `it's "$HOME" \`x\` \\ ok`;
+  const answer = await remote.run(`printf %s ${word(odd)}; exit 3`);
+  assert.deepEqual([answer.ok, answer.code, answer.stdout], [false, 3, odd]);
+  const copied = await remote.run('cat', { input: Buffer.from('from stdin') });
+  assert.equal(copied.stdout, 'from stdin');
+  await assert.rejects(remote.run('head -c 400000 /dev/zero'), /unexpected answer/);
+  await assert.rejects(remote.run('sleep 30', { timeoutMs: 1500 }), /too long/);
+  set({ key: randomBytes(32).toString('base64') });
+  await assert.rejects(remote.run('true'), /not the one you confirmed/);
+  await assert.rejects(openTunnel({ address: 'user@server', knownHosts, launch }, 4317), /not the one/);
+});
+
+test('a terminal may ask for a passphrase but keeps the confirmed key', () => {
+  const { args } = sshConsole(
+    { address: 'user@server', knownHosts: '/k', launch: { program: 'ssh' } },
+    'sh -l',
+  );
+  assert.ok(!args.includes('BatchMode=yes') && !args.includes('-T'));
+  assert.ok(args.includes('StrictHostKeyChecking=yes'));
+  assert.deepEqual(args.slice(-3), ['--', 'user@server', 'sh -l']);
+  for (const [i, arg] of args.entries()) if (arg === '-o') assert.match(args[i + 1], /^\w+=/);
+});
+
+async function open(t: TestContext, f: ReturnType<typeof fixture>, more: Partial<ComputersOptions> = {}) {
+  const root = join(f.root, 'pc');
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const session = randomBytes(32).toString('hex');
+  const links = await openComputers({
+    root,
+    webRoot: undefined,
+    own: { api: 'dev', build: 0 },
+    allowed: (value) => value === session,
+    inspect: async () => ({ kind: 'setup', detail: 'Hive isn’t installed there.', installable: true }),
+    install: async () => {},
+    local: () => ({ name: 'PC', working: 0, waiting: 0 }),
+    notify: () => {},
+    launch: f.launch,
+    pauses: [50, 200],
+    ...more,
+  });
+  t.after(() => links.close());
+  const add = async () => {
+    const check = await links.act({ kind: 'check', address: 'user@server' });
+    assert.ok(check.ok && check.fingerprint);
+    const added = await links.act({
+      kind: 'add',
+      address: 'user@server',
+      name: 'Studio',
+      fingerprint: check.fingerprint!,
+    });
+    assert.ok(added.ok && added.id);
+    return added.id!;
+  };
+  const phase = (wanted: ComputerPhase) =>
+    until(() => links.list().computers.find((c) => c.address && c.phase === wanted));
+  /** What a page in the desktop window does. */
+  const call = (id: string, path: string, init: RequestInit = {}) =>
+    fetch(links.origin(id) + path, {
+      ...init,
+      headers: {
+        cookie: 'hive=' + session,
+        ...(init.method === 'POST' && { origin: links.origin(id)!, 'content-type': 'application/json' }),
+        ...init.headers,
+      },
+    });
+  return { links, add, phase, call, root };
+}
+
+test('a page reaches the server through the gateway and reconnects after a break and a restart', async (t) => {
+  const f = fixture(t);
+  let host = await server(f.root);
+  t.after(() => host.stop());
+  const { port, access } = host;
+  const inspect = async (): Promise<Inspection> => ({ kind: 'ready', port, access, managed: false });
+  const { links, add, phase, call, root } = await open(t, f, { inspect });
+  const id = await add();
+  await phase('connected');
+  assert.equal(links.list().preferred, id);
+  assert.equal(links.list().computers[1].host, host.app.info!.host);
+
+  const state = await call(id, '/api/state');
+  assert.equal(state.status, 200);
+  assert.equal(state.headers.get('set-cookie'), null);
+  assert.match(state.headers.get('content-security-policy')!, /sandbox/);
+  assert.equal((await call(id, '/api/state', { headers: { cookie: 'hive=' + 'a'.repeat(64) } })).status, 401);
+  assert.equal((await call(id, '/api/state', { headers: { origin: 'http://127.0.0.1:1' } })).status, 403);
+  assert.equal((await call(id, '/api/unlock', { method: 'POST', body: '"x"' })).status, 404);
+  assert.equal((await call(id, '/api/phone/join', { method: 'POST', body: '{}' })).status, 404);
+
+  const events = await call(id, '/api/events');
+  const reader = events.body!.getReader();
+  assert.equal(events.headers.get('content-type'), 'text/event-stream');
+  assert.ok(!(await reader.read()).done);
+
+  const send = (prompt: string) =>
+    call(id, '/api/command', {
+      method: 'POST',
+      body: JSON.stringify({ key: randomUUID(), command: { kind: 'create', provider: 'demo', prompt } }),
+    });
+  assert.equal((await send('/approval')).status, 200);
+  await until(() => links.list().computers[1].waiting === 1);
+
+  // The network goes away. Open pages hear about it, and the server works on.
+  f.set({ down: true });
+  await until(async () => (await reader.read().catch(() => ({ done: true }))).done);
+  await phase('offline');
+  assert.match(links.list().computers[1].detail!, /didn’t answer/);
+  assert.equal((await call(id, '/api/state')).status, 503);
+  f.set({ down: false });
+  links.wake();
+  await phase('connected');
+  assert.equal((await call(id, '/api/state')).status, 200);
+
+  // The service restarts behind a tunnel that stays up. Its old sessions are gone.
+  await host.stop();
+  host = await server(f.root, port);
+  const [again, sent] = await Promise.all([call(id, '/api/state'), send('Hello')]);
+  assert.deepEqual([again.status, sent.status], [200, 200]);
+
+  // Nothing private is kept on this PC.
+  const saved = readFileSync(join(root, 'computers.json'), 'utf8');
+  assert.ok(!saved.includes(access));
+  if (process.platform !== 'win32') assert.equal(statSync(join(root, 'computers.json')).mode & 0o777, 0o600);
+
+  assert.deepEqual(await links.act({ kind: 'rename', id, name: 'Server' }), { ok: true });
+  links.show(id);
+  assert.equal((await links.act({ kind: 'remove', id })).ok, false);
+  assert.equal(links.first(true), id);
+  links.show('local');
+  assert.ok((await links.act({ kind: 'remove', id })).ok);
+  assert.equal(links.list().computers.length, 1);
+  assert.equal(links.list().preferred, 'local');
+  assert.ok(!existsSync(join(root, 'known-host-' + id)));
+});
+
+test('a saved computer connects by itself the next time, at the same address', async (t) => {
+  const f = fixture(t);
+  const host = await server(f.root);
+  t.after(() => host.stop());
+  const inspect = async (): Promise<Inspection> => ({
+    kind: 'ready',
+    port: host.port,
+    access: host.access,
+    managed: false,
+  });
+  const first = await open(t, f, { inspect });
+  const id = await first.add();
+  await first.phase('connected');
+  const origin = first.links.origin(id);
+  await first.links.close();
+  const second = await open(t, f, { inspect });
+  await second.phase('connected');
+  assert.equal(second.links.origin(id), origin);
+  assert.equal(second.links.owner(origin!), id);
+  assert.equal(second.links.first(false), id);
+});
+
+test('an unconfirmed fingerprint adds nothing', async (t) => {
+  const { links } = await open(t, fixture(t));
+  const fingerprint = 'SHA256:' + 'A'.repeat(43);
+  const add = { kind: 'add', address: 'user@server', name: 'Studio', fingerprint } as const;
+  assert.equal((await links.act(add)).ok, false);
+  await links.act({ kind: 'check', address: 'user@server' });
+  assert.equal((await links.act(add)).ok, false);
+  assert.equal(links.list().computers.length, 1);
+});
+
+test('an older managed server updates itself once and a newer one asks for an app update', async (t) => {
+  const f = fixture(t);
+  const host = await server(f.root);
+  t.after(() => host.stop());
+  let installs = 0;
+  const ready: Inspection = { kind: 'ready', port: host.port, access: host.access, managed: true };
+  const older = await open(t, f, {
+    own: { api: 'next', build: 5 },
+    inspect: async () => ready,
+    install: async (_remote, progress) => {
+      installs++;
+      progress('Sending Hive to the server.');
+    },
+  });
+  await older.add();
+  const asked = await older.phase('update');
+  assert.equal(installs, 1);
+  assert.match(asked.detail!, /older than this app/);
+  await older.links.close();
+  const newer = await open(t, f, { own: { api: 'old', build: -1 }, inspect: async () => ready });
+  assert.match((await newer.phase('outdated')).detail!, /Update this app/);
+});
+
+test('installing is offered when Hive is missing, and a failure is explained', async (t) => {
+  const f = fixture(t);
+  let ready: Inspection | undefined;
+  let broken = true;
+  const host = await server(f.root);
+  t.after(() => host.stop());
+  const { links, add, phase } = await open(t, f, {
+    inspect: async () => ready ?? { kind: 'setup', detail: 'Hive isn’t installed there.', installable: true },
+    install: async (remote, progress) => {
+      progress('Sending Hive to the server.');
+      assert.equal((await remote.run('echo ok')).stdout, 'ok\n');
+      if (broken) throw Error('internal detail');
+      ready = { kind: 'ready', port: host.port, access: host.access, managed: true };
+    },
+  });
+  const id = await add();
+  await phase('setup');
+  const failed = await links.act({ kind: 'install', id });
+  assert.ok(!failed.ok && !failed.reason.includes('internal'));
+  broken = false;
+  assert.deepEqual(await links.act({ kind: 'install', id }), { ok: true });
+  await phase('connected');
+});
