@@ -88,6 +88,16 @@ Before **Release** a failed move leaves the chat on its original computer. The d
 
 **What can't move.** Chats that use a saved specialist, worked with a paired machine or have separate team worktrees stay where they are. The message says why.
 
+If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, queued messages or schedules, it becomes a separate chat named "… (from here)" with its own worktree. What was queued only there stays queued, and a schedule is paused, until the owner resumes them. Otherwise it goes, but not before the new owner has every attachment. Nothing is thrown away and nothing is merged without the owner.
+
+If two computers take over the same chat while its owner is away, both reach the same epoch. The one with the higher host ID keeps it, and the other version becomes a separate chat.
+
+A server can't make this PC remove a chat. Only the owner's own desktop can confirm a takeover. When just another computer claims one, the version here stops and stays as a separate chat, whatever the copy contains. The same happens on a server whose chat was taken over by another server, because the two never exchange copies. Its whole queue stays with the separate chat, paused, so check the other one before resuming it.
+
+Copies of a server's chats are less protected. A compromised server that knows a chat's ID can replace this PC's copy of another server's chat by claiming a higher epoch. The chat itself stays on its own server.
+
+Keys never move. If a chat used saved keys that the new host doesn't have, Hive lists their names.
+
 ## Agents on another computer
 
 A slot in a team's roster can name a computer under **Runs on**. When the lead hands work to that slot, the agent runs there instead of next to the lead. The lead's roster marks such slots, so it knows only a report comes back.
@@ -108,13 +118,3 @@ The rules:
 - A chat can't move while one of its agents works on another computer.
 
 The routes and limits are in [remote-agents.ts](../packages/contracts/src/remote-agents.ts).
-
-If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, queued messages or schedules, it becomes a separate chat named "… (from here)" with its own worktree. What was queued only there stays queued, and a schedule is paused, until the owner resumes them. Otherwise it goes, but not before the new owner has every attachment. Nothing is thrown away and nothing is merged without the owner.
-
-If two computers take over the same chat while its owner is away, both reach the same epoch. The one with the higher host ID keeps it, and the other version becomes a separate chat.
-
-A server can't make this PC remove a chat. Only the owner's own desktop can confirm a takeover. When just another computer claims one, the version here stops and stays as a separate chat, whatever the copy contains. The same happens on a server whose chat was taken over by another server, because the two never exchange copies. Its whole queue stays with the separate chat, paused, so check the other one before resuming it.
-
-Copies of a server's chats are less protected. A compromised server that knows a chat's ID can replace this PC's copy of another server's chat by claiming a higher epoch. The chat itself stays on its own server.
-
-Keys never move. If a chat used saved keys that the new host doesn't have, Hive lists their names.
