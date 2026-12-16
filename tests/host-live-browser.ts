@@ -2,13 +2,15 @@
 // except the agents, GitHub and machine readings.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempDisposable, mkdir, realpath, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtempDisposable, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { openProjectCatalog } from '../apps/server/src/project-catalog.ts';
 import { browserAccess, openHome } from '../apps/server/src/runtime.ts';
 import { serve } from '../apps/server/src/server.ts';
+import type { SavedSecrets } from '../packages/contracts/src/secrets.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { shot } from './owner-browser.ts';
 
@@ -97,6 +99,40 @@ try {
   await button('Projects').click();
   await page.getByText('Running · 1 working · 1 waiting').waitFor();
   await shot(page, 'live-projects');
+  await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+
+  // A key goes to the project that asked, and nowhere else.
+  const marker = randomUUID();
+  const key = page.locator('dialog input[data-private]').first();
+  const ask = async (text: string) => {
+    // The page ignores typing until the last window has closed.
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    await message.fill(text);
+    await message.press('Enter');
+    await button('Review keys').click();
+    await button('Decline').waitFor();
+  };
+  const saved = async () => {
+    const response = await page.request.get(origin + '/api/p/' + kitchen + '/secrets');
+    return ((await response.json()) as SavedSecrets).saved.length;
+  };
+  await ask('/key');
+  await shot(page, 'live-key');
+  await key.fill(marker);
+  await page.getByLabel('Save for this project').first().check();
+  await page.getByRole('button', { name: /^Run with key/ }).click();
+  await page.getByText('Key received. This was a simulation, so nothing ran.').waitFor();
+  assert.equal(await saved(), 1);
+  const other = await page.request.get(origin + '/api/secrets');
+  assert.deepEqual(((await other.json()) as SavedSecrets).saved, []);
+  await ask('/key file');
+  await page.locator('dialog .key-saved').waitFor();
+  await button('Decline').click();
+  await page.getByRole('paragraph').filter({ hasText: 'Key request declined.' }).waitFor();
+  assert.ok(!(await page.content()).includes(marker));
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await button('Projects').click();
 
   // Clone, which opens the new project once it is ready.
   await path.fill('team/Orchard');
@@ -113,6 +149,10 @@ try {
 
   // A planned restart brings every project back. The tab needs the key again.
   await host.stop(true);
+  // The key is in no file as plain text: databases, logs, receipts or the saved key.
+  for (const entry of await readdir(dir.path, { recursive: true, withFileTypes: true }))
+    if (entry.isFile())
+      assert.ok(!(await readFile(join(entry.parentPath, entry.name))).includes(marker), entry.name);
   host = await start();
   await page.getByLabel('Access key').waitFor({ timeout: 30000 });
   await unlock();

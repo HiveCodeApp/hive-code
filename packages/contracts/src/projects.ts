@@ -12,7 +12,11 @@ export type ProjectSuggestion = { label: string; request: ProjectRequest };
 export type ProjectThread = Pick<
   Thread,
   'id' | 'title' | 'provider' | 'status' | 'settled' | 'pinned' | 'snoozedUntil' | 'created' | 'activityAt'
-> & { project: string };
+> & {
+  project: string;
+  /** It or one of its agents needs the owner, for an approval or a key. */
+  waiting?: true;
+};
 export type ProjectThreads = {
   /** Every saved project, then scratch, whose ID is `scratch`. */
   projects: { id: string; name: string; current: boolean }[];

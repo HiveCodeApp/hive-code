@@ -14,7 +14,13 @@ import { syntheticSample } from '../packages/worker/src/host.ts';
 
 const secret = 'a-private-test-access-key';
 type Run = Parameters<ReturnType<typeof demo>>[0];
-type Thread = { id: string; status: string; reason?: string; messages: { role: string; text: string }[] };
+type Thread = {
+  id: string;
+  status: string;
+  reason?: string;
+  approval?: { id: string };
+  messages: { role: string; text: string }[];
+};
 
 async function until<T>(read: () => Promise<T | undefined | false> | T | undefined | false): Promise<T> {
   const deadline = Date.now() + 15000;
@@ -194,6 +200,17 @@ test('projects run side by side and keep their threads apart', async (t) => {
     [[b.body, beta, 'running']],
   );
   assert.deepEqual(f.asked.at(-1), [f.ids[2]]);
+
+  // Other projects can see which thread needs the owner.
+  const listed = async () => (await host.call(alpha, 'host-projects')).body.threads[0];
+  assert.equal((await listed()).waiting, undefined);
+  const decision = f.runs.find((r) => r.cwd === f.entries[1].project.cwd)!.approve('Continue?');
+  await until(async () => (await listed()).waiting === true);
+  const { approval } = (await host.threads(beta)).find((x) => x.id === b.body)!;
+  const answer = { kind: 'decide', id: b.body, approval: approval!.id, accept: true };
+  assert.equal((await host.call(beta, 'command', { key: randomUUID(), command: answer })).status, 200);
+  assert.equal(await decision, true);
+  assert.equal((await listed()).waiting, undefined);
 
   // Finishing one project's turn leaves the other running.
   finish(f.runs.find((r) => r.cwd === f.entries[1].project.cwd)!);

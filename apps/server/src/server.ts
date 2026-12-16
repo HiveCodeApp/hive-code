@@ -668,8 +668,11 @@ export async function serve(
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
     const threads = running
-      .flatMap((w) =>
-        w.engine.list
+      .flatMap((w) => {
+        const waiting = new Set(
+          w.engine.list.filter((t) => !t.retired && t.status === 'approval').map((t) => t.parent ?? t.id),
+        );
+        return w.engine.list
           .filter((t) => !t.parent && !t.movingTo)
           .map((t) => ({
             id: t.id,
@@ -677,6 +680,7 @@ export async function serve(
             title: redact(t.title),
             provider: t.provider,
             status: t.status,
+            ...(waiting.has(t.id) && { waiting: true as const }),
             created: t.created,
             ...(t.settled !== undefined && { settled: t.settled }),
             ...(t.pinned && { pinned: t.pinned }),
@@ -684,8 +688,8 @@ export async function serve(
             activityAt: t.activityAt ?? t.updated,
           }))
           .sort((a, b) => b.activityAt - a.activityAt)
-          .slice(0, 200),
-      )
+          .slice(0, 200);
+      })
       .concat(
         catalog!
           .threads(saved.filter((p) => !open.has(p.id)).map((p) => p.id))
