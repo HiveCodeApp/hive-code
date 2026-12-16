@@ -229,3 +229,58 @@
 .chat-notice .move-status .computer-actions {
   margin-top: 6px;
 }
+
+/* Let the notice slots grow above the form without covering its Back button. */
+.account-screen:has(.account-notices) {
+  grid-template-rows: auto 1fr;
+  padding-top: 64px;
+}
+.account-screen .account-notices {
+  justify-self: start;
+  width: min(400px, 100%);
+  margin: 0;
+}
+.account-notices .chat-alerts {
+  position: static;
+  max-height: none;
+}
+.account-computers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 20px;
+  font-size: 13px;
+}
+.account-computers > span {
+  color: var(--muted);
+}
+.account-computers .computer-toggle {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.account-computers .computer-toggle > svg {
+  rotate: 180deg;
+}
+.account-computers .computer-list {
+  top: calc(100% + 4px);
+  bottom: auto;
+  max-height: min(40dvh, 400px);
+}
+.account-computers .add-server {
+  color: var(--accent-text);
+  gap: 4px;
+  padding-inline: 5px;
+}
+.tool-dialog[aria-label='Computers'] {
+  height: min(490px, 100dvh - 100px);
+}
+@media (width < 400px) {
+  .account-computers {
+    flex-wrap: wrap;
+  }
+  .account-computers > span {
+    width: 100%;
+  }
+}

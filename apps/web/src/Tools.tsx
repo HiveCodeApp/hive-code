@@ -118,6 +118,7 @@ export function Modal({
     | 'Attachment'
     | 'Image preview'
     | 'Usage'
+    | 'Computers'
     | 'Machine activity'
     | 'Task hardware'
     | 'Sleep thread'

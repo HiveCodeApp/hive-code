@@ -6,6 +6,9 @@ import {
   type MoveStep,
 } from '../packages/contracts/src/moves.ts';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ownerBrowser, shot } from './owner-browser.ts';
 import {
@@ -81,7 +84,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   );
   await page.addInitScript(
     ({ id, host, row, local, fingerprint }) => {
-      const remote = location.search.includes('project=');
+      const params = new URLSearchParams(location.search);
+      if (params.has('browser')) return;
+      const remote = params.has('project');
       const pc = {
         name: 'This PC',
         id: 'local',
@@ -185,7 +190,8 @@ await ownerBrowser(async (page, origin, unlock) => {
           },
           async act(r) {
             await mock.recordComputer(r);
-            if (r.kind === 'sign-in') return { ok: false, reason: 'Could not open the terminal.' };
+            if (r.kind === 'sign-in' && !params.has('setup'))
+              return { ok: false, reason: 'Could not open the terminal.' };
             if (r.kind === 'check') return { ok: true, fingerprint };
             if (r.kind === 'add') {
               list.computers.push(server);
@@ -225,6 +231,8 @@ await ownerBrowser(async (page, origin, unlock) => {
       });
     const route = projectRoute(url.pathname);
     if (route) url.pathname = route.path;
+    if (route && url.pathname === '/api/accounts' && r.request().postDataJSON().kind === 'verify')
+      return r.fulfill({ json: false });
     if (route && url.pathname === '/api/state') {
       const response = await r.fetch({ url: url.href });
       const base = await response.json();
@@ -295,6 +303,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Add server').click();
   await button('Install Hive').waitFor();
   assert.deepEqual(requests.at(-1), { kind: 'add', name: 'Studio', address: 'studio', fingerprint });
+  await settle();
   await button('Install Hive').click();
   await page.getByText('Installing Hive…').waitFor();
   await phase('setup', 'Installation failed. Check disk space.');
@@ -304,14 +313,16 @@ await ownerBrowser(async (page, origin, unlock) => {
   await phase('outdated');
   await page.getByText('App update needed').waitFor();
   await phase('connected');
+  await page.locator('.computer-entry').filter({ hasText: 'Studio' }).getByText('Connected').waitFor();
+  await settle();
   await button('Make preferred').click();
   await page.locator('.computer-entry').filter({ hasText: 'Studio' }).getByText('Preferred').waitFor();
-  const sharingSaved = page.waitForResponse(
-    (r) => r.url().endsWith('/api/library/share') && r.request().method() === 'POST',
-  );
-  await page.getByLabel('Keep on this PC').click();
-  await sharingSaved;
-  await page.getByLabel('Keep on this PC').and(page.locator(':checked')).waitFor();
+  await settle();
+  const keepHere = page.getByLabel('Keep on this PC');
+  await keepHere.and(page.locator(':enabled')).waitFor();
+  await keepHere.scrollIntoViewIfNeeded();
+  await keepHere.click();
+  await keepHere.and(page.locator(':enabled:checked')).waitFor();
   assert.equal(shared, false);
   await button('Remove').click();
   await page.getByText(/Nothing on the server is deleted/).waitFor();
@@ -522,11 +533,122 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.equal(await page.evaluate('window.pcCalls'), 0);
   assert.deepEqual(requests.at(-1), { kind: 'open', id: 'local' });
   await phase('connected');
-  await button('Accounts & models').click();
-  await page.locator('.account-setting').click();
+  await button('Providers').click();
   await page.getByText('Demo account').click();
   await button('Sign in').click();
   await page.getByText('Could not open the terminal.').waitFor();
   assert.deepEqual(requests.at(-1), { kind: 'sign-in', id, account });
   await shot(page, 'moves-account');
+
+  // First run on each computer, with no saved demo choice or signed-in account.
+  await mkdir(join(tmpdir(), 'hive-ui-review', 'account-computers'), { recursive: true });
+  const setupShot = async (name: string) => {
+    await settle();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(page, 'account-computers/' + name);
+  };
+  await page.evaluate(() => localStorage.removeItem('hive.account'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(origin);
+  await trigger.waitFor();
+  await page.getByText('Connect your first account').waitFor();
+  await setupShot('local-light');
+  const add = button('Add a server');
+  const computers = page.getByRole('dialog', { name: 'Computers' });
+  await add.click();
+  await shot(page, 'account-computers/opening', true);
+  await page.keyboard.press('Escape');
+  await computers.waitFor({ state: 'detached' });
+  await add.click();
+  await address.fill('studio');
+  await button('Check').click();
+  await page.getByText(fingerprint).waitFor();
+  await setupShot('confirm');
+  await page.getByLabel('The fingerprints match').check();
+  await page.getByLabel('Computer name').fill('Studio');
+  await button('Add server').click();
+  await button('Install Hive').waitFor();
+  assert.deepEqual(requests.at(-1), { kind: 'add', name: 'Studio', address: 'studio', fingerprint });
+  await setupShot('install');
+  await button('Install Hive').click();
+  await computers.getByText('Installing Hive…').waitFor();
+  assert.deepEqual(requests.at(-1), { kind: 'install', id });
+  await setupShot('installing');
+  await phase('connected');
+  await button('Open Studio').waitFor();
+  await settle();
+  await button('Open Studio').click();
+  await computers.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.account-screen')!.getAnimations().length > 0);
+  assert.deepEqual(requests.at(-1), { kind: 'open', id });
+  assert.equal(await page.evaluate(() => localStorage.getItem('hive.account')), null);
+
+  const serverSetup = origin + '/?project=' + project + '&setup';
+  await page.goto(serverSetup);
+  const studio = button('Switch computer · Studio');
+  await studio.getByText('Connected').waitFor();
+  await page.getByText('Accounts on').waitFor();
+  await button('Switch to dark mode').click();
+  await page.mouse.move(0, 0);
+  await setupShot('server-dark');
+  await studio.click();
+  const home = page.locator('.computer-list').getByRole('button', { name: /This PC/ });
+  await home.waitFor();
+  await page.keyboard.press('Escape');
+  await home.waitFor({ state: 'detached' });
+  await studio.click();
+  await home.waitFor();
+  await setupShot('switch');
+  await home.click();
+  await page.waitForFunction(() => document.querySelector('.account-screen')!.getAnimations().length > 0);
+  assert.deepEqual(requests.at(-1), { kind: 'open', id: 'local' });
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto(serverSetup);
+  await page.getByText('Demo account').click();
+  await button('Sign in').click();
+  await page.getByText(/Follow the terminal/).waitFor();
+  assert.deepEqual(requests.at(-1), { kind: 'sign-in', id, account });
+  await setupShot('sign-in');
+  await phase('reconnecting');
+  await studio.getByText('Reconnecting…').waitFor();
+  await page.getByText(/Reconnecting to Studio/).waitFor();
+  await phase('connected');
+  await button('Go to This PC').waitFor({ state: 'detached' });
+  await phase('offline');
+  await studio.getByText('Offline').waitFor();
+  await button('Go to This PC').waitFor();
+  assert.ok(await button('Sign in').isDisabled());
+  assert.ok(
+    await page
+      .locator('.chat-notice')
+      .evaluate(
+        (notice) =>
+          notice.getBoundingClientRect().top >=
+            document.querySelector('.setup-bar')!.getBoundingClientRect().bottom &&
+          notice.getBoundingClientRect().bottom <=
+            document.querySelector('.previous')!.getBoundingClientRect().top,
+      ),
+  );
+  await setupShot('lost');
+  await button('Go to This PC').click();
+  assert.deepEqual(requests.at(-1), { kind: 'open', id: 'local' });
+  assert.equal(await page.locator('.account-screen').evaluate((el) => el.getAnimations().length), 0);
+  assert.equal(await page.evaluate('window.pcCalls'), 0);
+  await page.goto(origin);
+  await trigger.waitFor();
+  assert.ok(
+    await trigger
+      .locator('strong, small')
+      .evaluateAll((nodes) => nodes.every((el) => el.scrollWidth <= el.clientWidth)),
+  );
+  await setupShot('local-narrow');
+  await add.click();
+  await address.waitFor();
+  assert.equal(await computers.evaluate((el) => el.getAnimations().length), 0);
+  await setupShot('add-narrow');
+  await page.goto(origin + '/?browser');
+  await button('Try the local demo').waitFor();
+  assert.equal(await page.locator('.account-computers').count(), 0);
 });

@@ -13,14 +13,12 @@ export function sidebarRows(
   group: (row: ProjectThread) => string | undefined = (row) => row.project,
 ) {
   const other = catalog?.threads ?? [];
-  // The desktop move can complete before the open project's next snapshot.
-  const moved = new Set(other.map((t) => t.id));
+  // After a move the catalog can still show a copy until its next refresh.
+  const live = new Set(local.map((t) => t.id));
   const rows: SidebarThread[] =
-    project && !catalog?.projects.some((p) => p.current && p.id === project)
-      ? []
-      : local.filter((t) => !moved.has(t.id));
+    project && !catalog?.projects.some((p) => p.current && p.id === project) ? [] : [...local];
   for (const t of other) {
-    if (project && group(t) !== project) continue;
+    if (live.has(t.id) || (project && group(t) !== project)) continue;
     // Closed databases have no engine ticking to wake these rows.
     rows.push(
       t.snoozedUntil && t.snoozedUntil <= now

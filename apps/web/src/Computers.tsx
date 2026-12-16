@@ -1,4 +1,6 @@
 import { startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
+import { createPortal } from 'react-dom';
+import { Modal, useModal } from './Tools';
 import { Activity, Check, ChevronUp, Monitor, Plus, Server, Settings, WifiOff } from 'lucide-react';
 import {
   computerRequest,
@@ -108,6 +110,42 @@ function ComputerIcon({ computer }: { computer: Computer }) {
   );
 }
 
+type ComputerControl = {
+  list: Computers;
+  current: Computer;
+  open: (id: string) => void;
+  disabled: boolean;
+};
+
+export function AccountComputers({ list, current, open, disabled }: ComputerControl) {
+  const [managing, manage] = useState(false);
+  const modal = useModal(() => manage(false));
+  return (
+    <div className="account-computers">
+      <span>Accounts on</span>
+      <ComputerSwitcher
+        list={list}
+        current={current}
+        open={open}
+        disabled={disabled}
+        manage={() => manage(true)}
+      />
+      {current.id === thisComputer && (
+        <button className="add-server" onClick={() => manage(true)}>
+          <Plus size={15} /> Add a server
+        </button>
+      )}
+      {managing &&
+        createPortal(
+          <Modal title="Computers" modal={modal}>
+            <ComputerSettings list={list} open={(id) => void modal.dismiss(() => open(id))} />
+          </Modal>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
 export function ComputerSwitcher({
   list,
   current,
@@ -115,13 +153,9 @@ export function ComputerSwitcher({
   activity,
   open,
   disabled,
-}: {
-  list: Computers;
-  current: Computer;
+}: ComputerControl & {
   manage: () => void;
-  activity: () => void;
-  open: (id: string) => void;
-  disabled: boolean;
+  activity?: () => void;
 }) {
   const [expanded, set] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -193,15 +227,17 @@ export function ComputerSwitcher({
                 {c.current && <Check size={15} />}
               </button>
             ))}
-            <button
-              onClick={() => {
-                close();
-                activity();
-              }}
-            >
-              <Activity size={16} />
-              Machine activity
-            </button>
+            {activity && (
+              <button
+                onClick={() => {
+                  close();
+                  activity();
+                }}
+              >
+                <Activity size={16} />
+                Machine activity
+              </button>
+            )}
             <button
               onClick={() => {
                 close();
@@ -318,7 +354,15 @@ function AddServer() {
   );
 }
 
-function ComputerRow({ computer: c, preferred }: { computer: Computer; preferred: boolean }) {
+function ComputerRow({
+  computer: c,
+  preferred,
+  open,
+}: {
+  computer: Computer;
+  preferred: boolean;
+  open?: ComputerControl['open'];
+}) {
   const [edit, setEdit] = useState<'rename' | 'remove'>();
   const [pending, setPending] = useState(false);
   const [error, fail] = useState('');
@@ -386,6 +430,11 @@ function ComputerRow({ computer: c, preferred }: { computer: Computer; preferred
             </>
           ) : (
             <div className="computer-actions">
+              {open && !c.current && c.phase === 'connected' && (
+                <button className="gold" onClick={() => open(c.id)}>
+                  Open {name}
+                </button>
+              )}
               {(c.phase === 'setup' ||
                 c.phase === 'update' ||
                 (c.phase === 'connected' && c.updateReady)) && (
@@ -412,20 +461,22 @@ function ComputerRow({ computer: c, preferred }: { computer: Computer; preferred
     </ViewTransition>
   );
 }
-export function ComputerSettings({ list }: { list: Computers }) {
+export function ComputerSettings({ list, open }: { list: Computers; open?: ComputerControl['open'] }) {
   return (
     <div className="computer-settings">
       <p>Hive opens on your preferred computer. New chats run there.</p>
       {list.computers.map((c) => (
-        <ComputerRow key={c.id} computer={c} preferred={list.preferred === c.id} />
+        <ComputerRow key={c.id} computer={c} preferred={list.preferred === c.id} open={open} />
       ))}
-      <div className="computer-entry">
-        <b className="computer-heading">
-          <Plus size={16} />
-          Add a server
-        </b>
-        <AddServer />
-      </div>
+      <ViewTransition default="thread-move">
+        <div className="computer-entry">
+          <b className="computer-heading">
+            <Plus size={16} />
+            Add a server
+          </b>
+          <AddServer />
+        </div>
+      </ViewTransition>
     </div>
   );
 }

@@ -188,7 +188,7 @@ test('project filters combine with search, closed projects wake, and incoming mo
   );
   assert.deepEqual(
     rows('a').map((t) => t.id),
-    ['Here'],
+    ['Here', 'Moved'],
   );
   assert.deepEqual(
     rows('b', 'HE').map((t) => t.id),
@@ -203,6 +203,26 @@ test('project filters combine with search, closed projects wake, and incoming mo
     ['There', 'Moved', 'Here'],
   );
   assert.deepEqual(sidebarRows(local, undefined, '', '', 0), local);
+});
+
+test('a live chat immediately replaces the previous computer’s catalog copy', () => {
+  const chat = row('Moved', 20);
+  const catalog = {
+    projects: [{ id: 'here', name: 'Here', current: true }],
+    threads: [
+      {
+        ...chat,
+        title: 'Old title',
+        project: 'there',
+        copy: { host: 'other', computer: 'Studio', seen: 10, projectName: 'There' },
+      },
+    ],
+  };
+  const rows = (project = '', query = '') => sidebarRows([chat], catalog, project, query, 35);
+  assert.deepEqual(rows(), [chat]);
+  assert.deepEqual(rows('here'), [chat]);
+  assert.deepEqual(rows('there'), []);
+  assert.deepEqual(rows('', 'Old title'), []);
 });
 
 test('a project filter never hides the project that was just opened', () => {
