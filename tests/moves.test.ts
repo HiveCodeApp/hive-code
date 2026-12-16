@@ -317,3 +317,29 @@ test('a project kept on its computer, a chat that waits, and a second computer a
   assert.equal((await pc.call('move', prepare)).status, 409);
   mkdirSync(join(f.root, 'unused'), { recursive: true });
 });
+
+test('where a project can’t have worktrees, the files arrive on a branch of their own', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const [there, here] = [await garden(server), await garden(pc)];
+  for (const { path } of [there, here]) {
+    // A submodule, which Hive’s own worktrees don’t support.
+    git(path, 'update-index', '--add', '--cacheinfo', '160000,' + git(path, 'rev-parse', 'HEAD') + ',vendor');
+    git(path, 'commit', '-q', '-m', 'Add a submodule');
+  }
+  const id = await server.chat('Plant the roses', there.id);
+  await server.idle(id, there.id);
+  writeFileSync(join(there.path, 'kept.txt'), 'changed\n');
+  const before = git(here.path, 'status', '--porcelain') + git(here.path, 'rev-parse', 'HEAD');
+  f.sync();
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  await f.arrived(id);
+  const note = (await texts(pc, id, here.id)).find((text) => text.startsWith('Moved from Studio'))!;
+  const branch = /the files are on the branch (hive\/moved-[\w-]+)\./.exec(note)?.[1];
+  assert.ok(branch, note);
+  assert.equal(git(here.path, 'show', branch + ':kept.txt'), 'changed');
+  assert.equal(git(here.path, 'status', '--porcelain') + git(here.path, 'rev-parse', 'HEAD'), before);
+  assert.equal(readFileSync(join(here.path, 'kept.txt'), 'utf8'), 'first\n');
+});
