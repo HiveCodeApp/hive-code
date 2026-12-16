@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { openHome } from '../apps/server/src/runtime.ts';
+import { CatalogError, type ProjectCatalog } from '../apps/server/src/project-catalog.ts';
+import { serve } from '../apps/server/src/server.ts';
+import type { demo } from '../packages/core/src/demo.ts';
+import { projectRequestPath, projectRoute } from '../packages/contracts/src/host-projects.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
+
+const secret = 'a-private-test-access-key';
+type Run = Parameters<ReturnType<typeof demo>>[0];
+type Thread = { id: string; status: string; reason?: string; messages: { role: string; text: string }[] };
+
+async function until<T>(read: () => Promise<T | undefined | false> | T | undefined | false): Promise<T> {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await wait(20);
+  }
+  throw Error('Timed out');
+}
+
+// A home, three project folders and a catalog that survives service restarts.
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'hive-host-projects-'));
+  const folders = Object.fromEntries(
+    ['alpha', 'beta', 'gamma'].map((name) => {
+      const path = join(root, name);
+      mkdirSync(path);
+      return [name, path];
+    }),
+  );
+  mkdirSync(join(root, 'home'), { mode: 0o700 });
+  const home = openHome(join(root, 'home'));
+  const entries = Object.entries(folders).map(([name, path]) => {
+    const project = home.project(path);
+    return { id: project.db.slice(-71, -7), name, project, open: false };
+  });
+  const asked: string[][] = [];
+  const catalog: ProjectCatalog = {
+    folder: '~/projects',
+    list: () => entries.map(({ id, name, open }) => ({ id, name, open })),
+    async resolve(request) {
+      const entry = entries.find((e) =>
+        request.kind === 'open'
+          ? e.id === request.id
+          : request.kind === 'folder' && e.project.cwd === request.path,
+      );
+      if (!entry) throw new CatalogError('Saved folder unavailable.');
+      return { id: entry.id, project: entry.project };
+    },
+    setOpen(id, open) {
+      entries.find((e) => e.id === id)!.open = open;
+    },
+    threads(closed) {
+      asked.push(closed);
+      return [];
+    },
+    close() {},
+  };
+  const runs: Run[] = [];
+  async function start(limit = 8) {
+    const app = await serve({
+      ...entries[0].project,
+      port: 0,
+      limit,
+      secret,
+      catalog,
+      available: ['demo'],
+      accountRoot: home.root,
+      sampleHost: () => syntheticSample(),
+      sampleGpu: async () => [],
+      discover: async () => {
+        throw Error('Offline fixture');
+      },
+      // Each turn runs until the test finishes it.
+      simulation: (input) =>
+        new Promise<void>((resolve, reject) => {
+          runs.push(Object.assign(input, { finish: resolve }));
+          input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+        }),
+    });
+    const headers = { 'content-type': 'application/json', origin: app.origin };
+    const unlock = await fetch(app.origin + '/api/unlock', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(secret),
+    });
+    const cookie = unlock.headers.get('set-cookie')!.split(';')[0];
+    async function call(project: string | undefined, path: string, body?: unknown) {
+      const response = await fetch(app.origin + projectRequestPath(project, '/api/' + path), {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? { cookie } : { ...headers, cookie },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    }
+    const send = async (project: string | undefined, prompt: string) =>
+      (await call(project, 'command', {
+        key: randomUUID(),
+        command: { kind: 'create', provider: 'demo', prompt },
+      })) as { status: number; body: string };
+    const threads = async (project?: string) => (await call(project, 'state')).body.threads as Thread[];
+    return { app, call, send, threads, cookie };
+  }
+  return {
+    ids: entries.map((e) => e.id),
+    entries,
+    runs,
+    asked,
+    start,
+    end() {
+      home.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+const finish = (run: Run) => (run as Run & { finish: () => void }).finish();
+
+test('project routes name one open project and leave other paths alone', () => {
+  const id = 'a'.repeat(64);
+  assert.deepEqual(projectRoute('/api/p/' + id + '/changes?file=a'), {
+    project: id,
+    path: '/api/changes?file=a',
+  });
+  assert.deepEqual(projectRoute('/api/p/scratch/state'), { project: 'scratch', path: '/api/state' });
+  for (const path of ['/api/state', '/api/p/../state', '/api/p/' + id, '/api/p/nope/state', '/'])
+    assert.equal(projectRoute(path), undefined);
+  assert.equal(projectRequestPath(undefined, '/api/state'), '/api/state');
+  assert.equal(projectRequestPath('scratch', '/api/state'), '/api/p/scratch/state');
+  assert.equal(projectRequestPath('scratch', '/assets/a.js'), '/assets/a.js');
+});
+
+test('projects run side by side and keep their threads apart', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  assert.equal((await host.call(beta, 'state')).status, 404);
+  assert.deepEqual((await host.call(undefined, 'host-projects', { kind: 'open', id: beta })).body, {
+    id: beta,
+  });
+  const a = await host.send(undefined, 'Work in alpha');
+  const b = await host.send(beta, 'Work in beta');
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  await until(() => f.runs.length === 2);
+  assert.deepEqual(
+    f.runs.map((r) => r.cwd).sort(),
+    [f.entries[0].project.cwd, f.entries[1].project.cwd].sort(),
+  );
+  assert.deepEqual(
+    (await host.threads()).map((x) => x.id),
+    [a.body],
+  );
+  assert.deepEqual(
+    (await host.threads(alpha)).map((x) => x.id),
+    [a.body],
+  );
+  assert.deepEqual(
+    (await host.threads(beta)).map((x) => x.id),
+    [b.body],
+  );
+
+  // A stale tab must not send work to another project.
+  const { workspaceScope } = (await host.call(alpha, 'state')).body;
+  const crossed = await host.call(beta, 'command', {
+    key: randomUUID(),
+    scope: workspaceScope,
+    command: { kind: 'create', provider: 'demo', prompt: 'Wrong project' },
+  });
+  assert.equal(crossed.status, 409);
+
+  const { projects, threads } = (await host.call(alpha, 'host-projects')).body;
+  assert.deepEqual(
+    projects.map((p: { open: boolean; current: boolean; working: number }) => [p.open, p.current, p.working]),
+    [
+      [true, true, 1],
+      [true, false, 1],
+      [false, false, 0],
+    ],
+  );
+  assert.deepEqual(
+    threads.map((x: { id: string; project: string; status: string }) => [x.id, x.project, x.status]),
+    [[b.body, beta, 'running']],
+  );
+  assert.deepEqual(f.asked.at(-1), [f.ids[2]]);
+
+  // Finishing one project's turn leaves the other running.
+  finish(f.runs.find((r) => r.cwd === f.entries[1].project.cwd)!);
+  await until(async () => (await host.threads(beta))[0].status === 'idle');
+  assert.equal((await host.threads(alpha))[0].status, 'running');
+});
+
+test('the simultaneous turn limit covers every project and slots are shared fairly', async (t) => {
+  const f = fixture();
+  const host = await f.start(1);
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  await host.send(alpha, 'First');
+  await until(() => f.runs.length === 1);
+  const waiting = await host.send(beta, 'Second');
+  await until(async () => (await host.threads(beta)).find((x) => x.id === waiting.body)?.reason);
+  await wait(700);
+  assert.equal(f.runs.length, 1);
+  finish(f.runs[0]);
+  await until(() => f.runs.length === 2);
+  assert.equal(f.runs[1].cwd, f.entries[1].project.cwd);
+
+  // With work queued in both, neither project can keep the only slot.
+  for (let i = 0; i < 4; i++) {
+    await host.send(alpha, 'Queued ' + i);
+    await host.send(beta, 'Queued ' + i);
+  }
+  for (let i = 1; i < 10; i++) {
+    const run = await until(() => f.runs[i]);
+    assert.equal(f.runs.length, i + 1);
+    if (i < 9) finish(run);
+  }
+  const mine = f.runs.slice(2, 8).filter((r) => r.cwd === f.entries[0].project.cwd).length;
+  assert.ok(mine >= 1 && mine <= 5, 'one project took ' + mine + ' of 6 slots');
+});
+
+test('closing a project asks first, stops only its work and needs an open project', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  const change = (body: unknown) => host.call(undefined, 'host-projects', body);
+  await change({ kind: 'open', id: beta });
+  await host.send(alpha, 'Keep going');
+  await host.send(beta, 'Stop me');
+  await until(() => f.runs.length === 2);
+  assert.equal((await change({ kind: 'close', id: alpha, force: true })).status, 409);
+  assert.equal((await change({ kind: 'close', id: beta })).status, 409);
+  assert.equal(
+    f.runs.some((r) => r.signal.aborted),
+    false,
+  );
+  const both = await Promise.all([
+    change({ kind: 'close', id: beta, force: true }),
+    change({ kind: 'close', id: beta, force: true }),
+  ]);
+  assert.deepEqual(
+    both.map((r) => r.status),
+    [200, 200],
+  );
+  assert.deepEqual(f.runs.map((r) => [r.cwd === f.entries[1].project.cwd, r.signal.aborted]).sort(), [
+    [false, false],
+    [true, true],
+  ]);
+  assert.equal((await host.call(beta, 'state')).status, 404);
+  // A tab left in the closed project can still find its way out.
+  assert.equal((await host.call(beta, 'host-projects')).status, 200);
+  // Opening twice at once must not open its database twice.
+  const opened = await Promise.all([change({ kind: 'open', id: beta }), change({ kind: 'open', id: beta })]);
+  assert.deepEqual(
+    opened.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal((await host.threads(beta)).length, 1);
+});
+
+test('refusals are plain and the list needs an unlocked session', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  assert.equal((await fetch(host.app.origin + '/api/host-projects')).status, 401);
+  assert.equal((await fetch(host.app.origin + '/api/p/' + f.ids[0] + '/state')).status, 401);
+  const unknown = await host.call(undefined, 'host-projects', { kind: 'open', id: 'f'.repeat(64) });
+  assert.equal(unknown.status, 409);
+  assert.match(JSON.stringify(unknown.body), /Saved folder unavailable/);
+  for (const body of [{ kind: 'open', id: '../etc' }, { kind: 'clone', repo: 'https://evil.test/a/b' }, {}])
+    assert.equal((await host.call(undefined, 'host-projects', body)).status, 400);
+  await host.call(undefined, 'host-projects', { kind: 'open', id: f.ids[1] });
+  assert.equal((await host.call(f.ids[1], 'phones')).status, 409);
+  assert.equal((await host.call(f.ids[1], 'phone/join', {})).status, 404);
+});
+
+test('running projects come back after a restart and suspended turns resume', async (t) => {
+  const f = fixture();
+  const first = await f.start();
+  let host = first;
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta, gamma] = f.ids;
+  await first.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  await first.call(undefined, 'host-projects', { kind: 'open', id: gamma });
+  await first.call(undefined, 'host-projects', { kind: 'close', id: gamma });
+  await first.send(alpha, 'Long job in alpha');
+  await first.send(beta, 'Long job in beta');
+  await until(() => f.runs.length === 2);
+  await first.app.suspend();
+  assert.ok(f.runs.every((r) => r.signal.aborted));
+  host = await f.start();
+  assert.equal((await host.call(gamma, 'state')).status, 404);
+  await until(() => f.runs.length === 4);
+  assert.deepEqual(
+    f.runs
+      .slice(2)
+      .map((r) => r.cwd)
+      .sort(),
+    f.entries
+      .slice(0, 2)
+      .map((e) => e.project.cwd)
+      .sort(),
+  );
+  for (const run of f.runs.slice(2)) finish(run);
+  for (const id of [alpha, beta]) await until(async () => (await host.threads(id))[0].status === 'idle');
+});

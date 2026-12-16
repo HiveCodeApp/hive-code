@@ -106,6 +106,8 @@ type Config = {
   hardware?: (reservedGpu?: boolean) => ComputeHost;
   workerPaused?: () => boolean;
   heavyLimit?: () => number;
+  /** Heavy turns in other projects on this machine. They share the limit. */
+  heavyElsewhere?: () => number;
   completedTask?: (provider: Provider, assignment: ComputeAssignment, elapsedMs: number) => void;
   blocked: (active: number) => string | AdmissionWarning | null;
   now?: () => number;
@@ -2519,7 +2521,7 @@ export class Engine {
                 [t.focus, t.delegatedBrief].some((text) => !!text && heavyIntent(taskIntent(text)))));
           if (heavy && this.config.heavyLimit) {
             const slots = this.config.heavyLimit();
-            const used = this.heavyCount;
+            const used = this.heavyCount + (this.config.heavyElsewhere?.() ?? 0);
             if (!Number.isSafeInteger(slots) || slots < 1)
               reason = 'Waiting for free memory to start a heavy task.';
             else if (used >= slots)
