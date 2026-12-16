@@ -374,10 +374,13 @@ async function testArcade() {
     await stage.locator('[data-low=true]').waitFor({ timeout: 19000 });
     assert.equal(await stage.getAttribute('data-rush'), 'true');
     const countdown = stage.locator('.mw-countdown > div [data-show=true]');
-    for (const second of [5, 4, 3, 2, 1]) {
-      await countdown.filter({ hasText: String(second) }).waitFor({ timeout: 1800 });
-      if (second === 5) await shot('rush');
-    }
+    // Capturing the stage can take longer than one beat on a software renderer.
+    const checkCountdown = async () => {
+      for (const second of [5, 4, 3, 2, 1]) {
+        await countdown.filter({ hasText: String(second) }).waitFor({ timeout: 1800 });
+      }
+    };
+    await Promise.all([checkCountdown(), shot('rush')]);
     await play(2).waitFor({ timeout: 12000 });
     await shot('ducks');
     await page.keyboard.down('ArrowRight');
