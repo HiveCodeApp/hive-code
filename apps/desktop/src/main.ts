@@ -1,3 +1,4 @@
+import { arcadePointerLock } from './arcade-input.ts';
 import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
 import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
@@ -358,7 +359,7 @@ async function start() {
     (contents, permission, origin, details) =>
       contents === win?.webContents &&
       allowed(origin) &&
-      (permission === 'media' || (permission === 'pointerLock' && details.isMainFrame)),
+      (permission === 'media' || (permission === 'pointerLock' && arcadePointerLock && details.isMainFrame)),
   );
   const microphone = microphonePermission(app.getPath('userData'));
   ipcMain.handle('hive:forget-microphone', (event) => {
@@ -374,7 +375,8 @@ async function start() {
   isolated.setPermissionRequestHandler((contents, permission, respond, details) => {
     if (!win || contents !== win.webContents || !allowed(contents.getURL())) return respond(false);
     // Only the local Hive surface may capture the mouse for first-person arcade play.
-    if (permission === 'pointerLock') return respond(details.isMainFrame && allowed(details.requestingUrl));
+    if (permission === 'pointerLock')
+      return respond(arcadePointerLock && details.isMainFrame && allowed(details.requestingUrl));
     if (
       permission !== 'media' ||
       !('mediaTypes' in details) ||

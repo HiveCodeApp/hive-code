@@ -64,6 +64,7 @@ export function createEngine(surface, scope, viewport, face) {
   function pause() {
     if (!running()) return;
     state = 'paused';
+    renderer.game.style.cursor = 'auto';
     epoch++;
     detach();
     game.down = game.contact = false;
@@ -238,7 +239,7 @@ export function createEngine(surface, scope, viewport, face) {
     if (!running() || renderer.loading || game.done) return;
     if (direct) aimAt(p);
     heldPointer = e.pointerId;
-    if (direct)
+    if (direct && e.pointerType !== 'mouse')
       try {
         renderer.game.setPointerCapture(e.pointerId);
       } catch {}
@@ -310,6 +311,7 @@ export function createEngine(surface, scope, viewport, face) {
     const canvas = renderer.game;
     listen(canvas, 'pointerdown', down);
     listen(canvas, 'pointermove', move);
+    listen(canvas, 'pointerleave', up);
     listen(window, 'pointerup', up, true);
     listen(window, 'pointercancel', up, true);
     listen(window, 'mousemove', turn, true);

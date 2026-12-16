@@ -1,3 +1,5 @@
+import { allowPointerLock } from '../pointer';
+
 export function gameUI(host, env) {
   const { icons, assets, engine, boards } = env;
   const $ = (q) => host.querySelector(q),
@@ -231,6 +233,7 @@ export function gameUI(host, env) {
           : 'Standard';
   function config(override) {
     const cfg = { ...save.settings, ...(override || modeConfig()) };
+    if (!allowPointerLock) cfg.direct = true;
     cfg.yaw = clamp(cfg.sens * profiles[cfg.profile][1], 0.0003, 2);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
@@ -533,14 +536,17 @@ export function gameUI(host, env) {
   }
   function settings() {
     draft = { ...save.settings };
+    const mouse = allowPointerLock
+      ? `${select(
+          'profile',
+          'Sensitivity scale',
+          profiles.map((p) => p[0]),
+        )}${field('sens', 'Sensitivity', 'number', 'min=".0003" max="30" step="any"')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000"')}${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}<div id="sense" class="small"></div>`
+      : '<p>Direct aim keeps the mouse free to leave the game.</p>';
     dialog(
       'settings',
       'Settings',
-      `<div class="label gold">Mouse & view</div><div class="opts">${select(
-        'profile',
-        'Sensitivity scale',
-        profiles.map((p) => p[0]),
-      )}${field('sens', 'Sensitivity', 'number', 'min=".0003" max="30" step="any"')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000"')}${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}<div id="sense" class="small"></div></div>
+      `<div class="label gold">Mouse & view</div><div class="opts">${mouse}${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}</div>
  <div class="rule"></div><div class="label gold">Reticle & targets</div><div class="opts">${select('cross', 'Reticle', ['Dot', 'Cross', 'Cross + dot', 'Ring', 'Ring + dot'])}${range('crossSize', 'Reticle size', 0.4, 3)}${field('ink', 'Reticle color', 'color')}${field('color', 'Target color', 'color')}${select('skin', 'Finish', ['Core', 'Solid', 'Gloss'])}<div id="sample" style="background:#313f50;border-radius:calc(.35 * var(--unit));text-align:center"></div></div>
  <div class="rule"></div><div class="label gold">Experience</div><div class="opts">${range('brightness', 'Arena light', 0.15, 1.25)}${range('volume', 'Sound', 0, 100, 1, '')}${select(
    'cap',
@@ -556,15 +562,16 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>${'The browser requests raw pointer lock where supported. Press P to pause.'} Mouse distance estimates assume raw counts. DPI here is for calculation only.</p>
+ <p>${allowPointerLock ? 'The browser requests raw pointer lock where supported. Mouse distance estimates assume raw counts. DPI here is for calculation only. ' : ''}Press P to pause.</p>
  <div class="spread" style="margin-top:calc(1.33 * var(--unit))">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}${action('Apply', 'apply', 'check')}</div>`,
     );
     sample();
   }
   function sample() {
     const yaw = clamp(draft.sens * profiles[draft.profile][1], 0.0003, 2);
-    $('#sense').innerHTML =
-      `<b class="gold">${(914.4 / (yaw * draft.dpi)).toFixed(2)} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
+    if (allowPointerLock)
+      $('#sense').innerHTML =
+        `<b class="gold">${(914.4 / (yaw * draft.dpi)).toFixed(2)} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
     let cross = draft.cross;
     $('#sample').innerHTML =
       `<svg viewBox="0 0 230 42" width="100%" style="height:calc(2.6 * var(--unit))"><circle cx="70" cy="21" r="14" fill="#${draft.color.toString(16).padStart(6, '0')}"/><g transform="translate(154 21) scale(${draft.crossSize * 0.7})" fill="none" stroke="#${draft.ink.toString(16).padStart(6, '0')}" stroke-width="2">${[0, 2, 4].includes(cross) ? '<circle r="1.5" fill="currentColor"/>' : ''}${cross >= 3 ? '<circle r="9"/>' : ''}${[1, 2].includes(cross) ? '<path d="M-12 0h7M5 0h7M0 -12v7M0 5v7"/>' : ''}</g></svg>`;

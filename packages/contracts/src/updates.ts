@@ -26,12 +26,14 @@ export type UpdateAction = 'status' | 'check' | 'download' | 'install' | 'help';
 export type DesktopSettings = { keepRunning: boolean; notifications: boolean };
 export type ArcadeAction = 'ready' | 'closed' | { review: number };
 export interface ArcadeReceiver {
+  pointerLock?: boolean;
   onFrame(listener: (value: ArcadeFrame) => void): () => void;
   review(revision: number): void;
   close(): void;
 }
 export interface DesktopBridge {
   arcade?: {
+    pointerLock?: boolean;
     open(): Promise<boolean>;
     publish(value: ArcadeFrame): void;
     close(): void;

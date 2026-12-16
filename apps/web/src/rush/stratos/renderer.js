@@ -273,7 +273,7 @@ export function createRenderer(surface, scope, face, pause) {
       this.hud.id = 'gameHud';
       this.hud.setAttribute('aria-hidden', 'true');
       this.game.style.cssText =
-        'display:none;position:fixed;inset:0;z-index:100;width:100%;height:100%;touch-action:none;user-select:none;cursor:none;outline:none;background:#09111b';
+        'display:none;position:fixed;inset:0;z-index:100;width:100%;height:100%;touch-action:none;user-select:none;outline:none;background:#09111b';
       this.hud.style.cssText =
         'display:none;position:fixed;inset:0;z-index:101;width:100%;height:100%;pointer-events:none';
       if (!this.game.parentNode) surface.appendChild(this.game);
@@ -376,6 +376,8 @@ export function createRenderer(surface, scope, face, pause) {
         cx = w / 2,
         cy = h / 2,
         k = this.focal(c, free);
+      // During countdown and replay the painted reticle cannot follow the mouse.
+      this.game.style.cursor = opt.replay || opt.countdown || this.loading ? 'auto' : 'none';
       const v = free ? view(0, 0) : view(g.az, g.el);
       let cursorX = cx,
         cursorY = cy;
