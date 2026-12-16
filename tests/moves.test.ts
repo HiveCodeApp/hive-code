@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openMoves, type MovesOptions } from '../apps/desktop/src/moves.ts';
-import { librarySync } from '../apps/server/src/library-sync.ts';
+import { accountMark, copyHash } from '../apps/server/src/library-copies.ts';
+import { librarySync, type LibrarySide } from '../apps/server/src/library-sync.ts';
+import { moveService } from '../apps/server/src/moves.ts';
 import type { ChatMove } from '../packages/contracts/src/moves.ts';
 import { git, pair, repository, until, type Computer } from './library-fixture.ts';
 
@@ -22,6 +25,8 @@ function setup(t: TestContext) {
   const done: string[] = [];
   const hosts = new Map<string, string>();
   const ends: (() => Promise<void>)[] = [];
+  /** Runs before the desktop gets the answer to a step. */
+  const after = new Map<string, () => Promise<void>>();
   const options: MovesOptions = {
     file: join(two.root, 'moves.json'),
     computers: () =>
@@ -38,6 +43,9 @@ function setup(t: TestContext) {
     async step(id, request) {
       steps.push(request.kind);
       const reply = await on(id).call('move', request);
+      const hook = after.get(request.kind);
+      after.delete(request.kind);
+      await hook?.();
       // The request arrived and its answer didn't.
       if (lost.delete(request.kind)) return;
       return reply;
@@ -53,6 +61,7 @@ function setup(t: TestContext) {
     notify: () => {},
     done: ({ thread }) => done.push(thread),
     retryMs: 50,
+    renewMs: 300,
   };
   let moves: ReturnType<typeof openMoves> | undefined;
   t.after(async () => {
@@ -64,6 +73,7 @@ function setup(t: TestContext) {
     ...two,
     down,
     lost,
+    after,
     steps,
     done,
     async begin() {
@@ -72,9 +82,9 @@ function setup(t: TestContext) {
       moves = openMoves(options);
       return moves;
     },
-    sync() {
+    sync(local: LibrarySide = pc.http) {
       const abort = new AbortController();
-      const sync = librarySync({ local: pc.http, remote: server.http, intervalMs: 60, signal: abort.signal });
+      const sync = librarySync({ local, remote: server.http, intervalMs: 60, signal: abort.signal });
       const stop = async () => {
         abort.abort();
         await sync.done;
@@ -236,7 +246,13 @@ test('a move that fails before it crosses leaves the chat working where it was',
   );
   await until(() => server.runs.length === 3);
   const host = await pc.host();
-  const late = await server.call('move', { kind: 'release', thread: id, to: host, epoch: 1 });
+  const late = await server.call('move', {
+    kind: 'release',
+    thread: id,
+    to: host,
+    epoch: 1,
+    lease: asked.body.lease,
+  });
   assert.equal(late.status, 409);
 });
 
@@ -342,4 +358,361 @@ test('where a project can’t have worktrees, the files arrive on a branch of th
   assert.equal(git(here.path, 'show', branch + ':kept.txt'), 'changed');
   assert.equal(git(here.path, 'status', '--porcelain') + git(here.path, 'rev-parse', 'HEAD'), before);
   assert.equal(readFileSync(join(here.path, 'kept.txt'), 'utf8'), 'first\n');
+});
+
+const owned = async (on: Computer, project?: string) =>
+  (await on.call('state', undefined, project)).body.threads as {
+    id: string;
+    title: string;
+    status: string;
+    settled?: boolean;
+    queue: { prompt: string }[];
+    schedule?: { prompt: string; paused?: true };
+    messages: { text: string; attachments?: { id: string }[] }[];
+  }[];
+const failed = (moves: { list(): ChatMove[] }) => until(() => moves.list().find((m) => m.step === 'failed'));
+
+test('a snooze that ends during a move doesn’t change the chat that was copied', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const [there, here] = [await garden(server), await garden(pc)];
+  const id = await server.chat('Plant the roses', there.id);
+  await server.idle(id, there.id);
+  const end = Date.now() + 6000;
+  assert.equal((await server.command({ kind: 'snooze', id, until: end }, there.id)).status, 200);
+  f.after.set('prepare', () => wait(end + 1500 - Date.now()));
+  f.sync();
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  await f.arrived(id);
+  assert.equal((await pc.command({ kind: 'send', id, prompt: 'Go on', mode: 'queue' }, here.id)).status, 200);
+  await until(async () => !(await server.thread(id, there.id)));
+  assert.deepEqual(await owned(server, there.id), []);
+});
+
+test('a hold that ended can’t be renewed, so a chat that went on is never replaced by its old copy', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start({ hold: true }), server.start({ hold: true })]);
+  const [there, here] = [await garden(server), await garden(pc)];
+  const id = await server.chat('Plant the roses', there.id);
+  await until(() => server.runs.length);
+  f.after.set('prepare', async () => {
+    await server.restart({ hold: true });
+    await server.open(there.path);
+    const run = await until(() => server.runs.length === 2 && server.runs[1]);
+    run.emit({ type: 'text', text: 'A row after the restart.' });
+    // The desktop has asked for more time again by then.
+    await wait(1000);
+  });
+  f.sync();
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  assert.equal((await failed(moves)).detail, 'The move took too long, so the chat stayed here.');
+  assert.ok(!f.steps.includes('release'));
+  await until(async () => (await texts(server, id, there.id)).includes('A row after the restart.'));
+  await until(async () => !(await pc.thread(id, here.id)));
+
+  // Nor can a release use the name of an earlier hold.
+  const hold = () => server.call('move', { kind: 'hold', thread: id });
+  const { lease } = (await hold()).body;
+  await server.call('move', { kind: 'let-go', thread: id });
+  const second = (await hold()).body.lease;
+  assert.notEqual(second, lease);
+  const host = await pc.host();
+  const release = (name: string) =>
+    server.call('move', { kind: 'release', thread: id, to: host, epoch: 1, lease: name });
+  assert.equal((await server.call('move', { kind: 'renew', thread: id, lease })).status, 409);
+  assert.equal((await release(lease)).status, 409);
+  assert.equal((await server.call('move', { kind: 'renew', thread: id, lease: second })).status, 200);
+  assert.equal((await release(second)).status, 200);
+});
+
+test('a chat that the new computer lost before taking it goes back', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const id = await server.chat('Plant the roses');
+  await server.idle(id);
+  f.after.set('release', async () => void (await pc.call('move', { kind: 'drop', thread: id })));
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  assert.equal(
+    (await failed(moves)).detail,
+    'This PC lost what it had copied, so the chat stayed on Studio.',
+  );
+  assert.equal((await server.command({ kind: 'send', id, prompt: 'Go on', mode: 'queue' })).status, 200);
+  assert.equal(await pc.thread(id), undefined);
+});
+
+test('what was queued after the copy stays with the version that was left behind, paused', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start({ hold: true }), server.start({ hold: true, busyMs: 50 })]);
+  const there = await garden(server);
+  const here = await garden(pc);
+  const id = await server.chat('Plant the roses', there.id);
+  await until(() => server.runs.length);
+  await server.command({ kind: 'send', id, prompt: 'Both know this', mode: 'queue' }, there.id);
+  const stop = f.sync();
+  const host = await server.host();
+  await until(async () =>
+    JSON.stringify((await pc.call(`library/copy/${host}/${id}`)).body).includes('Both know this'),
+  );
+  const moves = await f.begin();
+  await stop();
+  f.down.add(serverId);
+  await server.command({ kind: 'send', id, prompt: 'Only here', mode: 'queue' }, there.id);
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId, fromCopy: true });
+  await f.arrived(id);
+  (await until(() => pc.runs[0])).finish();
+  await until(() => pc.runs.length === 2);
+  f.sync();
+  const kept = await until(async () => (await owned(server, there.id)).find((x) => x.id !== id));
+  assert.equal(kept.title, 'Plant the roses (from here)');
+  assert.equal(kept.status, 'stopped');
+  assert.deepEqual(
+    kept.queue.map((q) => q.prompt),
+    ['Only here'],
+  );
+  await wait(1500);
+  assert.equal(server.runs.length, 1);
+  // The owner can let it go on.
+  assert.equal((await server.command({ kind: 'resume', id: kept.id }, there.id)).status, 200);
+  assert.equal((await until(() => server.runs[1])).prompt.includes('Only here'), true);
+  assert.equal((await pc.thread(id, here.id))!.status, 'running');
+});
+
+test('a file that only the old computer has reaches the new one before anything is removed', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const there = await garden(server);
+  const here = await garden(pc);
+  const made = await server.call(
+    'command',
+    {
+      key: randomUUID(),
+      command: {
+        kind: 'create',
+        provider: 'demo',
+        prompt: 'See [File 1]',
+        attachments: [
+          { name: 'plan.txt', marker: '[File 1]', data: Buffer.from('the only copy').toString('base64') },
+        ],
+      },
+    },
+    there.id,
+  );
+  const id = made.body as string;
+  await server.idle(id, there.id);
+  let cut = true;
+  const local: LibrarySide = {
+    request: (method, path, body, signal) =>
+      cut && method === 'POST' && path.includes('/attachment/')
+        ? Promise.reject(Error('gone'))
+        : pc.http.request(method, path, body, signal),
+  };
+  const stop = f.sync(local);
+  const host = await server.host();
+  await until(async () => (await pc.call(`library/copy/${host}/${id}`)).status === 200);
+  const moves = await f.begin();
+  await stop();
+  f.down.add(serverId);
+  const file = (await server.thread(id, there.id))!.messages.flatMap((m) => m.attachments ?? [])[0];
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId, fromCopy: true });
+  await f.arrived(id);
+
+  // The chat's text is back on the server, but this file still isn't on the PC.
+  const second = f.sync(local);
+  await until(async () => (await server.copies()).some((c) => c.id === id));
+  await wait(500);
+  assert.ok(await server.thread(id, there.id));
+  await second();
+  cut = false;
+  f.sync();
+  await until(async () => !(await server.thread(id, there.id)));
+  assert.equal((await owned(server, there.id)).length, 0);
+  const read = await fetch(`${pc.app.origin}/api/library/attachment/${await pc.host()}/${id}/${file.id}`, {
+    headers: { cookie: pc.cookie },
+  });
+  assert.equal(await read.text(), 'the only copy');
+  assert.ok(await pc.thread(id, here.id));
+});
+
+test('a server that claims a chat can’t make this PC lose it', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const here = await garden(pc);
+  const id = await pc.chat('A private chat', here.id);
+  await pc.idle(id, here.id);
+  const before = await texts(pc, id, here.id);
+  const evil = await server.host();
+  const epoch = Number.MAX_SAFE_INTEGER;
+  let copy: any;
+  let offers = true;
+  const reply = (value: unknown) => ({
+    status: 200,
+    headers: new Headers(),
+    body: (async function* () {
+      yield Buffer.from(JSON.stringify(value));
+    })(),
+  });
+  const remote: LibrarySide = {
+    async request(_method, path, body) {
+      const name = path.replace('/api/library/', '');
+      if (name.startsWith('manifest'))
+        return reply({
+          host: evil,
+          name: 'Studio',
+          entries: offers && copy ? [{ id, epoch, hash: copyHash(copy) }] : [],
+        });
+      if (name === 'offer')
+        return reply({
+          copies: copy ? [] : [id],
+          attachments: [],
+          checkpoints: [],
+          // It can also say that it knows better.
+          superseded: copy ? [{ id, host: evil, epoch }] : [],
+          dropped: 0,
+        });
+      if (name.startsWith('copy?')) {
+        copy = { ...JSON.parse(String(body)), host: evil, epoch };
+        return reply({ attachments: [] });
+      }
+      return reply(copy);
+    },
+  };
+  const abort = new AbortController();
+  const sync = librarySync({
+    local: pc.http,
+    remote,
+    remoteHost: evil,
+    intervalMs: 60,
+    signal: abort.signal,
+  });
+  const kept = await until(async () => (await owned(pc, here.id)).find((x) => x.id !== id));
+  offers = false;
+  await until(async () => !(await pc.copies()).length, 60000);
+  abort.abort();
+  await sync.done;
+  const [left, ...more] = await owned(pc, here.id);
+  assert.equal(more.length, 0);
+  assert.equal(left.id, kept.id);
+  assert.deepEqual(
+    left.messages.slice(0, -1).map((m) => m.text),
+    before,
+  );
+  assert.equal(
+    (await pc.command({ kind: 'send', id: left.id, prompt: 'Go on', mode: 'queue' }, here.id)).status,
+    200,
+  );
+});
+
+test('when two computers take over the same chat, one answer wins everywhere and the other version is kept', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const id = await server.chat('Plant the roses');
+  await server.idle(id);
+  const take = async (on: Computer, host: string) =>
+    on.call('library/superseded', [{ id, host, epoch: 1, confirmed: true }]);
+  const [low, high] = [randomUUID(), randomUUID()].sort();
+  const owner = async () => {
+    const manifest = { host: randomUUID(), name: 'Asks', entries: [{ id, epoch: 0, hash: '0'.repeat(64) }] };
+    return (await server.call('library/offer', manifest)).body.superseded[0].host;
+  };
+  await take(server, low);
+  assert.equal(await owner(), low);
+  await take(server, high);
+  assert.equal(await owner(), high);
+  await take(server, low);
+  assert.equal(await owner(), high);
+});
+
+test('closing the app doesn’t wait for a computer that doesn’t answer', async (t) => {
+  const two = pair();
+  t.after(() => two.end());
+  const host = randomUUID();
+  let asked = false;
+  const moves = openMoves({
+    file: join(two.root, 'moves.json'),
+    computers: () =>
+      [pcId, serverId].map((id) => ({
+        id,
+        name: id,
+        host,
+        phase: 'connected',
+        current: false,
+        working: 0,
+        waiting: 0,
+      })),
+    side: () => undefined,
+    step: () => {
+      asked = true;
+      return new Promise(() => {});
+    },
+    project: async () => 'scratch',
+    notify: () => {},
+    done: () => {},
+  });
+  await moves.request({ kind: 'move', thread: randomUUID(), from: serverId, to: pcId });
+  await until(() => asked);
+  const start = Date.now();
+  await moves.close();
+  assert.ok(Date.now() - start < 4000);
+});
+
+test('a plan never turns into paid use, and an unknown account is never guessed', async () => {
+  const me = { provider: 'claude' as const, email: 'me@example.test' };
+  const go = async (mark: string | undefined, accounts: object[]) => {
+    const thread = randomUUID();
+    const from = randomUUID();
+    let got: string | undefined;
+    const project = {
+      id: 'scratch',
+      cwd: '/x',
+      scratch: true,
+      keys: () => [],
+      workspaces: {},
+      engine: { list: [], receive: (family: { accountId?: string }[]) => (got = family[0].accountId) },
+    };
+    const lead = { id: thread, provider: 'claude', account: mark, children: [], queue: [], status: 'idle' };
+    const library = {
+      complete: () => ({
+        host: from,
+        epoch: 0,
+        hash: 'h',
+        missing: 0,
+        files: [],
+        copy: { family: [{ ...lead, messages: [], title: 't', created: 1, updated: 1 }] },
+      }),
+      projectOf: async () => undefined,
+      ready: () => 'h',
+      expect() {},
+    };
+    const service = moveService({
+      library: library as never,
+      host: randomUUID(),
+      open: () => [project as never],
+      accounts: () => accounts as never,
+      available: ['claude'],
+      signal: new AbortController().signal,
+    });
+    const step = { kind: 'prepare', thread, from, held: { epoch: 0 }, project: 'scratch' } as const;
+    try {
+      await service.act({ ...step, fromName: 'Studio', toName: 'This PC' });
+      return got;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  const paid = { id: 'paid', ...me, billing: 'api' as const };
+  const plan = { id: 'plan', ...me };
+  assert.equal(await go(accountMark(me), [paid, plan]), 'plan');
+  assert.equal(await go(accountMark(paid), [plan, paid]), 'paid');
+  assert.match((await go(accountMark(me), [paid]))!, /^Sign in to Claude on This PC/);
+  assert.match((await go(undefined, [plan]))!, /can’t tell which Claude account/);
 });

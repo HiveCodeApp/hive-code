@@ -165,8 +165,14 @@ export function librarySync(options: {
     if (wants.superseded.length)
       await once('superseded ' + JSON.stringify(wants.superseded), async () => {
         // The other side knows a newer owner, so this one has to stop running the chat.
-        const known = wants.superseded.filter((item) => offered.has(item.id));
+        // What this side's own host took over, the owner asked for. Anything else is only a claim.
+        const own = way === down ? up.manifest!.host : undefined;
+        const known = wants.superseded
+          .filter((item) => offered.has(item.id))
+          .map((item) => ({ ...item, ...(item.host === own && { confirmed: true as const }) }));
         await discard((await call(way.from, 'POST', 'superseded', JSON.stringify(known))).body);
+        // It accepts the new owner's copy from here, so that is offered again at once.
+        (way === up ? down : up).next = 0;
       });
     for (const id of wants.copies) {
       const entry = offered.get(id);
@@ -184,8 +190,8 @@ export function librarySync(options: {
       // Its checkpoint can follow now.
       if (arrived && entry.checkpoint) way.next = 0;
     }
-    for (const { thread, id } of wants.attachments)
-      if (offered.has(thread)) await sendFile(way, host, thread, id);
+    // Also of a chat that isn't offered any more, because it was taken over before its files arrived.
+    for (const { thread, id } of wants.attachments) await sendFile(way, host, thread, id);
     return wants.checkpoints.filter((item) => offered.has(item.id));
   }
 

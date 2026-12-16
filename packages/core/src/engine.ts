@@ -66,7 +66,7 @@ import { trackTurn } from './usage.ts';
 import { decodeFiles, prepareInput, type StoredFile } from './attachments.ts';
 import { Store } from './store.ts';
 import { moveBlocker, moveThreads, resumeMoves, type MoveTarget } from './move-thread.ts';
-import { carryBlocker, movedHistory, splitId, splitThreads } from './carried-thread.ts';
+import { carryBlocker, movedHistory, splitId, splitThreads, type CopyHas } from './carried-thread.ts';
 import type { Adapter } from './demo.ts';
 import type { KeySession, KeyTurn } from './secrets.ts';
 import type { SecretRequest } from '../../contracts/src/secrets.ts';
@@ -895,6 +895,18 @@ export class Engine {
     }
     this.config.notify?.();
   }
+  /** Stores a file that a chat here mentions and that arrived after it. */
+  supply(id: string, file: { id: string; type: string; data: Uint8Array }) {
+    if (this.closed || !this.threads.has(id)) return false;
+    const mentioned = this.everyone(id).some((t) =>
+      [...t.messages, ...t.queue, t.active, t.preparing, t.schedule].some((item) =>
+        item?.attachments?.some((ref) => ref.id === file.id),
+      ),
+    );
+    // A chat that no longer mentions it doesn't need it either.
+    if (mentioned) this.store.supply(file);
+    return true;
+  }
   private drop(threads: Thread[]) {
     if (!threads.length) return;
     const files = new Set<string>();
@@ -922,16 +934,24 @@ export class Engine {
    * Keeps this computer's version of a chat that another one took over, as a chat of
    * its own. `rename` gives its worktrees the new IDs before anything refers to them.
    */
-  split(id: string, epoch: number, title: string, text: string, rename: (from: string, to: string) => void) {
+  split(
+    id: string,
+    epoch: number,
+    options: {
+      title: string;
+      text: string;
+      /** What the new computer goes on with. Without it everything is kept. */
+      has?: CopyHas;
+      settled?: boolean;
+      rename: (from: string, to: string) => void;
+    },
+  ) {
     if (this.closed || !this.threads.has(id)) return false;
     const family = this.everyone(id);
     if (family.some((t) => this.live.has(t.id))) return false;
-    const kept = splitThreads(family, epoch, title, {
-      id: this.uid(),
-      at: this.now(),
-      role: 'system',
-      text,
-    });
+    const { title, text, has, settled, rename } = options;
+    const note = { id: this.uid(), at: this.now(), role: 'system' as const, text };
+    const kept = splitThreads(family, epoch, title, note, has, settled);
     for (const t of family) rename(t.id, splitId(t.id, epoch));
     for (const t of kept) t.updated = t.activityAt = this.now();
     this.store.write(kept, 'create');
@@ -2730,7 +2750,8 @@ export class Engine {
     const awake: Thread[] = [];
     const ready: ReadyWorkers = new Map();
     for (const t of this.list) {
-      if (t.snoozedUntil !== undefined && t.snoozedUntil <= now) {
+      // A chat that is moving must stay as its copy has it.
+      if (t.snoozedUntil !== undefined && t.snoozedUntil <= now && !this.released(t)) {
         this.returnToWorking(t);
         awake.push(t);
       }

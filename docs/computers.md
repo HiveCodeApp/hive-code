@@ -64,15 +64,15 @@ A project that isn't on the chosen server yet is cloned there from its GitHub re
 
 One chat never runs in two places. The desktop asks both hosts for each step through `/api/move`. Every step can be asked again after a lost answer or a restart.
 
-1. **Hold.** The owner stops the chat and its agents, as it does for an app update, and takes a checkpoint. An unfinished turn goes to the front of the queue. A pending approval is answered with no. A hold ends by itself after 5 minutes when the desktop doesn't renew it, and the chat goes on where it was.
+1. **Hold.** The owner stops the chat and its agents, as it does for an app update, and takes a checkpoint. An unfinished turn goes to the front of the queue. A pending approval is answered with no. A hold ends by itself after 5 minutes when the desktop doesn't renew it, and the chat goes on where it was. Each hold has its own name. Once it has ended, also by a restart, it can't be renewed or released, so an old copy never replaces newer work.
 2. **Carry.** The last copy and the checkpoint go to the other host.
 3. **Prepare.** The other host checks the copy, the project, the files and the accounts, makes a worktree and saves the chat. It can't run the chat yet. This survives a restart.
 4. **Release.** The old owner records the new owner and the next epoch. From here it can't run the chat again, also after a restart, unless it takes it over with a higher epoch.
-5. **Take.** The new owner activates the chat with that epoch. The old one keeps a copy that can be read.
+5. **Take.** The new owner activates the chat with that epoch. The old one keeps a copy that can be read. If the new one lost what it prepared, it takes nothing and the old one gets its chat back.
 
 Before **Release** a failed move is undone and the chat stays where it was. After it, the move only goes forward. The desktop saves which step it reached and continues when both sides are reachable.
 
-**Accounts.** The chat goes on with the same provider account, which must be signed in on the other host. Copies carry a short hash of the provider and account email for this, never the email. A chat moves only when every account it needs is there.
+**Accounts.** The chat goes on with the same provider account, which must be signed in on the other host. Copies carry a short hash of the provider, account email and billing for this, never the email. A plan and API billing with the same email are two accounts. A chat moves only when every account it needs is known and is there.
 
 **Conversation.** Provider sessions stay behind. The next turn starts a new one and gets up to 60,000 characters of the latest conversation. Text from before an account switch isn't sent to the new account.
 
@@ -80,6 +80,10 @@ Before **Release** a failed move is undone and the chat stays where it was. Afte
 
 **What can't move.** Chats that use a saved specialist, worked with a paired machine or have separate team worktrees stay where they are. The message says why.
 
-If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, it becomes a separate chat named "… (from here)" with its own worktree. Nothing is thrown away and nothing is merged without the owner.
+If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, queued messages or schedules, it becomes a separate chat named "… (from here)" with its own worktree. What was queued only there stays queued, and a schedule is paused, until the owner resumes them. Otherwise it goes, but not before the new owner has every attachment. Nothing is thrown away and nothing is merged without the owner.
+
+If two computers take over the same chat while its owner is away, both reach the same epoch. The one with the higher host ID keeps it, and the other version becomes a separate chat.
+
+A server can't make this PC remove a chat. Only the owner's own desktop can confirm a takeover. When just another computer claims one, the version here stops and stays as a separate chat, whatever the copy contains.
 
 Keys never move. If a chat used saved keys that the new host doesn't have, Hive lists their names.

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Message, Provider, Thread, Work } from '../../contracts/src/index.ts';
 import type { CarriedThread, CarriedWork } from '../../contracts/src/library.ts';
+import { redact } from './redact.ts';
 
 // A chat that goes on on another computer. Its provider sessions, processes and
 // grants stay behind, so the first turn there starts a new session.
@@ -24,12 +25,16 @@ export function carryBlocker(family: (Thread | CarriedThread)[]): string | null 
   return null;
 }
 
-/** Every account the family still needs, by its mark. */
+/** Every account the family still needs, by its mark. One without a mark can't be found. */
 export function carriedAccounts(family: CarriedThread[]) {
   const needed = new Map<string, { provider: Provider; account?: string }>();
   for (const t of family)
-    for (const { provider, account } of [t, ...(t.team ?? [])])
-      if (provider !== 'demo') needed.set(provider + '/' + (account ?? ''), { provider, account });
+    for (const { provider, account } of [t, ...(t.team ?? [])]) {
+      // An agent that is done can have used an account that was removed since.
+      const done = !!t.parent && !t.queue.length && !t.turn && !t.preparing && !t.state;
+      if (provider !== 'demo' && (account || !done))
+        needed.set(provider + '/' + (account ?? ''), { provider, account });
+    }
   return [...needed.values()];
 }
 
@@ -149,6 +154,48 @@ export function movedHistory(t: Thread) {
   return chosen.reverse();
 }
 
+/** Lines Hive adds by itself when it starts again. They are no work of their own. */
+const restarted = /^(?:Expired approval request|Service interrupted\.|Continuing work after a Hive update\.)/;
+
+/**
+ * Compares this computer's version of a chat with the copy of its new owner. A queued
+ * message that the new owner has already run is found as a message there.
+ */
+export function compareWithCopy(family: Thread[], copy: CarriedThread[]) {
+  const texts = new Map(copy.flatMap((t) => t.messages.map((m) => [m.id, m.text] as const)));
+  const jobs = new Set<string>();
+  const key = (at: number, prompt: string) => at + '/' + prompt;
+  for (const t of copy)
+    for (const work of [t.turn, t.preparing, ...t.queue]) if (work) jobs.add(key(work.at, work.prompt));
+  const said = copy.flatMap((t) => t.messages.filter((m) => m.role !== 'assistant'));
+  const ran = (at: number, prompt: string) => said.some((m) => m.at >= at && m.text.endsWith(prompt));
+  const has = {
+    work(work: Work) {
+      const prompt = redact(work.prompt);
+      return (
+        jobs.has(key(work.at, prompt)) ||
+        ran(work.at, work.wake ? redact(work.wake) : prompt) ||
+        // Another round of a goal has no message of its own.
+        (!!work.progress && said.some((m) => m.at >= work.at && m.text.startsWith('Continuing goal')))
+      );
+    },
+    schedule(schedule: NonNullable<Thread['schedule']>, updated: number) {
+      const prompt = redact(schedule.prompt);
+      return copy.some((t) => t.schedule?.prompt === prompt) || ran(Math.min(schedule.at, updated), prompt);
+    },
+  };
+  const newer = family.some(
+    (t) =>
+      t.messages.some(
+        (m) => texts.get(m.id) !== redact(m.text) && !(m.role === 'system' && restarted.test(m.text)),
+      ) ||
+      [...t.queue, ...(t.preparing ? [t.preparing] : [])].some((work) => !has.work(work)) ||
+      (!!t.schedule && !has.schedule(t.schedule, t.updated)),
+  );
+  return { newer, has };
+}
+export type CopyHas = ReturnType<typeof compareWithCopy>['has'];
+
 /** A stable ID for the part of a chat that stays here, so repeating the split is harmless. */
 export function splitId(id: string, epoch: number) {
   const hex = createHash('sha256')
@@ -165,13 +212,23 @@ export function splitId(id: string, epoch: number) {
 
 /**
  * Turns a chat that another computer took over into a separate one. It keeps its
- * provider session and worktree, and waits for the owner.
+ * provider session, its worktree and the messages only it has, and waits for the owner.
+ * What `has` finds on the new computer goes on there, so it can't run twice.
  */
-export function splitThreads(family: Thread[], epoch: number, name: string, note: Message): Thread[] {
+export function splitThreads(
+  family: Thread[],
+  epoch: number,
+  name: string,
+  note: Message,
+  has?: CopyHas,
+  settled = false,
+): Thread[] {
   const ids = new Map(family.map((t) => [t.id, splitId(t.id, epoch)]));
   const next = (id: string) => ids.get(id) ?? id;
   return family.map((source, index) => {
     const t = structuredClone(source);
+    const waiting = [...(t.preparing ? [t.preparing] : []), ...t.queue].filter((work) => !has?.work(work));
+    const schedule = t.schedule && !has?.schedule(t.schedule, t.updated) ? t.schedule : undefined;
     t.id = next(t.id);
     if (t.parent) t.parent = next(t.parent);
     t.children = t.children.map(next);
@@ -191,11 +248,12 @@ export function splitThreads(family: Thread[], epoch: number, name: string, note
       'lastFailed',
     ] as const)
       delete t[key];
-    t.queue = [];
+    t.queue = waiting;
+    if (schedule) t.schedule = { ...schedule, paused: true };
     t.status = 'stopped';
     if (!index) {
       t.title = name;
-      t.settled = false;
+      t.settled = settled;
       t.messages.push(note);
     }
     return t;

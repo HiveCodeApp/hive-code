@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openComputers, type ComputersOptions, type Inspection } from '../apps/desktop/src/computers.ts';
+import type { Upstream } from '../apps/desktop/src/gateway.ts';
+import { tunnelSide } from '../apps/desktop/src/server-service.ts';
 import { explain, openTunnel, readHostKey, sshConsole, sshRemote, word } from '../apps/desktop/src/ssh.ts';
 import { browserAccess, openHome } from '../apps/server/src/runtime.ts';
 import { openProjectCatalog } from '../apps/server/src/project-catalog.ts';
@@ -72,7 +75,13 @@ async function server(root: string, port = 0) {
 
 test('an SSH destination can never become an option or a second argument', () => {
   const check = (address: string) => computerRequest.safeParse({ kind: 'check', address }).success;
-  for (const good of ['user@server', 'my-vps', 'root@192.0.2.4', 'a.b@host.private.example.test', '[2001:db8::1]'])
+  for (const good of [
+    'user@server',
+    'my-vps',
+    'root@192.0.2.4',
+    'a.b@host.private.example.test',
+    '[2001:db8::1]',
+  ])
     assert.ok(check(good), good);
   for (const bad of ['-oProxyCommand=x', 'a b', 'a;b', '$(x)', 'a\nb', '`x`', '', "a'b"])
     assert.ok(!check(bad), bad);
@@ -313,4 +322,37 @@ test('installing is offered when Hive is missing, and a failure is explained', a
   broken = false;
   assert.deepEqual(await links.act({ kind: 'install', id }), { ok: true });
   await phase('connected');
+});
+
+test('nothing is sent to the port of a tunnel that ended, whoever listens there', async (t) => {
+  const f = fixture(t);
+  const host = await server(f.root);
+  t.after(() => host.stop());
+  const { port, access } = host;
+  let first: { upstream: Upstream; ended: AbortSignal } | undefined;
+  const { add, phase } = await open(t, f, {
+    inspect: async () => ({ kind: 'ready', port, access, managed: false }),
+    connected: (_id, _host, upstream, ended) => void (first ??= { upstream, ended }),
+  });
+  await add();
+  await phase('connected');
+  const { upstream, ended } = first!;
+  // What a move keeps for as long as it runs.
+  const side = tunnelSide(upstream);
+  assert.equal((await side.request('GET', '/api/library/manifest')).status, 200);
+  f.set({ down: true });
+  await until(() => ended.aborted);
+  let seen = 0;
+  const other = createServer((_req, res) => {
+    seen++;
+    res.writeHead(401).end('""');
+  });
+  await new Promise<void>((resolve, reject) => {
+    other.once('error', reject);
+    other.listen(upstream.port, '127.0.0.1', resolve);
+  });
+  t.after(() => other.close());
+  await assert.rejects(side.request('POST', '/api/library/offer', '{}'));
+  await assert.rejects(upstream.renew(upstream.session));
+  assert.equal(seen, 0);
 });

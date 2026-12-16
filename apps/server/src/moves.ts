@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Provider, Thread } from '../../../packages/contracts/src/index.ts';
 import type { HeldChat, MoveStepRequest } from '../../../packages/contracts/src/move-steps.ts';
-import { arrivingThreads, carriedAccounts, carryBlocker } from '../../../packages/core/src/carried-thread.ts';
+import {
+  arrivingThreads,
+  carriedAccounts,
+  carryBlocker,
+  compareWithCopy,
+} from '../../../packages/core/src/carried-thread.ts';
 import { Conflict, type Engine } from '../../../packages/core/src/engine.ts';
 import { redact } from '../../../packages/core/src/redact.ts';
 import { accountMark } from './library-copies.ts';
@@ -21,7 +26,7 @@ type Project = {
   /** Names of the saved keys. */
   keys: () => string[];
 };
-type Account = { id: string; provider: 'claude' | 'codex'; email?: string };
+type Account = { id: string; provider: 'claude' | 'codex'; email?: string; billing?: 'api' };
 type Options = {
   library: Library;
   host: string;
@@ -35,6 +40,8 @@ type Options = {
   patienceMs?: number;
 };
 
+/** Longer than a move that still runs can take between getting ready and the end. */
+const abandonedMs = 60 * 60000;
 const providerName = (provider: Provider) => (provider === 'claude' ? 'Claude' : 'Codex');
 const list = (items: string[], shown = 8) =>
   items.length > shown
@@ -44,6 +51,9 @@ const list = (items: string[], shown = 8) =>
 export function moveService(options: Options) {
   const { library, host, signal, patienceMs = 5 * 60000 } = options;
   const waits = new Map<string, NodeJS.Timeout>();
+  /** The hold of each chat that a desktop asked for. A later hold of the same chat has another name. */
+  const leases = new Map<string, string>();
+  const again = new Map<string, NodeJS.Timeout>();
 
   const projectWith = (thread: string) =>
     options.open().find((p) => p.engine.list.some((t) => t.id === thread && !t.parent));
@@ -60,8 +70,12 @@ export function moveService(options: Options) {
   function letGo(thread: string) {
     clearTimeout(waits.get(thread));
     waits.delete(thread);
+    leases.delete(thread);
     for (const { engine } of options.open()) engine.letGo(thread);
   }
+  const tooLate = 'The move took too long, so the chat stayed here.';
+  const holds = (thread: string, lease: string | undefined) =>
+    !!lease && leases.get(thread) === lease && !!projectWith(thread)?.engine.isHeld(thread);
 
   async function hold(thread: string): Promise<HeldChat> {
     const owner = library.away(thread);
@@ -73,16 +87,27 @@ export function moveService(options: Options) {
     const project = projectWith(thread) ?? refuse('Open this chat’s project first.');
     if (!library.shared(project.id))
       refuse('This project’s chats are kept on this computer. Change that in Settings → Computers first.');
-    if (!project.engine.isHeld(thread)) await project.engine.hold(thread);
-    wait(thread);
+    // The desktop can't renew before it has an answer, so the time starts with that.
+    clearTimeout(waits.get(thread));
+    if (!holds(thread, leases.get(thread))) {
+      leases.set(thread, randomUUID());
+      await project.engine.hold(thread).catch((error: unknown) => {
+        letGo(thread);
+        throw error;
+      });
+    }
+    const lease = leases.get(thread);
     try {
       const { title } = project.engine.list.find((t) => t.id === thread)!;
       const { id, name, repo } = library.describe(project.id) ?? refuse('This project isn’t saved here.');
       const checkpoint = await library
         .checkpoint(thread)
         .catch(() => refuse('Hive couldn’t record this chat’s files. Try again.'));
+      if (!lease || !holds(thread, lease)) return refuse('The move was stopped, so the chat stayed here.');
+      wait(thread);
       return {
         host,
+        lease,
         epoch: library.epochOf(thread),
         title: redact(title),
         ...(checkpoint && { checkpoint }),
@@ -90,28 +115,52 @@ export function moveService(options: Options) {
         keys: project.keys(),
       };
     } catch (error) {
-      letGo(thread);
+      if (leases.get(thread) === lease) letGo(thread);
       throw error;
     }
   }
+  function renew(thread: string, lease: string) {
+    if (!holds(thread, lease)) refuse(tooLate);
+    wait(thread);
+    return true;
+  }
 
-  function release(thread: string, to: string, epoch: number) {
+  function release(thread: string, to: string, epoch: number, lease: string) {
     const owner = library.away(thread);
     // The answer to the same request was lost.
     if (owner?.host === to && owner.epoch === epoch) return true;
-    const project = projectWith(thread);
-    if (owner || !project?.engine.isHeld(thread)) refuse('The move took too long, so the chat stayed here.');
+    if (owner || !holds(thread, lease)) refuse(tooLate);
     library.release(thread, to, epoch);
     letGo(thread);
     return true;
   }
 
-  /** This host's account for a mark. An unknown one only matches when there is no choice. */
-  function accountFor(provider: Provider, mark: string | undefined) {
-    const own = options.accounts().filter((a) => a.provider === provider);
-    if (mark) return own.find((a) => a.email && accountMark({ provider, email: a.email }) === mark)?.id;
-    return own.length === 1 ? own[0].id : undefined;
+  /** The other computer didn't take the chat after this one let go, so it goes on here. */
+  async function giveBack(thread: string, epoch: number) {
+    const owner = library.away(thread);
+    // The answer to the same request was lost.
+    if (!owner && library.epochOf(thread) === epoch + 1) return true;
+    if (owner?.epoch !== epoch || !(await here(thread)))
+      refuse('This chat has continued on another computer since.');
+    library.claim(thread, epoch + 1);
+    return true;
   }
+  /** The project with this host's own version of a chat. A reading that had begun can miss a new one. */
+  const here = async (thread: string) =>
+    projectWith(thread)?.id ?? (await library.projectOf(thread)) ?? (await library.projectOf(thread));
+
+  /** This host's account for a mark. Billing is part of it, so a plan never turns into paid use. */
+  const accountFor = (provider: Provider, mark: string | undefined) =>
+    mark === undefined
+      ? undefined
+      : options
+          .accounts()
+          .find(
+            (a) =>
+              a.provider === provider &&
+              a.email &&
+              accountMark({ provider, email: a.email, billing: a.billing }) === mark,
+          )?.id;
 
   async function prepare(request: Extract<MoveStepRequest, { kind: 'prepare' }>) {
     const { thread, from, held } = request;
@@ -130,11 +179,16 @@ export function moveService(options: Options) {
     for (const { provider, account } of carriedAccounts(family)) {
       if (!options.available.includes(provider))
         refuse(`Install ${providerName(provider)} on ${request.toName} first.`);
+      if (!account)
+        refuse(
+          `Hive can’t tell which ${providerName(provider)} account this chat uses. Choose one for it on ${request.fromName}, then try again.`,
+        );
       if (!accountFor(provider, account))
         refuse(
           `Sign in to ${providerName(provider)} on ${request.toName} with the account this chat uses, then try again.`,
         );
     }
+    await makeRoom(thread, request.project);
     if (!options.open().some((p) => p.id === request.project)) await options.openProject?.(request.project);
     const project =
       options.open().find((p) => p.id === request.project) ??
@@ -190,13 +244,34 @@ export function moveService(options: Options) {
         text: [`Moved from ${request.fromName} to ${request.toName}.`, ...about].join(' '),
       },
     });
+    // The desktop can have given up while the files were copied.
+    if (library.ready(thread) !== found.hash) refuse('The move was stopped.');
     project.engine.receive(arrived, found.files);
     return { epoch: found.epoch + 1 };
   }
+  /** What an earlier move or an earlier stay left here goes before the chat arrives. */
+  async function makeRoom(thread: string, target: string) {
+    const id = await here(thread);
+    if (!id) return;
+    if (!options.open().some((p) => p.id === id)) await options.openProject?.(id);
+    // Prepared by a move that nobody finished.
+    if (library.ready(thread)) drop(thread);
+    else tidy(thread);
+    const left = projectWith(thread);
+    if (!left) return;
+    // It has nothing new, or `tidy` would have kept it apart. Only files can be missing from the copy.
+    const busy = withAgents(left.engine.list, thread).some((t) => t.active);
+    if (busy || left.id !== target || library.handover(thread) === 'claimed')
+      refuse('Hive is still putting an older version of this chat away. Try again in a moment.');
+  }
 
-  function take(thread: string, epoch: number) {
+  async function take(thread: string, epoch: number) {
+    const owner = library.away(thread);
+    // The answer to the same request was lost.
+    if (!owner && library.epochOf(thread) === epoch) return true;
+    if (!owner || owner.epoch >= epoch) refuse('This chat has continued on another computer since.');
     // `prepare` saved the chat, so its project can be closed by now.
-    if (library.epochOf(thread) > epoch) refuse('This chat has continued on another computer since.');
+    if (!library.ready(thread) || !(await here(thread))) return false;
     library.claim(thread, epoch);
     return true;
   }
@@ -211,51 +286,81 @@ export function moveService(options: Options) {
   }
 
   /**
-   * Another computer owns this chat and its copy is here, so the version this host
-   * still has can go. Work the copy doesn't have becomes a chat of its own.
+   * Another computer owns this chat, so the version this host still has can go once
+   * the new owner's copy is here with every file. Work that copy doesn't have becomes
+   * a chat of its own. So does all of it when only another computer says that it owns
+   * the chat: then nothing here is removed.
    */
-  function tidy(thread: string, tries = 0) {
+  function tidy(thread: string, when: { arrived?: boolean; tries?: number } = {}) {
+    try {
+      putAway(thread, when);
+    } catch {
+      // The project is closing or the disk is full. The next copy or the next start tries again.
+    }
+  }
+  function putAway(thread: string, { arrived = false, tries = 0 }: { arrived?: boolean; tries?: number }) {
+    clearTimeout(again.get(thread));
+    again.delete(thread);
     const owner = library.away(thread);
     const project = projectWith(thread);
     if (signal.aborted || !owner || !project) return;
-    const found = library.complete(thread);
-    if (!found || found.host !== owner.host || found.epoch < owner.epoch) return;
-    // A move to this computer can still finish. A changed copy means that it was given up.
-    if (library.ready(thread) === found.hash) return;
-    const there = new Map(found.copy.family.flatMap((t) => t.messages.map((m) => [m.id, m.text] as const)));
+    const later = () => {
+      const timer = setTimeout(() => tidy(thread, { tries: tries + 1 }), 1000);
+      timer.unref();
+      again.set(thread, timer);
+    };
+    if (library.ready(thread)) {
+      // A move to this computer can still finish. After this long without it, a new
+      // copy means that the chat went on where it was.
+      if (arrived && Date.now() - library.since(thread) > abandonedMs) drop(thread);
+      return;
+    }
+    const how = library.handover(thread);
+    const sure = how !== 'claimed';
+    const copy = library.complete(thread);
+    const found = copy?.host === owner.host && copy.epoch >= owner.epoch ? copy : undefined;
+    if (!found && (sure || tries < 60)) return sure ? undefined : later();
     const family = withAgents(project.engine.list, thread);
-    const newer = family.some(
-      (t) =>
-        t.messages.some((m) => m.role !== 'system' && there.get(m.id) !== redact(m.text)) ||
-        (t.queue.length > 0 && !found.copy.family.some((c) => c.id === t.id)),
-    );
+    const { newer: differs, has } = compareWithCopy(family, found?.copy.family ?? []);
+    const newer = how !== 'moved' && differs;
     const name = library.nameOf(owner.host) ?? 'another computer';
-    const done = newer
-      ? project.engine.split(
-          thread,
-          owner.epoch,
-          family[0].title.slice(0, 70) + ' (from here)',
-          `This chat continued on ${name} while this computer was away. This separate chat keeps what was done here after that. Its files are where they were.`,
-          (a, b) => project.workspaces.rename(a, b),
-        )
-      : project.engine.forget(thread);
+    if (!newer && sure) {
+      // These files are only here until the new owner has them.
+      if (found!.missing) return;
+      if (project.engine.forget(thread)) return;
+    } else if (
+      project.engine.split(thread, owner.epoch, {
+        title: family[0].title.slice(0, 70) + ' (from here)',
+        text: newer
+          ? `This chat continued on ${name} while this computer was away. This separate chat keeps what was done here after that. Its files are where they were.`
+          : `This chat continued on ${name}. This separate chat is the version that was here. Its files are where they were.`,
+        has: sure ? has : undefined,
+        settled: !newer,
+        rename: (a, b) => project.workspaces.rename(a, b),
+      })
+    )
+      return;
     // A turn can take a moment to stop.
-    if (!done && tries < 30) setTimeout(() => tidy(thread, tries + 1), 1000).unref();
+    if (tries < 120) later();
   }
 
   async function act(request: MoveStepRequest): Promise<unknown> {
     switch (request.kind) {
       case 'hold':
         return hold(request.thread);
+      case 'renew':
+        return renew(request.thread, request.lease);
       case 'let-go':
         letGo(request.thread);
         return true;
       case 'release':
-        return release(request.thread, request.to, request.epoch);
+        return release(request.thread, request.to, request.epoch, request.lease);
       case 'prepare':
         return prepare(request);
       case 'take':
         return take(request.thread, request.epoch);
+      case 'return':
+        return giveBack(request.thread, request.epoch);
       case 'drop':
         return drop(request.thread);
     }
@@ -268,7 +373,7 @@ export function moveService(options: Options) {
       for (const t of project.engine.list) if (!t.parent && library.away(t.id)) tidy(t.id);
     },
     close() {
-      for (const timer of waits.values()) clearTimeout(timer);
+      for (const timer of [...waits.values(), ...again.values()]) clearTimeout(timer);
     },
   };
 }

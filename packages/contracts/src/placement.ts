@@ -8,7 +8,13 @@ import { command } from './index.ts';
 export const hostCapacity = z.object({
   /** Connected accounts. The email tells which accounts on two hosts are the same one. */
   accounts: z.array(
-    z.object({ id: z.uuid(), provider: z.enum(['claude', 'codex']), email: z.string().optional() }),
+    z.object({
+      id: z.uuid(),
+      provider: z.enum(['claude', 'codex']),
+      email: z.string().optional(),
+      /** Billed per token. Never the same account as a plan with the same email. */
+      billing: z.literal('api').optional(),
+    }),
   ),
   projects: z
     .array(

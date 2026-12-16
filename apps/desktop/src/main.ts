@@ -356,7 +356,13 @@ async function openComputer(id: string, project?: string, thread?: string): Prom
   return { ok: true };
 }
 /** One request to a computer's service, with a JSON answer. */
-async function askComputer(id: string, method: 'GET' | 'POST', path: string, body?: unknown, ms = 15000) {
+async function askComputer(
+  id: string,
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  limit: number | AbortSignal = 15000,
+) {
   const at =
     id === thisComputer
       ? service && {
@@ -368,7 +374,7 @@ async function askComputer(id: string, method: 'GET' | 'POST', path: string, bod
   if (!at) return;
   const answer = await ask(at, method, path, {
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(ms),
+    signal: typeof limit === 'number' ? AbortSignal.timeout(limit) : limit,
   });
   return { status: answer.status, body: await readJson(answer) };
 }
@@ -1156,7 +1162,7 @@ async function start() {
         const upstream = computers?.upstream(id);
         return upstream && tunnelSide(upstream);
       },
-      step: (id, request, ms) => askComputer(id, 'POST', '/api/move', request, ms),
+      step: (id, request, signal) => askComputer(id, 'POST', '/api/move', request, signal),
       project: projectOn,
       notify: computersChanged,
       done: (move) => void finishMove(move),

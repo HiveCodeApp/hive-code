@@ -121,6 +121,11 @@ test('every account in a team is translated or the team stays', () => {
     reviewers: [{ accountId: server }, { provider: 'demo' }],
   });
   assert.equal(translateAccounts(team, from, [account(theirs)]), undefined);
+  // The same email, but paid for each turn.
+  const paid = { ...account(theirs), billing: 'api' as const };
+  const alone = { accountId: mine };
+  assert.equal(translateAccounts(alone, from, [paid]), undefined);
+  assert.deepEqual(translateAccounts(alone, from, [paid, account(server)]), { accountId: server });
 });
 
 test('only a new chat can be started through placement', () => {

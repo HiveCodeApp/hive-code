@@ -10,7 +10,7 @@ import type { Provider, Thread, Work } from './index.ts';
 //
 // GET  /api/library/manifest[?not=<etag>]   LibraryManifest, or 304 when it is still that one
 // POST /api/library/offer                   LibraryManifest in, LibraryWants out
-// POST /api/library/superseded              LibraryWants['superseded'] in. Those chats stop running here
+// POST /api/library/superseded              supersededReport in. Those chats stop running here
 // GET  /api/library/copy/<host>/<thread>    ThreadCopy: this host's own chat, or one held for <host>
 // POST /api/library/copy?host=<host>        ThreadCopy in, CopyStored out
 // GET  /api/library/attachment/<host>/<thread>/<file>   the bytes, for the same two cases
@@ -299,6 +299,13 @@ export type LibraryManifest = z.infer<typeof libraryManifest>;
 
 const superseded = z.strictObject({ id: threadId, host: hostId, epoch });
 export const supersededChats = z.array(superseded).max(libraryLimits.entries);
+/**
+ * POST /api/library/superseded. `confirmed` is set by the desktop when its own host took
+ * the chat over. Without it only another computer says so, and nothing here is removed.
+ */
+export const supersededReport = z
+  .array(superseded.extend({ confirmed: z.literal(true).optional() }))
+  .max(libraryLimits.entries);
 const missingFile = z.strictObject({ thread: threadId, id: uuid });
 
 /**

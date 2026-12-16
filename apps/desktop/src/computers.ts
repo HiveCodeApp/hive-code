@@ -144,7 +144,11 @@ export async function openComputers(opts: ComputersOptions) {
     opts.notify();
   }
   /** Signs in with the access key. Only SSH's own tunnel can be at this port. */
-  async function unlock(at: { port: number; origin: string }, access: string, signal: AbortSignal) {
+  async function unlock(
+    at: Pick<Upstream, 'port' | 'origin' | 'ended'>,
+    access: string,
+    signal: AbortSignal,
+  ) {
     const answer = await ask(at, 'POST', '/api/unlock', {
       body: JSON.stringify(access),
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
@@ -175,8 +179,12 @@ export async function openComputers(opts: ComputersOptions) {
       return 'wait';
     }
     const tunnel: Tunnel = await openTunnel(target(entry), found.port, signal);
+    // Nothing may use the port after the tunnel, least of all the access key.
+    const ending = new AbortController();
+    const end = () => ending.abort(new SshError('The connection was lost.'));
+    void tunnel.closed.then(end, end);
     try {
-      const at = { port: tunnel.port, origin: 'http://127.0.0.1:' + found.port };
+      const at = { port: tunnel.port, origin: 'http://127.0.0.1:' + found.port, ended: ending.signal };
       const upstream: Upstream = {
         ...at,
         session: await unlock(at, found.access, signal),
@@ -208,6 +216,7 @@ export async function openComputers(opts: ComputersOptions) {
         }
         if (link.managed && !link.updated) {
           link.updated = true;
+          end();
           tunnel.close();
           return (await install(link)) ? 'retry' : 'wait';
         }
@@ -249,6 +258,7 @@ export async function openComputers(opts: ComputersOptions) {
         link.gateway.drop();
       }
     } finally {
+      end();
       tunnel.close();
     }
   }

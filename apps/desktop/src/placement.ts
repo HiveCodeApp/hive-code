@@ -22,8 +22,8 @@ const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toL
 
 /**
  * The same request with the other host's account IDs. Accounts match by
- * provider and email, never by a provider alone: another account can belong to
- * another plan or employer. Undefined when one has no match.
+ * provider, email and billing, never by a provider alone: another account can belong
+ * to another plan or employer, or cost money for each turn. Undefined when one has no match.
  */
 export function translateAccounts<T>(
   value: T,
@@ -38,7 +38,11 @@ export function translateAccounts<T>(
       Object.entries(node).map(([key, item]) => {
         if (!/^(?:a|reviewA)ccountId$/.test(key) || typeof item !== 'string') return [key, visit(item)];
         const own = from.find((a) => a.id === item);
-        const match = own && to.find((a) => a.provider === own.provider && same(a.email, own.email));
+        const match =
+          own &&
+          to.find(
+            (a) => a.provider === own.provider && a.billing === own.billing && same(a.email, own.email),
+          );
         if (!match) complete = false;
         return [key, match?.id];
       }),

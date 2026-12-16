@@ -8,16 +8,21 @@ import { hostId } from './library.ts';
 
 const thread = z.uuid().lowercase();
 const epoch = z.int().nonnegative();
+/** Names one hold. */
+const lease = z.uuid();
 const name = z.string().trim().min(1).max(255);
 
 export const moveStep = z.discriminatedUnion('kind', [
   // Stops the chat at a safe point, records its files and keeps it still for a few
-  // minutes. Asking again extends that. Answers with `HeldChat`.
+  // minutes. Answers with `HeldChat`.
   z.strictObject({ kind: z.literal('hold'), thread }),
+  // Keeps it still for longer. Refused once that hold has ended, also when there is a new one,
+  // because the chat may have gone on in between.
+  z.strictObject({ kind: z.literal('renew'), thread, lease }),
   // The move ended early. The chat goes on where it was.
   z.strictObject({ kind: z.literal('let-go'), thread }),
-  // From here only `to` may run it. Refused unless the chat is held.
-  z.strictObject({ kind: z.literal('release'), thread, to: hostId, epoch }),
+  // From here only `to` may run it. Refused unless that hold still lasts.
+  z.strictObject({ kind: z.literal('release'), thread, to: hostId, epoch, lease }),
   // The new computer checks the copy, its files and the accounts, and gets everything
   // ready. It can't run the chat yet.
   z.strictObject({
@@ -33,8 +38,11 @@ export const moveStep = z.discriminatedUnion('kind', [
     /** Names of the keys saved for the project on the old computer. Never values. */
     keys: z.array(z.string().max(255)).max(1000).optional(),
   }),
-  // The new computer owns the chat and goes on with it.
+  // The new computer owns the chat and goes on with it. Answers false when what
+  // `prepare` made is gone, so it took nothing.
   z.strictObject({ kind: z.literal('take'), thread, epoch }),
+  // `take` answered false, so the old computer has its chat back.
+  z.strictObject({ kind: z.literal('return'), thread, epoch }),
   // The move ended before `release`, so what `prepare` made can go.
   z.strictObject({ kind: z.literal('drop'), thread }),
 ]);
@@ -42,6 +50,7 @@ export type MoveStepRequest = z.infer<typeof moveStep>;
 
 export const heldChat = z.object({
   host: hostId,
+  lease,
   epoch,
   title: z.string(),
   checkpoint: z.string().optional(),

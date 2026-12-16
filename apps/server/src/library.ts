@@ -16,7 +16,7 @@ import {
   libraryManifest,
   libraryPrefix,
   shareRequest,
-  supersededChats,
+  supersededReport,
   threadCopy,
   type LibraryEntry,
   type LibraryManifest,
@@ -85,9 +85,24 @@ type Own = {
 type Owner = {
   epoch: number;
   released: string | null;
+  /**
+   * How another host got the chat. After a move it has everything. When it was taken
+   * over, this host can have something newer. When only another computer claims it,
+   * this host's own version is never removed.
+   */
+  how: 'moved' | 'taken' | 'claimed';
+  at: number;
   /** The copy this host made itself ready to take over. Null when it isn't. */
   ready: string | null;
 };
+/** Who owns a chat. */
+type Claim = { host: string; epoch: number };
+/**
+ * The higher epoch wins. Two computers that each took the same chat over have the same
+ * one, and every host has to reach the same answer about them. Nothing was taken over at 0.
+ */
+const beats = (a: Claim, b: Claim) =>
+  a.epoch > b.epoch || (a.epoch === b.epoch && a.epoch > 0 && a.host > b.host);
 type Held = {
   id: string;
   host: string;
@@ -111,8 +126,10 @@ type Options = {
   stop?: (thread: string) => void;
   /** A copy of a chat arrived, after it was stored. */
   arrived?: (thread: string) => void;
-  /** The mark of one of this host's accounts, for `threadCopy`. */
-  account?: (id: string) => string | undefined;
+  /** This host's accounts with their marks, for `threadCopy`. One without is still signing in. */
+  accounts?: () => { id: string; mark?: string }[];
+  /** Gives one of this host's own chats a file that only its last computer had. False while it can't. */
+  supply?: (thread: string, file: { id: string; type: string; data: Uint8Array }) => boolean;
   now?: () => number;
   /** How often a chat with a turn in progress gets a new copy. Its end is never delayed. */
   busyMs?: number;
@@ -160,7 +177,9 @@ function openDatabase(root: string) {
         -- Who may run a chat. A row with another host in released is final until a higher epoch.
         CREATE TABLE owners(
           thread TEXT PRIMARY KEY, epoch INTEGER NOT NULL, released TEXT, at INTEGER NOT NULL,
-          ready TEXT) STRICT;
+          ready TEXT, how TEXT NOT NULL) STRICT;
+        -- The last known mark of each account, because a sign-in takes a moment to check after a start.
+        CREATE TABLE marks(account TEXT PRIMARY KEY, mark TEXT NOT NULL) STRICT;
         CREATE TABLE kept(project TEXT PRIMARY KEY) STRICT;
         -- What this host last read of its own chats, so a restart doesn't read them again.
         CREATE TABLE sources(project TEXT PRIMARY KEY, stamp TEXT NOT NULL) STRICT;
@@ -229,6 +248,8 @@ export function openLibrary(options: Options) {
       epoch: Number(row.epoch),
       released: row.released === null ? null : String(row.released),
       ready: row.ready === null ? null : String(row.ready),
+      how: String(row.how) as Owner['how'],
+      at: Number(row.at),
     });
   const kept = new Set(
     db
@@ -287,33 +308,39 @@ export function openLibrary(options: Options) {
   // Who may run a chat
 
   /** The other host that owns this chat, or undefined while this one does. */
-  function away(thread: string): { host: string; epoch: number } | undefined {
+  function away(thread: string): Claim | undefined {
     const owner = owners.get(thread);
     const copy = held.get(thread);
-    if (copy && (!owner || copy.epoch > owner.epoch)) return { host: copy.host, epoch: copy.epoch };
+    if (copy && (!owner || beats(copy, { host: owner.released ?? host, epoch: owner.epoch })))
+      return { host: copy.host, epoch: copy.epoch };
     if (owner?.released) return { host: owner.released, epoch: owner.epoch };
   }
+  const ownerOf = (thread: string): Claim => away(thread) ?? { host, epoch: owners.get(thread)?.epoch ?? 0 };
   const epochOf = (thread: string) => away(thread)?.epoch ?? owners.get(thread)?.epoch ?? 0;
   const threadOf = z.uuid().lowercase();
-  function record(thread: string, owner: Owner) {
+  function record(thread: string, next: Omit<Owner, 'at'>) {
+    const owner = { ...next, at: now() };
     threadOf.parse(thread);
     if (!Number.isSafeInteger(owner.epoch) || owner.epoch < 0) throw Error('Invalid epoch');
-    db.prepare('INSERT OR REPLACE INTO owners VALUES(?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT OR REPLACE INTO owners VALUES(?, ?, ?, ?, ?, ?)').run(
       thread,
       owner.epoch,
       owner.released,
-      now(),
+      owner.at,
       owner.ready,
+      owner.how,
     );
     owners.set(thread, owner);
   }
   /** From here only `toHost` may run the chat, also after a restart. Repeating it is harmless. */
-  function release(thread: string, toHost: string, epoch: number) {
+  function release(thread: string, toHost: string, epoch: number, how: Owner['how'] = 'moved') {
     if (hostId.parse(toHost) === host) throw Error('Release a chat to another host');
     const other = away(thread);
-    if (other?.host === toHost && other.epoch === epoch && owners.get(thread)?.released) return;
-    if (epoch <= epochOf(thread)) throw Error('A chat only moves to a higher epoch');
-    record(thread, { epoch, released: toHost, ready: null });
+    if (other?.host === toHost && other.epoch === epoch && owners.get(thread)?.released) {
+      if (how === 'claimed' || owners.get(thread)!.how !== 'claimed') return;
+    } else if (how === 'moved' ? epoch <= epochOf(thread) : !beats({ host: toHost, epoch }, ownerOf(thread)))
+      throw Error('A chat only moves to a higher epoch');
+    record(thread, { epoch, released: toHost, ready: null, how });
     options.stop?.(thread);
     options.changed?.();
   }
@@ -321,8 +348,9 @@ export function openLibrary(options: Options) {
   function claim(thread: string, epoch: number) {
     if (!away(thread) && owners.get(thread)?.epoch === epoch) return;
     if (epoch <= epochOf(thread)) throw Error('A chat only moves to a higher epoch');
-    record(thread, { epoch, released: null, ready: null });
+    record(thread, { epoch, released: null, ready: null, how: 'moved' });
     touch();
+    options.changed?.();
   }
 
   /**
@@ -331,7 +359,13 @@ export function openLibrary(options: Options) {
    */
   function expect(thread: string, from: string, epoch: number, hash: string | null) {
     if (epoch < epochOf(thread)) throw Error('A newer computer owns this chat');
-    record(thread, { epoch, released: hostId.parse(from), ready: hash });
+    record(thread, { epoch, released: hostId.parse(from), ready: hash, how: 'moved' });
+  }
+  /** How the host that owns this chat now got it. */
+  function handover(thread: string): Owner['how'] {
+    const other = away(thread);
+    const owner = owners.get(thread);
+    return owner && owner.released === other?.host && owner.epoch === other?.epoch ? owner.how : 'claimed';
   }
 
   // ---------------------------------------------------------------------------
@@ -402,7 +436,7 @@ export function openLibrary(options: Options) {
       project: { id, name, ...(repo && { repo }) },
       open: !!source.open,
       paths: [source.cwd, root],
-      account: options.account,
+      account: (id) => marks.get(id),
     });
   }
   function keyOf(source: Source, family: Outline[]) {
@@ -410,7 +444,7 @@ export function openLibrary(options: Options) {
     return createHash('sha256')
       .update(
         JSON.stringify([
-          version,
+          basis(),
           epochOf(id),
           source.name,
           source.repo,
@@ -425,7 +459,25 @@ export function openLibrary(options: Options) {
   let counter = 0;
   /** Something other than a chat's text changed, such as an owner or a shared project. */
   const touch = () => void counter++;
+  const marks = new Map<string, string>();
+  for (const row of db.prepare('SELECT * FROM marks').all()) marks.set(String(row.account), String(row.mark));
+  function learnMarks() {
+    for (const { id, mark } of options.accounts?.() ?? [])
+      if (mark && marks.get(id) !== mark) {
+        db.prepare('INSERT OR REPLACE INTO marks VALUES(?, ?)').run(id, mark);
+        marks.set(id, mark);
+      }
+  }
+  /** What every copy depends on besides its chat. */
+  const basis = () =>
+    version +
+    '/' +
+    createHash('sha256')
+      .update(JSON.stringify([...marks].sort(([a], [b]) => (a < b ? -1 : 1))))
+      .digest('hex')
+      .slice(0, 16);
   async function readChats() {
+    learnMarks();
     let rested = performance.now();
     const rest = async () => {
       if (performance.now() - rested < 15) return;
@@ -450,12 +502,12 @@ export function openLibrary(options: Options) {
           : part(source.db) + '/' + part(source.db + '-wal');
         // Never opened, or missing. Copies of a lost project are worth more than ever, so nothing is forgotten.
         if (!live && content === '/') continue;
-        stamp = [version, counter, source.name, source.repo, content].join('|');
+        stamp = [basis(), counter, source.name, source.repo, content].join('|');
       } catch {
         continue;
       }
       // The counter starts again with the service, so it isn't part of what is stored.
-      const durable = [version, source.name, source.repo, stamp.split('|').at(-1)].join('|');
+      const durable = [basis(), source.name, source.repo, stamp.split('|').at(-1)].join('|');
       if (seen.get(source.id) === stamp) continue;
       if (!live && !seen.has(source.id) && stamps.get(source.id) === durable) {
         seen.set(source.id, stamp);
@@ -559,11 +611,11 @@ export function openLibrary(options: Options) {
     return manifest;
   }
 
-  /** One of this host's shared chats, read now. */
-  function ownChat(thread: string) {
+  /** One of this host's shared chats, read now. `left` also finds what is still here of one that went on elsewhere. */
+  function ownChat(thread: string, left = false) {
     const chat = chats.get(thread);
     const source = chat && sources().find((item) => item.id === chat.project);
-    if (!chat || !source || kept.has(chat.project) || away(thread))
+    if (!chat || !source || kept.has(chat.project) || (away(thread) && !left))
       throw new Refusal(404, 'Chat not shared.');
     try {
       if (source.open) {
@@ -717,6 +769,8 @@ export function openLibrary(options: Options) {
         else await rm(path, { recursive: true, force: true }).catch(() => {});
     }).catch(() => {});
 
+  const lacking = (thread: string) =>
+    !!db.prepare('SELECT 1 FROM files WHERE thread = ? AND data IS NULL LIMIT 1').get(thread);
   async function offer(input: LibraryManifest): Promise<LibraryWants> {
     if (input.host === host) throw new Refusal(409, 'Both computers have the same Hive home.');
     await refresh();
@@ -733,18 +787,19 @@ export function openLibrary(options: Options) {
         const other = away(entry.id);
         if (leads.has(entry.id) && (leads.get(entry.id) !== entry.id || !other)) {
           // This host's own chat. A copy never replaces it, whatever epoch it claims.
-          const epoch = epochOf(entry.id);
-          if (leads.get(entry.id) === entry.id && epoch > entry.epoch)
-            wants.superseded.push({ id: entry.id, host, epoch });
+          const own = ownerOf(entry.id);
+          if (leads.get(entry.id) === entry.id && beats(own, { host: from, epoch: entry.epoch }))
+            wants.superseded.push({ id: entry.id, ...own });
           continue;
         }
         if (!other && owners.has(entry.id) && owners.get(entry.id)!.epoch >= entry.epoch) {
-          if (owners.get(entry.id)!.epoch > entry.epoch)
-            wants.superseded.push({ id: entry.id, host, epoch: owners.get(entry.id)!.epoch });
+          if (beats(ownerOf(entry.id), { host: from, epoch: entry.epoch }))
+            wants.superseded.push({ id: entry.id, ...ownerOf(entry.id) });
           continue;
         }
-        if (other && other.host !== from && other.epoch >= entry.epoch) {
-          if (other.epoch > entry.epoch) wants.superseded.push({ id: entry.id, ...other });
+        const claim = { host: from, epoch: entry.epoch };
+        if (other && other.host !== from && !beats(claim, other)) {
+          if (beats(other, claim)) wants.superseded.push({ id: entry.id, ...other });
           continue;
         }
         // It hasn't taken the chat over yet.
@@ -766,7 +821,13 @@ export function openLibrary(options: Options) {
     });
     hosts.set(from, { name: input.name, seen: at });
     rows = undefined;
-    const gone = [...held.values()].filter((copy) => copy.host === from && !offered.has(copy.id));
+    const gone = [...held.values()].filter(
+      (copy) =>
+        copy.host === from &&
+        !offered.has(copy.id) &&
+        // This host took the chat over before all of its files had arrived. It still asks for them.
+        !(!away(copy.id) && leads.has(copy.id) && lacking(copy.id)),
+    );
     dropCopies(gone);
     wants.dropped = gone.length;
     wants.attachments = db
@@ -837,7 +898,7 @@ export function openLibrary(options: Options) {
     if (
       copy.family.some((t) => leads.has(t.id) && (leads.get(t.id) !== lead.id || !other)) ||
       (!other && owners.has(lead.id) && owners.get(lead.id)!.epoch >= copy.epoch) ||
-      (other && other.host !== from && other.epoch >= copy.epoch) ||
+      (other && other.host !== from && !beats({ host: from, epoch: copy.epoch }, other)) ||
       (owners.get(lead.id)?.epoch ?? 0) > copy.epoch
     )
       throw new Refusal(409, 'This chat belongs to another computer.');
@@ -958,7 +1019,11 @@ export function openLibrary(options: Options) {
       throw new Refusal(400, 'This isn’t the file the chat mentions.');
     if (String(row.type).startsWith('image/') && imageType(data) !== row.type)
       throw new Refusal(400, 'This isn’t the file the chat mentions.');
+    // This host took the chat over without this file, so the chat itself needs it.
+    if (!away(thread) && !options.supply?.(thread, { id, type: String(row.type), data }))
+      throw new Refusal(409, 'Open this chat’s project first.');
     db.prepare('UPDATE files SET data = ? WHERE thread = ? AND id = ?').run(data, thread, id);
+    if (!lacking(thread)) options.arrived?.(thread);
     return true;
   }
 
@@ -1135,12 +1200,16 @@ export function openLibrary(options: Options) {
       return answer(await offering(() => offer(parsed.data)));
     }
     if (path === 'superseded') {
-      const parsed = supersededChats.safeParse(await list());
+      const parsed = supersededReport.safeParse(await list());
       if (!parsed.success) throw new Refusal(400, 'Invalid list.');
       await refresh();
-      for (const item of parsed.data)
-        if (chats.has(item.id) && item.host !== host && item.epoch > epochOf(item.id))
-          release(item.id, item.host, item.epoch);
+      for (const { id, confirmed: sure, ...next } of parsed.data) {
+        if (!chats.has(id) || next.host === host) continue;
+        const last = ownerOf(id);
+        const known = last.host === next.host && last.epoch === next.epoch;
+        if (known ? sure && handover(id) === 'claimed' : beats(next, last))
+          release(id, next.host, next.epoch, sure ? 'taken' : 'claimed');
+      }
       return answer(true);
     }
     if (path === 'copy') {
@@ -1201,7 +1270,8 @@ export function openLibrary(options: Options) {
     if (!get) return answer(await storeFile(from, id, name, body!.read));
     let data: Uint8Array | undefined;
     if (from === host) {
-      const { source, family } = ownChat(id);
+      // After a takeover this can be the only computer that has a file.
+      const { source, family } = ownChat(id, true);
       if (!copyFiles({ family } as ThreadCopy).some((item) => item.id === name))
         throw new Refusal(404, 'Attachment not found');
       data = source.open
@@ -1280,6 +1350,9 @@ export function openLibrary(options: Options) {
     expect,
     /** The copy this host is ready to take over, if it is. */
     ready: (thread: string) => owners.get(thread)?.ready ?? undefined,
+    /** When this host last learned who owns the chat, or got ready for it. */
+    since: (thread: string) => owners.get(thread)?.at ?? 0,
+    handover,
     complete,
     bring,
     /** The project of one of this host's chats, also while that is closed. */

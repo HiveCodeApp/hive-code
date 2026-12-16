@@ -10,6 +10,8 @@ export type Upstream = {
   origin: string;
   /** The server's owner session. */
   session: string;
+  /** Ends with the tunnel. Another program can listen at its port after that. */
+  ended: AbortSignal;
   /** Signs in again after the server restarted. Resolves to the new session. */
   renew: (old: string) => Promise<string>;
 };
@@ -21,7 +23,12 @@ export type Answer = {
 };
 /** A request from this process to the server. `fetch` can't name the host the server expects. */
 export function ask(
-  { port, origin, session }: Pick<Upstream, 'port' | 'origin'> & { session?: string },
+  {
+    port,
+    origin,
+    session,
+    ended,
+  }: Pick<Upstream, 'port' | 'origin'> & { session?: string; ended?: AbortSignal },
   method: 'GET' | 'POST',
   path: string,
   options: {
@@ -31,6 +38,7 @@ export function ask(
   } = {},
 ) {
   return new Promise<Answer>((resolve, reject) => {
+    ended?.throwIfAborted();
     const call = request(
       {
         host: '127.0.0.1',
@@ -38,7 +46,8 @@ export function ask(
         method,
         path,
         agent: false,
-        signal: options.signal,
+        signal:
+          ended && options.signal ? AbortSignal.any([ended, options.signal]) : (ended ?? options.signal),
         headers: {
           ...options.headers,
           host: origin.slice('http://'.length),
@@ -158,6 +167,7 @@ export async function openGateway(opts: {
     }
     const pass = (session: string) =>
       new Promise<IncomingMessage>((resolve, reject) => {
+        upstream.ended.throwIfAborted();
         const call = request(
           {
             host: '127.0.0.1',
@@ -166,6 +176,7 @@ export async function openGateway(opts: {
             path,
             headers: { ...headers, cookie: 'hive=' + session },
             agent: false,
+            signal: upstream.ended,
           },
           resolve,
         );

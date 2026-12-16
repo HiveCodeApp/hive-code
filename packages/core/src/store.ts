@@ -428,6 +428,10 @@ export class Store {
     const row = this.db.prepare('SELECT 1 FROM threads WHERE id=?');
     return ids.every((id) => row.get(id));
   }
+  /** A file that arrived after the chat that mentions it. One that is here stays as it is. */
+  supply({ id, type, data }: { id: string; type: string; data: Uint8Array }) {
+    this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?,?,?)').run(id, type, data);
+  }
   /** Add a family from another project. Keep the newest schema either side needed. */
   receive(
     threads: Thread[],

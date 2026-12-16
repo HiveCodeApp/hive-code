@@ -316,26 +316,31 @@ export async function serve(
         })),
       changed: () => broadcast(),
       stop(thread) {
-        for (const { engine } of open.values())
-          if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
-            // Holding keeps its unfinished turn and queue, so nothing the owner wrote is lost.
-            // Afterwards the library alone keeps the chat from running here.
-            void engine.hold(thread).then(
-              () => engine.letGo(thread),
-              () => {
-                try {
-                  engine.command(randomUUID(), { kind: 'stop', id: thread });
-                } catch {
-                  // This project is closing, which stops the turn as well.
-                }
-              },
-            );
+        void (async () => {
+          for (const { engine } of open.values())
+            if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
+              // Holding keeps its unfinished turn and queue, so nothing the owner wrote is lost.
+              // Afterwards the library alone keeps the chat from running here.
+              await engine.hold(thread).then(
+                () => engine.letGo(thread),
+                () => {
+                  try {
+                    engine.command(randomUUID(), { kind: 'stop', id: thread });
+                  } catch {
+                    // This project is closing, which stops the turn as well.
+                  }
+                },
+              );
+          moves?.tidy(thread);
+        })();
       },
-      account(id) {
-        const account = profiles.list().find((a) => a.id === id);
-        return account?.email ? accountMark({ provider: account.provider, email: account.email }) : undefined;
-      },
-      arrived: (thread) => moves?.tidy(thread),
+      accounts: () =>
+        profiles.list().map(({ id, provider, email, billing, connected, mismatch }) => ({
+          id,
+          ...(email && connected && !mismatch && { mark: accountMark({ provider, email, billing }) }),
+        })),
+      supply: (thread, file) => [...open.values()].some(({ engine }) => engine.supply(thread, file)),
+      arrived: (thread) => moves?.tidy(thread, { arrived: true }),
       ...opts.library,
     });
   const moves = library
@@ -782,7 +787,12 @@ export async function serve(
     accounts: profiles
       .list()
       .filter((a) => a.connected && !a.mismatch)
-      .map(({ id, provider, email }) => ({ id, provider, ...(email && { email }) })),
+      .map(({ id, provider, email, billing }) => ({
+        id,
+        provider,
+        ...(email && { email }),
+        ...(billing && { billing }),
+      })),
     projects: (catalog?.list() ?? [])
       .filter((p) => !p.unavailable)
       .map(({ id, name, repo }) => ({

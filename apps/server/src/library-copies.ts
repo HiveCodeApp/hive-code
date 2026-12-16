@@ -74,10 +74,13 @@ function settled(t: Thread, open: boolean): { status: Thread['status']; note?: s
   };
 }
 
-/** Marks an account, so the same one can be found on another computer. */
-export const accountMark = ({ provider, email }: { provider: string; email: string }) =>
+/**
+ * Marks an account, so the same one can be found on another computer. A plan and API
+ * billing with one email are two accounts, because one of them costs money per turn.
+ */
+export const accountMark = (account: { provider: string; email: string; billing?: 'api' }) =>
   createHash('sha256')
-    .update(provider + '\n' + email.toLowerCase())
+    .update([account.provider, account.email.toLowerCase(), ...(account.billing ? ['api'] : [])].join('\n'))
     .digest('hex')
     .slice(0, 16);
 

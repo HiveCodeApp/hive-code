@@ -27,6 +27,16 @@ class Away extends Error {
   }
 }
 
+/** Stops waiting when the signal ends, also for something that can't be stopped itself. */
+function within<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const end = () => reject(signal.reason);
+    if (signal.aborted) end();
+    signal.addEventListener('abort', end, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
+  });
+}
+
 const saved = z.strictObject({
   version: z.literal(1),
   moves: z
@@ -41,6 +51,10 @@ const saved = z.strictObject({
         epoch: z.int().nonnegative(),
         /** The old computer has let go, so only the last step is left. */
         released: z.boolean(),
+        /** The hold that the old computer has to end. Absent when it went on from a copy. */
+        lease: z.uuid().optional(),
+        /** The new computer lost what it had prepared, so the old one gets its chat back. */
+        back: z.literal(true).optional(),
       }),
     )
     .max(1000),
@@ -56,20 +70,21 @@ export type MovesOptions = {
   step: (
     computer: string,
     request: MoveStepRequest,
-    ms: number,
+    signal: AbortSignal,
   ) => Promise<{ status: number; body: unknown } | undefined>;
   /** Finds or clones the chat's project on a computer and opens it. Rejects with `MoveProblem`. */
-  project: (computer: string, project: HeldChat['project']) => Promise<string>;
+  project: (computer: string, project: HeldChat['project'], signal: AbortSignal) => Promise<string>;
   notify: () => void;
   /** The chat goes on at its new place. */
   done: (move: { thread: string; from: string; to: string; project: string }) => void;
   retryMs?: number;
+  renewMs?: number;
 };
 /** A reason for the owner. */
 export class MoveProblem extends Error {}
 
 export function openMoves(options: MovesOptions) {
-  const { file, computers, notify, retryMs = 3000 } = options;
+  const { file, computers, notify, retryMs = 3000, renewMs = 60000 } = options;
   const stop = new AbortController();
   const moves = new Map<string, ChatMove>();
   const running = new Set<Promise<void>>();
@@ -89,17 +104,30 @@ export function openMoves(options: MovesOptions) {
     moves.set(move.thread, move);
     notify();
   }
-  async function ask<T>(computer: string, schema: z.ZodType<T>, request: MoveStepRequest, ms = 60000) {
+  async function ask<T>(
+    computer: string,
+    schema: z.ZodType<T>,
+    request: MoveStepRequest,
+    ms = 60000,
+    signal = stop.signal,
+  ) {
+    signal.throwIfAborted();
     const reply = reachable(computer)
-      ? await options.step(computer, request, ms).catch(() => undefined)
+      ? await within(
+          signal,
+          options.step(computer, request, AbortSignal.any([signal, AbortSignal.timeout(ms)])),
+        ).catch(() => undefined)
       : undefined;
-    stop.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (!reply || reply.status === 401 || reply.status >= 500) throw new Away(computer);
     if (reply.status !== 200)
       throw new Refused(typeof reply.body === 'string' ? reply.body : 'Hive there refused this move.');
     return schema.parse(reply.body);
   }
   const yes = z.literal(true);
+  /** Tells a computer that a move ended. It also notices by itself after a while. */
+  const tell = (computer: string, request: MoveStepRequest) =>
+    ask(computer, yes, request, 60000, new AbortController().signal).catch(() => {});
 
   function reasonFor(error: unknown) {
     if (error instanceof Away)
@@ -116,11 +144,22 @@ export function openMoves(options: MovesOptions) {
         show(move, 'starting');
         const { thread, epoch } = item;
         if (!item.released) {
-          await ask(item.from, yes, { kind: 'release', thread, to: item.toHost, epoch });
+          const { lease = '' } = item;
+          await ask(item.from, yes, { kind: 'release', thread, to: item.toHost, epoch, lease });
           item.released = true;
           save();
         }
-        await ask(item.to, yes, { kind: 'take', thread, epoch });
+        if (!item.back && !(await ask(item.to, z.boolean(), { kind: 'take', thread, epoch }))) {
+          if (!item.lease) throw new Refused(`${nameOf(item.to)} lost what it had copied. Try again.`);
+          item.back = true;
+          save();
+        }
+        if (item.back) {
+          await ask(item.from, yes, { kind: 'return', thread, epoch });
+          throw new Refused(
+            `${nameOf(item.to)} lost what it had copied, so the chat stayed on ${nameOf(item.from)}.`,
+          );
+        }
         crossing = crossing.filter((other) => other !== item);
         save();
         moves.delete(thread);
@@ -133,10 +172,12 @@ export function openMoves(options: MovesOptions) {
           // Nothing changed hands, or the chat has gone on somewhere else since.
           crossing = crossing.filter((other) => other !== item);
           save();
-          if (!item.released) void ask(item.to, yes, { kind: 'drop', thread: item.thread }).catch(() => {});
+          // After `take` this does nothing.
+          void tell(item.to, { kind: 'drop', thread: item.thread });
           return show(move, 'failed', error.message);
         }
-        const where = error instanceof Away ? error.computer : item.released ? item.to : item.from;
+        const where =
+          error instanceof Away ? error.computer : item.released && !item.back ? item.to : item.from;
         show(move, 'waiting', `Continues when ${nameOf(where)} is connected.`);
         await delay(retryMs, undefined, { signal: stop.signal }).catch(() => {});
         if (stop.signal.aborted) return;
@@ -161,15 +202,20 @@ export function openMoves(options: MovesOptions) {
         holding = true;
         held = await ask(from, heldChat, { kind: 'hold', thread }, 10 * 60000);
         move.title = held.title;
+        const { lease } = held;
         void (async () => {
           while (!signal.aborted) {
-            await delay(60000, undefined, { signal }).catch(() => {});
-            if (!signal.aborted) await ask(from, heldChat, { kind: 'hold', thread }).catch(() => {});
+            await delay(renewMs, undefined, { signal }).catch(() => {});
+            if (signal.aborted) return;
+            await ask(from, yes, { kind: 'renew', thread, lease }, 30000, signal).catch((error: unknown) => {
+              // The chat went on there, so what was copied is old. After `release` the crossing decides.
+              if (error instanceof Refused && !crossing.some((c) => c.thread === thread)) ended.abort(error);
+            });
           }
         })();
       }
       show(move, 'copying');
-      const project = await options.project(to, held?.project ?? copied!);
+      const project = await within(signal, options.project(to, held?.project ?? copied!, signal));
       const [source, target] = [options.side(from), options.side(to)];
       if (!target) throw new Away(to);
       if (held) {
@@ -200,6 +246,7 @@ export function openMoves(options: MovesOptions) {
           toName: nameOf(to),
         },
         15 * 60000,
+        signal,
       );
       const item: Crossing = {
         thread,
@@ -210,15 +257,21 @@ export function openMoves(options: MovesOptions) {
         project,
         epoch,
         released: fromCopy,
+        ...(held && { lease: held.lease }),
       };
       crossing.push(item);
       save();
       await cross(move, item);
     } catch (error) {
+      const reason = ended.signal.aborted ? ended.signal.reason : error;
       ended.abort();
-      if (prepared) void ask(to, yes, { kind: 'drop', thread }).catch(() => {});
-      if (holding) void ask(from, yes, { kind: 'let-go', thread }).catch(() => {});
-      if (!stop.signal.aborted) show(move, 'failed', reasonFor(error));
+      const told = Promise.all([
+        prepared && tell(to, { kind: 'drop', thread }),
+        holding && tell(from, { kind: 'let-go', thread }),
+      ]);
+      if (!stop.signal.aborted) show(move, 'failed', reasonFor(reason));
+      // The app is closing. Both computers end it by themselves if they can't hear this in time.
+      else await Promise.race([told, delay(2000)]);
     } finally {
       ended.abort();
     }
