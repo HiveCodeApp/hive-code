@@ -531,8 +531,8 @@ export function gameUI(host, env) {
       })
       .join('')}</select></label>`;
   }
-  function settings() {
-    draft = { ...save.settings };
+  function settings(initial = save.settings) {
+    draft = { ...initial };
     dialog(
       'settings',
       'Settings',
@@ -556,12 +556,14 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>${'The browser requests raw pointer lock where supported. Press P to pause.'} Mouse distance estimates assume raw counts. DPI here is for calculation only.</p>
- <div class="spread" style="margin-top:calc(1.33 * var(--unit))">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}${action('Apply', 'apply', 'check')}</div>`,
+ <p>Press Escape or P to pause and release the mouse. Direct cursor keeps the mouse unlocked. Mouse distance estimates assume raw counts. DPI here is for calculation only.</p>
+ <div class="spread settings-actions">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}<div class="settings-apply" inert>${action('Apply', 'apply', 'check')}</div></div>`,
+      'settings',
     );
     sample();
   }
   function sample() {
+    $('.settings-apply').inert = Object.keys(draft).every((key) => draft[key] === save.settings[key]);
     const yaw = clamp(draft.sens * profiles[draft.profile][1], 0.0003, 2);
     $('#sense').innerHTML =
       `<b class="gold">${(914.4 / (yaw * draft.dpi)).toFixed(2)} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
@@ -791,7 +793,7 @@ export function gameUI(host, env) {
   }
   const hooks = {
     result: (r) => finish(r),
-    pause: () => pause(),
+    pause,
     resume: () => resumed(),
     exit: () => leave(),
     replayEnd: () => endReplay(),
@@ -835,13 +837,17 @@ export function gameUI(host, env) {
     close();
     render('results');
   }
-  function pause() {
+  function pause(reason) {
     if (!live || paused) return;
     paused = true;
+    const detail =
+      reason === 'capture'
+        ? 'Could not capture the mouse. Select Resume to retry, or leave the run and enable Direct cursor in Settings.'
+        : names[run.mode] + ' · ' + maps[run.arena];
     dialog(
       'pause',
       replaying ? 'Replay paused' : 'Run paused',
-      `<div class="stack"><p>${names[run.mode]} · ${maps[run.arena]}</p>${action('Resume', 'resume')}${!replaying ? soft('Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
+      `<div class="stack"><p>${detail}</p>${action('Resume', 'resume')}${!replaying ? soft('Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
       'slim',
     );
   }
@@ -1164,13 +1170,9 @@ export function gameUI(host, env) {
         render();
         tune();
         break;
-      case 'resetSettings': {
-        let before = save.settings;
-        save.settings = { ...system };
-        settings();
-        save.settings = before;
+      case 'resetSettings':
+        settings(system);
         break;
-      }
       case 'apply':
         if (validate()) {
           if (modal === 'settings') {
@@ -1214,8 +1216,8 @@ export function gameUI(host, env) {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (modal === 'pause') command('resume');
-      else if (modal) close();
+      if (modal === 'pause') return;
+      if (modal) close();
       else if (screen !== 'home') render('home');
       return;
     }

@@ -15,7 +15,8 @@ Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge co
 
 - Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
 - **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
-- Open **Settings** for a sensitivity scale, field of view, reticle, frame limit and direct cursor. The browser requests unadjusted mouse movement where supported and falls back to regular capture or direct aiming. The DPI value only changes the distance estimate.
+- Stratos locks the mouse during a run. **Esc** or **P** pauses and releases it. If capture fails or the game loses focus, choose **Resume** to try again. Enable **Direct cursor** in **Settings** to play without mouse lock.
+- In **Settings**, change the sensitivity scale, field of view, reticle or frame limit. **Apply** appears at the bottom of the panel as soon as you make a change and stays there while you scroll. The DPI value only changes the distance estimate.
 - **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
 
 ## Rush League

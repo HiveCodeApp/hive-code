@@ -372,7 +372,7 @@ export function createRenderer(surface, scope, face, pause) {
     paint(g, opt) {
       const { w, h, unit: S, ui: U, ctx, sky } = this,
         { t, m, c } = g;
-      const free = opt.free || !sky,
+      const free = opt.free,
         cx = w / 2,
         cy = h / 2,
         k = this.focal(c, free);

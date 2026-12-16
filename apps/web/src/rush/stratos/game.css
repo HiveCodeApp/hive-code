@@ -697,6 +697,29 @@
 .dialog .spread.head {
   margin-bottom: calc(1.45 * var(--unit));
 }
+.stage .dialog.settings {
+  padding-bottom: 0;
+  scroll-padding-bottom: calc(5 * var(--unit));
+}
+.settings-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: calc(1.33 * var(--unit));
+  padding-block: var(--unit);
+  border-top: 1px solid var(--line);
+  background: #0b131e;
+}
+.settings-apply {
+  transition:
+    opacity 0.15s ease,
+    translate 0.15s ease,
+    visibility 0.15s;
+}
+.settings-apply[inert] {
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 calc(0.38 * var(--unit));
+}
 .dialog p,
 .small {
   font-size: calc(0.89 * var(--unit));
