@@ -13,6 +13,18 @@ function toolKind(text: string) {
   if (/^Tool: \S/.test(text)) return 'tool';
 }
 
+// Workspace setup is a phase of the turn, including in saved conversations.
+export function workspacePreparation(message: Message) {
+  return !message.agent && message.role === 'system' && message.text === 'Preparing isolated workspace.';
+}
+
+export function turnActivity(last?: Message) {
+  if (last?.role === 'assistant' || last?.agent) return 'Working';
+  if (last?.role === 'system' && (toolKind(last.text) || last.text.startsWith('Command exited with ')))
+    return 'Working';
+  return 'Thinking';
+}
+
 export type ToolGroup = {
   id: string;
   kind: NonNullable<ReturnType<typeof toolKind>>;
@@ -63,6 +75,7 @@ export function groupToolActivity(messages: Message[], activeTurn?: string) {
       rows.push(message);
       continue;
     }
+    if (workspacePreparation(message)) continue;
     const { text, agent } = message;
     const body = agent?.role ? '' : text.replace(/^\[sub-agent\] /, '');
     const kind = toolKind(body);

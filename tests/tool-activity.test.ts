@@ -11,6 +11,14 @@ const message = (text: string, role: Message['role'] = 'system'): Message => ({
   text,
 });
 
+test('only Hive’s workspace preparation note disappears from the conversation', () => {
+  const text = 'Preparing isolated workspace.';
+  const prompt = message(text, 'user');
+  const reply = message(text, 'assistant');
+  const failure = message('Could not prepare the isolated workspace.');
+  assert.deepEqual(groupToolActivity([prompt, message(text), reply, failure]), [prompt, reply, failure]);
+});
+
 test('command summaries count calls and keep interleaved decisions and exits in order', () => {
   const messages = [
     message('Command: echo hello\necho goodbye'),
