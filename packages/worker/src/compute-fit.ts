@@ -51,7 +51,7 @@ const MIN_DISK_BYTES = 2 * GIB;
 const UNVERIFIED = 'Driver and runtime support are not verified.';
 
 /** Null when the host can take more work, otherwise why not. */
-function blocked(intent: ComputeIntent, host: ComputeHost, deferCpu: boolean): string | null {
+function blocked(intent: ComputeIntent, host: ComputeHost): string | null {
   const numbers = [
     host.ageMs,
     host.cpuPercent,
@@ -71,7 +71,7 @@ function blocked(intent: ComputeIntent, host: ComputeHost, deferCpu: boolean): s
     return 'Resource report is incomplete';
   }
   if (host.ageMs > STALE_MS) return 'Resource report is stale';
-  if (!deferCpu && host.cpuPercent >= CPU_BUSY_PERCENT) return 'CPU is busy';
+  if (host.cpuPercent >= CPU_BUSY_PERCENT) return 'CPU is busy';
   const memoryFloor = Math.max(
     (intent.workload === 'general' ? 1 : 2) * GIB,
     host.memoryTotal * MIN_MEMORY_FRACTION,
@@ -145,11 +145,11 @@ type Assessment = { use: Use; reason: string; gpuBand?: number };
 export function assessCompute(
   intent: ComputeIntent,
   host: ComputeHost,
-  { automaticPeer = false, deferCpu = false, requireProof = false } = {},
+  { automaticPeer = false, ignoreLoad = false, requireProof = false } = {},
 ): Assessment {
-  // Local dispatch can defer the CPU decision to its admission warning.
-  // Placement and peer requests always check the full report.
-  const block = blocked(intent, host, deferCpu && host.local && !automaticPeer);
+  // A local turn starts whatever the load: only placement and work from
+  // another computer check CPU, memory and disk.
+  const block = ignoreLoad && host.local && !automaticPeer ? null : blocked(intent, host);
   if (block) return { use: 'unavailable', reason: block };
   if (automaticPeer && (intent.localOnly || intent.systemPython))
     return { use: 'unavailable', reason: 'This task must stay on the original machine' };

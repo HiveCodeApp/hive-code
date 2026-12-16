@@ -1,14 +1,11 @@
 import { useEffect, useState, ViewTransition, type ReactNode } from 'react';
 import {
   ArrowUpRight,
-  Play,
-  FastForward,
   Archive,
   CircleCheck,
   CirclePause,
   CircleHelp,
   Clock3,
-  Cpu,
   Hourglass,
   LoaderCircle,
   Moon,
@@ -160,33 +157,9 @@ export function SteerButton({
 }
 
 function queueNotice(reason?: string) {
-  const recovery = reason?.match(
-    /^recovering from pressure: (\d+) of (\d+) clear samples over (\d+)s of (\d+)s$/,
-  );
-  if (recovery) {
-    const [, samples, required, elapsed, duration] = recovery.map(Number);
-    const remaining = duration - elapsed;
-    return {
-      detail:
-        remaining > 0
-          ? `Load is back to normal. Starting in about ${remaining}s.`
-          : 'Load is back to normal. Waiting for a final check.',
-      override: 'recovery' as const,
-      progress: Math.min(samples / required, elapsed / duration, 1),
-    };
-  }
-  const capacity = reason?.match(/^job limit reached: (\d+) of (\d+) running$/);
-  const cpu = reason?.match(/^CPU pressure: (\d+)% busy/);
-  if (capacity)
-    return { detail: `${capacity[1]} of ${capacity[2]} slots in use. Hive will retry automatically.` };
-  if (cpu)
-    return {
-      override: 'cpu' as const,
-      detail: `CPU usage is at ${cpu[1]}%. Starting now may slow other work.`,
-    };
   if (reason === 'Waiting for the shared project writer')
-    return { detail: 'Another thread is editing the same folder. Hive will start when it finishes.' };
-  return { detail: reason || 'Checking whether this turn can start…' };
+    return 'Another thread is editing the same folder. Hive will start when it finishes.';
+  return reason || 'Checking whether this turn can start…';
 }
 
 export function QueueStatus({
@@ -194,15 +167,11 @@ export function QueueStatus({
   resume,
   checkingAccounts,
   paused,
-  disabled,
-  start,
 }: {
   thread?: Thread;
   resume?: { hardware: ReactNode; remove: ReactNode };
   checkingAccounts?: boolean;
   paused?: string;
-  disabled: boolean;
-  start: (item: string, override?: 'cpu' | 'recovery') => void;
 }) {
   const first = thread?.status === 'queued' ? thread.queue[0] : undefined;
   const reason = first && (paused || (checkingAccounts ? 'Checking saved accounts…' : thread?.reason));
@@ -220,9 +189,7 @@ export function QueueStatus({
   }, [id, at, reason]);
   const shown = id ? { id, at, reason } : last;
   if (!shown) return null;
-  const { detail, override, progress } = queueNotice(shown.reason);
-  const Icon = override === 'cpu' ? Cpu : Clock3;
-  const Action = override ? FastForward : Play;
+  const detail = queueNotice(shown.reason);
   return (
     <div className="queue-collapse" hidden={!first} inert={!first || checkingAccounts}>
       {/* The wrapper fades and collapses on exit. Removing a captured child
@@ -230,19 +197,7 @@ export function QueueStatus({
       <ViewTransition default={first ? 'thread-move' : 'none'}>
         <div className="queue-status" data-resuming={shown.at === undefined || undefined}>
           <div className="queue-clock" aria-hidden>
-            <Icon size={18} />
-            {progress !== undefined && (
-              <svg className="queue-progress" viewBox="0 0 36 36">
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="17"
-                  pathLength="1"
-                  strokeDasharray="1"
-                  strokeDashoffset={1 - progress}
-                />
-              </svg>
-            )}
+            <Clock3 size={18} />
           </div>
           <div className="queue-copy">
             <strong>
@@ -251,25 +206,12 @@ export function QueueStatus({
             </strong>
             <div role="status">{detail}</div>
           </div>
-          <div className="queue-controls">
-            {resume?.hardware}
-            <button
-              className="queue-start gold"
-              disabled={disabled}
-              data-tip={
-                override === 'cpu'
-                  ? 'Start this message despite high CPU usage'
-                  : override === 'recovery'
-                    ? 'Skip the recovery wait for this message only'
-                    : 'Start this message now without waiting for a free slot'
-              }
-              onClick={() => start(shown.id, override)}
-            >
-              <Action size={14} aria-hidden />
-              {override ? 'Start anyway' : 'Start now'}
-            </button>
-            {resume?.remove}
-          </div>
+          {resume && (
+            <div className="queue-controls">
+              {resume.hardware}
+              {resume.remove}
+            </div>
+          )}
         </div>
       </ViewTransition>
     </div>

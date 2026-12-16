@@ -19,7 +19,6 @@ import { WorkspaceManager } from './Workspaces';
 import { MachineLimits } from './MachineLimits';
 import { WakeSettings } from './Wake';
 import { RuntimeCheck, RuntimeText } from './RuntimeCheck';
-import { HeavyTasks } from './HeavyTasks';
 import { DeviceCheck } from './DeviceCheck';
 import { RoutingSetting } from './PairedTask';
 import { isMeasuring } from './RenderPlanner';
@@ -820,14 +819,8 @@ export function SettingsModal({
       title: 'Machine activity',
       items: [
         {
-          keywords:
-            'pool computer devices hardware processor memory CPU GPU agents simultaneous turns capacity',
+          keywords: 'pool computer devices hardware processor memory CPU GPU agents running turns capacity',
           control: machines,
-        },
-        {
-          keywords:
-            'heavy tasks build test training compute GPU CPU memory slots parallel concurrency capacity simultaneous limit',
-          control: state.heavy && <HeavyTasks state={state} online={online} />,
         },
       ],
     },

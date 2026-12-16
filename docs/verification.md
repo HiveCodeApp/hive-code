@@ -68,7 +68,6 @@ pnpm exec tsx tests/timeline-browser.ts
 pnpm exec tsx tests/attachments-browser.ts
 pnpm exec tsx tests/compute-browser.ts
 pnpm exec tsx tests/machine-limits-browser.ts
-pnpm exec tsx tests/queue-browser.ts
 pnpm exec tsx tests/steer-browser.ts
 pnpm exec tsx tests/device-check-browser.ts
 pnpm exec tsx tests/task-handoff-browser.ts
@@ -90,7 +89,6 @@ pnpm exec tsx tests/agent-library-browser.ts
 pnpm exec tsx tests/pairing-browser.ts
 pnpm exec tsx tests/render-browser.ts
 pnpm exec tsx tests/workspace-browser.ts
-pnpm exec tsx tests/workload-browser.ts
 pnpm exec tsx tests/projects-browser.ts
 pnpm exec tsx tests/swarm-browser.ts
 pnpm exec tsx tests/separate-workers-browser.ts
@@ -154,7 +152,7 @@ Run `pnpm exec tsx --test tests/swarm-pilot.test.ts` in a source checkout. After
 
 Run `pnpm exec tsx --test --test-concurrency=2 tests/separate-workers.test.ts tests/workspace-branches.test.ts` for isolated teams. The scripted Swarm and lead-selected Zerg cases use real temporary Git repositories. Check the separate worker paths, read-only summary, compatible review branch, same-file conflict and unchanged original checkout. Additional cases cover a moving project HEAD, cleanup, unavailable disk readings and retry after low space. After building, run `pnpm exec tsx tests/separate-workers-browser.ts` for the desktop and phone-width editor and selection of a prerequisite after its dependent. These checks use simulated accounts.
 
-Run `pnpm exec tsx --test --test-concurrency=2 tests/workload-*.test.ts tests/integration.test.ts` for task limits and review. The fixtures hold a provider through an approval and a delayed stop, send expensive follow-ups, admit an independent question, and refuse a paired request when capacity runs out. A four-worker review checks ordering, a late conflict and a stale patch. Oversized reviews return no partial diff. Run `pnpm exec tsx tests/workload-browser.ts` after building to exercise automatic and manual limits, reduced motion, phone layout and a failed save.
+Run `pnpm exec tsx --test --test-concurrency=2 tests/workload-*.test.ts tests/integration.test.ts` for paired-task admission and review. The fixtures hold a provider through an approval and a delayed stop, send expensive follow-ups, and refuse a paired request while this machine is busy. A four-worker review checks ordering, a late conflict and a stale patch. Oversized reviews return no partial diff.
 
 **Recovery.** After unexpected service loss, inspect the worker’s timeline and worktree diff before retrying. An expired question cannot be answered. Retry interrupted work only after checking partial edits. Resume a quota-paused agent explicitly. Stop an unwanted branch and send the lead a fresh request if a skipped step is still needed. Review dirty work before cleanup.
 
@@ -168,7 +166,6 @@ Use the following owner checks after building. They run on loopback with scripte
 
 - `draft-recovery-browser.ts` drops both replies after commit, then both requests before commit. Reload must query receipts without submitting work. Verify an explicit retry uses the same key and a changed request cannot silently become a second turn. Check the file warning and review after unlock.
 - `draft-safety-browser.ts` changes permissions in a second session, checks the animated review notice on desktop and phone widths and replaces an attachment while a response is held. The desktop receives only the dirty flag.
-- `queue-browser.ts` rejects a queue action and drops the connection while the CPU is busy. It checks card alignment and spacing at desktop and phone widths, countdowns, pausing on hover and keyboard focus, manual dismissal and automatic expiry. The queue controls, draft and transcript must stay in place.
 - `changes-recovery-browser.ts` uses a disposable Git project. Inspect changes after a failed edit, recover an interrupted approval, stop and retry, and confirm the staged content is preserved.
 - `computers-browser.ts` uses a mock desktop bridge and simulated library routes. It checks fingerprint confirmation, installation progress, switching, connection loss, project isolation, saved conversations and sharing in both themes, including a narrow window and reduced motion. It makes no SSH connection.
 - `computers-ssh.ts` runs the real desktop app over the real OpenSSH. It needs Linux, `sshd` and an Electron for Linux in `HIVE_ELECTRON`, after `pnpm build && node scripts/desktop.mjs`. It starts a private `sshd` on loopback with temporary keys, installs the real server package in a temporary home and works there. It checks the fingerprint, a lost connection, a chat that moves in the middle of a turn, an update in place and a restart of the app. Only systemd is a stand-in. It doesn't use your SSH settings, your services or a Hive that is already running.

@@ -1,4 +1,3 @@
-import { Dropdown } from './Dropdown';
 import { WakeButton } from './Wake';
 import { RuntimeLabel, RuntimeText } from './RuntimeCheck';
 import { machineReading, resourceMessage } from './healthReport';
@@ -18,12 +17,7 @@ import {
   ChevronUp,
   ChevronRight,
 } from 'lucide-react';
-import {
-  maxTurns,
-  type Snapshot,
-  type Thread,
-  type PoolMachine,
-} from '../../../packages/contracts/src/index.ts';
+import { type Snapshot, type Thread, type PoolMachine } from '../../../packages/contracts/src/index.ts';
 
 const gib = (value: number) => (value / 1024 ** 3).toFixed(1) + ' GiB';
 function Resource({
@@ -363,20 +357,6 @@ export function Machine({
         </div>
         <section className="turn-settings">
           <label>
-            Simultaneous turns
-            <Dropdown
-              disabled={!online || saving || state.limitLocked}
-              value={String(state.limit)}
-              onChange={(value) => void changeConcurrency(Number(value), state.sharedTurns !== false)}
-              aria-label="Simultaneous turns"
-              options={Array.from({ length: maxTurns }, (_, i) => ({
-                value: String(i + 1),
-                label: String(i + 1),
-              }))}
-            />
-          </label>
-          {state.limitLocked && <small>Set by HIVE_LIMIT</small>}
-          <label>
             <input
               type="checkbox"
               checked={state.sharedTurns !== false}
@@ -515,16 +495,6 @@ export function Machine({
         </section>
         <div className="workload">
           <h4>Active threads · {running.length}</h4>
-          <small>
-            <RuntimeText
-              text={
-                'Up to ' +
-                state.limit +
-                ' simultaneous turns' +
-                (online && state.service ? ' · ' + state.service.live + ' occupied' : '')
-              }
-            />
-          </small>
         </div>
         {running.map((x) => (
           <button key={x.id} className="child" onClick={() => void modal.dismiss(() => open(x.id))}>

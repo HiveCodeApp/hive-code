@@ -29,14 +29,12 @@ import { delegationTurn } from './delegation.ts';
 import { goalInstruction, goalResult } from './persistent.ts';
 import { computeContext } from './compute.ts';
 import {
-  heavyIntent,
   needsHardwareCheck,
   taskIntent,
   withComputeChoice,
   type ComputeAssignment,
 } from '../../contracts/src/compute.ts';
 import { workspaceSpace, workspaceUnusable } from '../../worker/src/workspaces.ts';
-import type { AdmissionWarning } from '../../worker/src/admission.ts';
 import { assessCompute, type ComputeHost } from '../../worker/src/compute-fit.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, relative } from 'node:path';
@@ -84,7 +82,6 @@ type Decision = {
   eligibleForAuto?: () => boolean;
 };
 type Live = {
-  heavy: boolean;
   assignment?: ComputeAssignment;
   projectCheckedAt?: number;
   measureTurn?: boolean;
@@ -121,13 +118,13 @@ type Config = {
   /** At provider launch, ignore only this turn's reservation and revalidate the project check. */
   hardware?: (reservedGpu?: boolean) => ComputeHost;
   workerPaused?: () => boolean;
-  heavyLimit?: () => number;
-  /** Heavy turns in other projects on this machine. They share the limit. */
-  heavyElsewhere?: () => number;
   // Lets a writable local turn ask the owner for a key. Absent on hosts without it.
   keys?: (turn: KeyTurn) => Promise<KeySession>;
   completedTask?: (provider: Provider, assignment: ComputeAssignment, elapsedMs: number) => void;
-  blocked: (active: number) => string | AdmissionWarning | null;
+  /** Why queued turns must wait, such as a running hardware test. Null lets them start. */
+  blocked: (active: number) => string | null;
+  /** Why this machine must refuse a task from a paired computer, such as load or its job limit. */
+  peerBlocked?: (active: number) => string | null;
   now?: () => number;
   notify?: () => void;
   autoTitles?: () => boolean;
@@ -579,11 +576,6 @@ export class Engine {
   get providerCount() {
     let count = 0;
     for (const id of this.live.keys()) if (this.find(id).provider !== 'demo') count++;
-    return count;
-  }
-  get heavyCount() {
-    let count = 0;
-    for (const turn of this.live.values()) if (turn.heavy) count++;
     return count;
   }
   get gpuBusy() {
@@ -2051,18 +2043,6 @@ export class Engine {
           t.chatMode = c.enabled ? 'zerg' : 'swarm';
           break;
         }
-        case 'startNow': {
-          check(!this.draining, 'Hive is updating. Dispatch will resume after the update.');
-          check(
-            t.status === 'queued' && t.queue[0]?.id === c.item,
-            'This turn is no longer first in the queue.',
-          );
-          // Keep the same work item, including its account and update checkpoint.
-          // Commit the receipt before dispatch so a lost response cannot run it twice.
-          // The attempt passes Hive's own turn and heavy-task limits for this item only.
-          effect = () => this.tick(c);
-          break;
-        }
         case 'setCompute': {
           const item = t.queue.find((w) => w.id === c.item);
           check(
@@ -3060,7 +3040,7 @@ export class Engine {
     return false;
   }
 
-  tick(override?: Extract<Command, { kind: 'startNow' }>) {
+  tick() {
     if (this.closed || this.draining) return;
     const now = this.now();
     const setting = this.config.autoSettle?.();
@@ -3174,15 +3154,13 @@ export class Engine {
         ? 'Reconnect the original account or remove the paused turn to continue'
         : needsAccount
           ? 'Select a connected account to continue'
-          : (this.workspaceWait(t) ?? this.config.blocked(this.live.size));
-      const warning = block && typeof block === 'object' ? block : null;
-      let reason = typeof block === 'string' ? block : null;
+          : (this.workspaceWait(t) ??
+            this.config.blocked(this.live.size) ??
+            (t.handoff === 'worker' ? (this.config.peerBlocked?.(this.live.size) ?? null) : null));
+      let reason = block;
       let assignment: ComputeAssignment | undefined;
       let projectCheckedAt: number | undefined;
       const next = t.queue[0];
-      // Start now applies to one dispatch attempt and is never stored on the job.
-      const selected = override?.id === t.id && override.item === next.id;
-      let heavy = false;
       const summary = t.separateWorkers && t.workingSwarm && next.teamReports !== undefined;
       if (!reason && !summary && this.config.hardware && (next.kind === 'chat' || next.kind === 'plan')) {
         const intent = queuedIntent(t, next);
@@ -3192,7 +3170,8 @@ export class Engine {
           { ...host, gpuBusy: host.gpuBusy || this.gpuBusy },
           {
             automaticPeer: next.automaticHandoff,
-            deferCpu: warning?.kind === 'cpu',
+            // Only a task from a paired computer checks this machine's load.
+            ignoreLoad: t.handoff !== 'worker',
             requireProof: next.handoffRoute?.faster === 'gpu',
           },
         );
@@ -3215,33 +3194,7 @@ export class Engine {
             if (!projectCheckedAt) reason = 'Check project PyTorch in Settings → Machines.';
           }
           assignment = { intent, use: fit.use, ...(checkedProject && { projectRuntime: true as const }) };
-          // Briefs can add work to a general request. Count that demand
-          // without letting a generated brief change the user's device choice.
-          heavy =
-            t.provider !== 'demo' &&
-            (fit.use === 'gpu' ||
-              heavyIntent(intent) ||
-              (!!t.swarmWorker &&
-                [t.focus, t.delegatedBrief].some((text) => !!text && heavyIntent(taskIntent(text)))));
-          if (heavy && this.config.heavyLimit && !selected) {
-            const slots = this.config.heavyLimit();
-            const used = this.heavyCount + (this.config.heavyElsewhere?.() ?? 0);
-            if (!Number.isSafeInteger(slots) || slots < 1)
-              reason = 'Waiting for free memory to start a heavy task.';
-            else if (used >= slots)
-              reason = 'Waiting for heavy task capacity · ' + used + ' running, ' + slots + ' allowed.';
-          }
         }
-      }
-      // Offer the override only when nothing else blocks this turn. Never store
-      // it on the job or clear the recovery window for other queued turns.
-      if (!reason && warning) {
-        const allowed =
-          selected &&
-          (warning.kind === 'limit' ||
-            override?.overrideCpu ||
-            (override?.skipRecovery && warning.kind === 'recovery'));
-        if (!allowed) reason = warning.reason;
       }
       if (reason) {
         if (t.reason !== reason) {
@@ -3339,7 +3292,6 @@ export class Engine {
         );
       delete t.contextPending;
       const l: Live = {
-        heavy,
         assignment,
         projectCheckedAt,
         measureTurn,
@@ -3651,7 +3603,7 @@ export class Engine {
         const intent = assignment.intent;
         const next = assessCompute(intent, fresh, {
           automaticPeer: job.automaticHandoff,
-          deferCpu: !worker,
+          ignoreLoad: !worker,
           requireProof: job.handoffRoute?.faster === 'gpu',
         });
         if (job.handoffRoute?.faster)

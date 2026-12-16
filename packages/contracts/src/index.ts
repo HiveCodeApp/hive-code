@@ -16,7 +16,6 @@ export const threadTitle = z
 export const providers = ['demo', 'codex', 'claude'] as const;
 export type Provider = (typeof providers)[number];
 export const maxTurns = 32;
-export const heavySetting = z.number().int().min(1).max(maxTurns).nullable();
 export const concurrencySettings = z.strictObject({
   limit: z.number().int().min(1).max(maxTurns),
   shared: z.boolean(),
@@ -126,13 +125,6 @@ export const command = z.discriminatedUnion('kind', [
   // Hides a thread until a time, or brings it back with null. Its work is unaffected.
   z.strictObject({ kind: z.literal('snooze'), id, until: time.nullable() }),
   z.strictObject({ kind: z.literal('boost'), id, enabled: z.boolean() }),
-  z.strictObject({
-    kind: z.literal('startNow'),
-    id,
-    item: id,
-    skipRecovery: z.literal(true).optional(),
-    overrideCpu: z.literal(true).optional(),
-  }),
   z.strictObject({ kind: z.literal('setCompute'), id, item: id, compute }),
   z.object({
     kind: z.literal('send'),
@@ -530,7 +522,6 @@ export interface Snapshot {
   machine: string;
   limit: number;
   sharedTurns?: boolean;
-  heavy?: { configured: number | null; automatic: number; limit: number; capacity: number; active: number };
   coordination?: import('./coordination.ts').CoordinationSettings & {
     /** This project can give a thread its own Git worktree. */
     isolation: boolean;

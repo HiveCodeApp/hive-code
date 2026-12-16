@@ -722,17 +722,9 @@ try {
   await page.getByRole('button', { name: 'New thread' }).click();
   await input.fill('Test the queue');
   await send.click();
-  const queueStatus = page.locator('.queue-status');
-  await queueStatus.getByText(/2 of 2 slots in use/).waitFor();
-  await page.locator('nav .chosen').getByText('Queued').waitFor();
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await queueStatus.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await shot('hive-queue-phone', page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  // Start now runs the turn past the full slots instead of only reordering it.
-  await queueStatus.getByRole('button', { name: 'Start now' }).click();
+  // A sent turn starts at once, even with every old slot taken.
   await page.locator('nav .chosen [aria-label="Working"]').waitFor();
-  await queueStatus.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.queue-status').count(), 0);
   await stop.click();
   await page.getByRole('button', { name: /^Machine activity/ }).click();
   const sharing = dialog.getByLabel('Run threads together in the same folder');
@@ -742,8 +734,6 @@ try {
   assert.ok(!(await sharing.isChecked()));
   await sharing.click();
   await dialog.getByText(/Threads in the project folder can edit the same files/).waitFor();
-  await chooseOption(dialog.getByLabel('Simultaneous turns'), '8');
-  await dialog.getByText('Up to 8 simultaneous turns').waitFor();
   await shot('hive-concurrency', page);
   await page.keyboard.press('Escape');
   const topThread = page.locator('#working-threads .thread-row .thread-summary').first();

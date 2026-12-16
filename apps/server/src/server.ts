@@ -56,7 +56,6 @@ import { Engine, Conflict, visibleReviewers } from '../../../packages/core/src/e
 import {
   autoSettleSettings,
   concurrencySettings,
-  heavySetting,
   permissionChange,
   projectStorageError as writeError,
   request,
@@ -78,7 +77,6 @@ import { changes } from './changes.ts';
 import { demo } from '../../../packages/core/src/demo.ts';
 import { runProvider } from '../../../packages/providers/src/index.ts';
 import { openWorkspaces } from '../../../packages/worker/src/workspaces.ts';
-import { workloadBudget } from '../../../packages/worker/src/workload-budget.ts';
 import { admission, AdmissionGate } from '../../../packages/worker/src/admission.ts';
 import { probeEncoders, type EncodeResult } from '../../../packages/worker/src/encoder.ts';
 import { sampleHost } from '../../../packages/worker/src/host.ts';
@@ -248,17 +246,6 @@ export async function serve(
     return sample;
   };
   let host = readHost();
-  // Keep the existing concurrency file readable by earlier desktop builds.
-  const heavyFile = opts.accountRoot && join(opts.accountRoot, 'heavy-turns.json');
-  let heavyChoice: number | null = null;
-  if (heavyFile) {
-    try {
-      heavyChoice = heavySetting.parse(JSON.parse(readFileSync(heavyFile, 'utf8')));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') heavyChoice = 1;
-    }
-  }
-  const heavyBudget = () => workloadBudget(host, limit, heavyChoice);
   const abort = new AbortController();
   let encoder: EncodeResult | 'testing' | null = null;
   let draining = false;
@@ -440,8 +427,6 @@ export async function serve(
       available,
       hardware: (reserved) => hardware(reserved, reserved !== undefined).local,
       workerPaused: () => !!activity().state.paused,
-      heavyLimit: () => heavyBudget().capacity,
-      heavyElsewhere: () => total((e) => e.heavyCount) - engine.heavyCount,
       completedTask: (provider, assignment, elapsed) =>
         main === workspace ? devices?.tasks.recordLocal(provider, assignment, elapsed) : undefined,
       autoTitles: () => autoTitles,
@@ -450,8 +435,9 @@ export async function serve(
       permission: () => permission,
       released: library?.released,
       notify: broadcast,
-      blocked: (n) =>
-        testing() ? 'Checking machine hardware' : gate.assess(host, liveCount() - engine.liveCount + n),
+      // A sent turn starts at once. Only a running hardware test holds it back.
+      blocked: () => (testing() ? 'Checking machine hardware' : null),
+      peerBlocked: (n) => gate.evaluate(host, liveCount() - engine.liveCount + n),
       connected: (p, id) => profiles.connected(p, id),
       spentAccounts,
       drainage: () => {
@@ -1365,16 +1351,6 @@ export async function serve(
           );
         }
       }
-      if (req.method === 'POST' && path === '/api/heavy-turns') {
-        if (draining || closed) return send(409, 'Update pending');
-        const parsed = heavySetting.safeParse(body);
-        if (!parsed.success) return send(400, 'Choose Auto or a valid heavy task limit.');
-        if (heavyFile) writeFileSync(heavyFile, JSON.stringify(parsed.data), { mode: 0o600 });
-        heavyChoice = parsed.data;
-        tick();
-        broadcast();
-        return send(200, true);
-      }
       if (req.method === 'POST' && path === '/api/concurrency') {
         if (draining || closed) return send(409, 'Update pending');
         const parsed = concurrencySettings.safeParse(body);
@@ -1677,7 +1653,6 @@ export async function serve(
           limit,
           limitLocked,
           sharedTurns: concurrency.shared,
-          heavy: { ...heavyBudget(), active: total((e) => e.heavyCount) },
           coordination: { ...coordination, isolation: workspaces.isolation },
           machine: hostname(),
           project: cwd,

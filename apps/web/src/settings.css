@@ -363,19 +363,6 @@
   }
 }
 
-.heavy-tasks .segments button {
-  min-width: 30px;
-  min-height: 30px;
-  justify-content: center;
-  padding: 6px;
-}
-.heavy-tasks output {
-  min-width: 2ch;
-  text-align: center;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
 .color-mode .segments,
 .chat-text-setting :is(.chat-font, .segments) {
   width: min(164px, 60%);

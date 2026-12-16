@@ -43,17 +43,9 @@ function usable(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
-// Soft limits a person can override for one selected turn. Everything else is a hard block.
-export type AdmissionWarning = { kind: 'cpu' | 'recovery' | 'limit'; reason: string };
-type Block = string | AdmissionWarning | null;
-
-function message(block: Block): string | null {
-  return block && typeof block === 'object' ? block.reason : block;
-}
-
-function slotBlock(active: number, limit: number): Block {
+function slotBlock(active: number, limit: number): string | null {
   if (!Number.isInteger(limit) || limit < 1) return `job limit ${limit} admits nothing`;
-  if (active >= limit) return { kind: 'limit', reason: `job limit reached: ${active} of ${limit} running` };
+  if (active >= limit) return `job limit reached: ${active} of ${limit} running`;
   return null;
 }
 
@@ -69,10 +61,10 @@ export function admission(
   policy: Partial<AdmissionPolicy> = {},
   now: number = Date.now(),
 ): string | null {
-  return message(slotBlock(active, limit)) ?? message(resourceBlock(sample, policy, now));
+  return slotBlock(active, limit) ?? resourceBlock(sample, policy, now);
 }
 
-function resourceBlock(sample: HostSample, policy: Partial<AdmissionPolicy>, now: number): Block {
+function resourceBlock(sample: HostSample, policy: Partial<AdmissionPolicy>, now: number): string | null {
   const p = { ...DEFAULT_ADMISSION_POLICY, ...policy };
   const age = now - sample.sampledAt;
   if (!Number.isFinite(age) || age > p.maxSampleAgeMs) {
@@ -104,10 +96,7 @@ function resourceBlock(sample: HostSample, policy: Partial<AdmissionPolicy>, now
 
   if (!usable(sample.cpuPercent)) return 'CPU measurement unavailable';
   if (sample.cpuPercent >= p.maxCpuPercent) {
-    return {
-      kind: 'cpu',
-      reason: `CPU pressure: ${sample.cpuPercent.toFixed(0)}% busy (limit ${p.maxCpuPercent}%)`,
-    };
+    return `CPU pressure: ${sample.cpuPercent.toFixed(0)}% busy (limit ${p.maxCpuPercent}%)`;
   }
 
   return null;
@@ -150,16 +139,6 @@ export class AdmissionGate {
 
   /** Feed every sample here, including when no job is waiting, so recovery is observed. */
   evaluate(sample: HostSample, active: number, now: number = Date.now()): string | null {
-    return message(this.assess(sample, active, now));
-  }
-
-  /**
-   * Only the job limit, CPU load and recovery can be overridden. A CPU or recovery
-   * warning is reported ahead of a full job limit, so overriding it starts the turn.
-   */
-  assess(sample: HostSample, active: number, now: number = Date.now()): Block {
-    const slots = slotBlock(active, this.limit);
-    if (typeof slots === 'string') return slots;
     // Judge resources alone first so the job limit cannot hide pressure.
     const pressure = resourceBlock(sample, this.policy, now);
     if (pressure !== null) {
@@ -178,14 +157,11 @@ export class AdmissionGate {
       }
       const span = sample.sampledAt - (this.clearSince ?? sample.sampledAt);
       if (this.clearCount < this.recoverySamples || span < this.recoveryMs) {
-        return {
-          kind: 'recovery',
-          reason: `recovering from pressure: ${this.clearCount} of ${this.recoverySamples} clear samples over ${Math.round(span / 1000)}s of ${Math.round(this.recoveryMs / 1000)}s`,
-        };
+        return `recovering from pressure: ${this.clearCount} of ${this.recoverySamples} clear samples over ${Math.round(span / 1000)}s of ${Math.round(this.recoveryMs / 1000)}s`;
       }
       this.recovering = false;
     }
 
-    return slots;
+    return slotBlock(active, this.limit);
   }
 }

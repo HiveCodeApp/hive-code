@@ -8,7 +8,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { demo, type Adapter } from '../packages/core/src/demo.ts';
 import { Engine, redact } from '../packages/core/src/engine.ts';
-import { AdmissionGate } from '../packages/worker/src/admission.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { command, type Command, type Provider } from '../packages/contracts/src/index.ts';
 
@@ -35,7 +34,7 @@ function harness(
     run,
     autoTitles,
     connected,
-    blocked: (n: number) => (n ? { kind: 'limit' as const, reason: 'slot full' } : null),
+    blocked: (n: number) => (n ? 'slot full' : null),
     now: () => now,
   };
   let e = new Engine(config);
@@ -56,115 +55,6 @@ function harness(
     },
   };
 }
-test('Start now starts only the selected head past the turn limit and replays safely', async (ctx) => {
-  const calls: string[] = [];
-  const h = harness(ctx, async ({ prompt, signal }) => {
-    calls.push(prompt);
-    await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
-  });
-  h.cmd(create('running'));
-  h.cmd(create('earlier'));
-  const id = h.cmd(create('selected'));
-  h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'follow-up' });
-  h.engine.tick();
-  const [, earlier, waiting] = h.engine.list;
-  const [head, follow] = waiting.queue;
-  assert.equal(waiting.reason, 'slot full');
-  const start = command.parse({ kind: 'startNow', id, item: head.id });
-  assert.throws(() => h.cmd({ kind: 'startNow', id, item: follow.id }), /no longer first/);
-  const key = randomUUID();
-  assert.equal(h.engine.command(key, start), id);
-  assert.equal(h.engine.command(key, start), id);
-  assert.throws(() => h.cmd(start), /no longer first/);
-  assert.deepEqual(calls, ['running', 'selected']);
-  assert.equal(waiting.active?.id, head.id);
-  assert.equal(waiting.active?.priority, undefined);
-  assert.equal(head.priority, undefined);
-  assert.deepEqual(
-    waiting.queue.map((q) => q.id),
-    [follow.id],
-  );
-  assert.equal(waiting.reason, undefined);
-  // The override never carries over to other queued work.
-  h.engine.tick();
-  assert.equal(earlier.status, 'queued');
-  assert.equal(earlier.reason, 'slot full');
-});
-
-test('Start anyway skips only the selected turn’s healthy recovery wait for one attempt', async (ctx) => {
-  const gate = new AdmissionGate({ limit: 2 });
-  let sample = syntheticSample({ cpuPercent: 95 });
-  const calls: string[] = [];
-  const e = new Engine({
-    cwd: tmpdir(),
-    db: ':memory:',
-    available: ['demo'],
-    blocked: (active) => gate.assess(sample, active),
-    run: async ({ prompt, signal }) => {
-      calls.push(prompt);
-      await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
-    },
-  });
-  ctx.after(() => e.close());
-  e.command(randomUUID(), create('earlier'));
-  const id = e.command(randomUUID(), create('selected'));
-  const [other, selected] = e.list;
-  const start = { kind: 'startNow', id, item: selected.queue[0].id } as const;
-  const override = command.parse({ ...start, skipRecovery: true });
-  e.tick();
-  sample = syntheticSample({ sampledAt: sample.sampledAt + 1 });
-  e.command(randomUUID(), start);
-  assert.match(selected.reason!, /recovering/);
-  // Pressure returned between seeing the banner and clicking it.
-  sample = syntheticSample({ memoryAvailable: 0 });
-  e.command(randomUUID(), override);
-  assert.match(selected.reason!, /memory pressure/);
-  sample = syntheticSample({ sampledAt: sample.sampledAt + 1 });
-  e.tick();
-  assert.match(selected.reason!, /recovering/);
-  assert.deepEqual(calls, []);
-  const key = randomUUID();
-  e.command(key, override);
-  e.command(key, override);
-  e.tick();
-  assert.deepEqual(calls, ['selected']);
-  assert.match(other.reason!, /recovering/);
-  // Skipping the wait also passes a full job limit for that one turn.
-  gate.setLimit(1);
-  e.command(randomUUID(), { ...start, id: other.id, item: other.queue[0].id, skipRecovery: true });
-  assert.deepEqual(calls, ['selected', 'earlier']);
-});
-
-test('Start now respects account, project and update gates', async (ctx) => {
-  let connected = true;
-  const e = new Engine({
-    cwd: tmpdir(),
-    db: ':memory:',
-    available: ['codex'],
-    blocked: () => null,
-    connected: () => connected,
-    run: async ({ signal }) =>
-      new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true })),
-  });
-  ctx.after(() => e.close());
-  const chat = { kind: 'create', prompt: 'edit', provider: 'codex', accountId: randomUUID() } as const;
-  e.command(randomUUID(), chat);
-  e.tick();
-  const id = e.command(randomUUID(), chat);
-  const t = e.list[1];
-  const start = () => e.command(randomUUID(), { kind: 'startNow', id, item: t.queue[0].id });
-  e.setDraining(true);
-  assert.throws(start, /updating/);
-  e.setDraining(false);
-  connected = false;
-  start();
-  assert.match(t.reason!, /connected account/);
-  connected = true;
-  start();
-  assert.match(t.reason!, /shared project writer/);
-  assert.equal(t.status, 'queued');
-});
-
 test('settling preserves queued work across restart and sending reopens the thread', async (ctx) => {
   const h = harness(ctx);
   const id = h.cmd(create('Keep working'));

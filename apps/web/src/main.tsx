@@ -943,7 +943,6 @@ function App() {
             .map((t) => [t.id, !!t.paired?.digest, !!t.paired?.recovered, !!t.paired?.reconciled]),
           next.checkingAccounts,
           next.sharedTurns,
-          next.heavy,
           next.coordination?.isolate,
           next.coordination?.isolation,
         ]);
@@ -3096,17 +3095,6 @@ function App() {
                   : state.service?.update
                     ? 'Hive will start queued work after the update.'
                     : undefined
-              }
-              disabled={!online || pending || state.checkingAccounts || !!state.service?.update}
-              start={(item, override) =>
-                t &&
-                void send({
-                  kind: 'startNow',
-                  id: t.id,
-                  item,
-                  skipRecovery: override === 'recovery' || undefined,
-                  overrideCpu: override === 'cpu' || undefined,
-                })
               }
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>

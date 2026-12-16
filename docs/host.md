@@ -54,7 +54,7 @@ In Machine activity, **Test H.264 encoding** checks an idle machine with FFmpeg.
 
 ## Admission
 
-`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process.
+`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process. Your own turns skip it and start at once. It decides whether this machine takes a task from a paired computer, offers itself as a worker, runs a render trial or starts a benchmark.
 
 Checks run in this order: job limit, sample age, memory headroom, memory stalls, disk headroom, I/O stalls, CPU.
 
@@ -70,19 +70,11 @@ Checks run in this order: job limit, sample age, memory headroom, memory stalls,
 
 `AdmissionGate` adds memory. After any pressure block it stays closed until it has seen three distinct clear samples spanning 15 s (both configurable), and a relapse restarts the count. Reaching the job limit is not pressure and needs no recovery. Feed it every sample, even when nothing is queued, so it can observe recovery.
 
-At or above the CPU ceiling, **Start anyway** lets the selected message run despite the load. This can slow other work. During recovery the button skips the remaining wait. A click during recovery still respects a new CPU spike. Both overrides apply to one local dispatch attempt and leave the machine’s recovery window intact for other work. It also passes a full simultaneous-turn limit. Stale or unavailable readings, memory and disk pressure, stalls and hardware requirements still block the attempt, and blocked messages retry normally.
+## Turns
 
-## Heavy tasks
+Hive starts every local turn as soon as it is sent. It sets no limit on simultaneous or demanding turns and doesn't wait for CPU, memory or disk to recover. A turn queues only for a connected account, another thread writing the same folder, a GPU the task requires, a hardware check in progress or an update. Hive reserves one GPU turn at a time. A team message requesting builds, tests or GPU work queues separately for each writable recipient.
 
-Under **Settings → Machines → Heavy tasks**, choose **Auto** or use **−** and **+** to set how many demanding turns can run together. Hive saves the choice on this machine. A smaller limit applies to future starts and leaves current work alone. Return to **Auto** to clear a manual override.
-
-Auto budgets one task per four logical processors and per 8 GiB of installed memory. It takes the smaller whole number, with at least one slot, and leaves one simultaneous turn for other work when possible. For example, 12 logical processors, 32 GiB and eight simultaneous turns yield three heavy slots. A manual setting can use the full simultaneous turn limit. Both modes require 1 GiB of available memory per active or proposed heavy turn beyond the usual protected headroom. This margin covers possible growth between samples. A pressure gate or unavailable hardware can still delay work.
-
-The service checks live requests, Swarm focus labels and lead assignments for builds, test runs, simulations, graphics, training and similar tasks. GPU assignments always count and still share one GPU slot. A generated brief can increase the cost estimate without changing the user’s device selection. A team message requesting heavy work queues separately for each writable recipient. A read-only summary of independent worktrees requires only an ordinary turn.
-
-Waiting leads and queued tasks hold no execution slot. A running task retains its slot through approvals and cancellation until the adapter returns. A paired worker uses the same checks and refuses a task that cannot start immediately. The sender holds no local execution slot. **Start now** and **Zerg** change ordering only.
-
-These estimates use the request text. They can miss tool calls a model decides to make later or count a simple task as expensive. They cover Hive-managed turns in the active service. Other applications and provider-native agents affect the host measurements.
+A paired worker still uses admission and refuses a task that cannot start immediately, so the sender can run it somewhere else. `HIVE_LIMIT` and the saved limit cap how many running turns this machine allows before it refuses paired work.
 
 Limits are advisory. Nothing here enforces a memory or CPU cap on a running job. `hostReport` shows whether cgroup v2 is present and looks delegated, but creating bounded groups is untested, so jobs that need hard isolation should be declined.
 

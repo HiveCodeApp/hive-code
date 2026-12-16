@@ -79,7 +79,7 @@ export function WorkspaceHealth({
   const slotsInUse = report.slots.running;
   const summary = [
     status,
-    slotsInUse !== null ? slotsInUse + ' of ' + state.limit + ' slots in use' : '',
+    slotsInUse !== null ? slotsInUse + (slotsInUse === 1 ? ' turn running' : ' turns running') : '',
     slots.length ? slots.length + (slots.length === 1 ? ' draft' : ' drafts') : '',
   ]
     .filter(Boolean)

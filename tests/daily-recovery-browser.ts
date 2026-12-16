@@ -219,15 +219,13 @@ try {
   assert.ok(await message.evaluate((el) => el === document.activeElement));
   assert.equal(await page.evaluate(() => Reflect.get(window, 'fixture').installs), 0);
 
-  // UI and service both explain the hold. Do not offer a CPU override
-  // that can't start a queued task while the desktop is staging a patch.
+  // UI and service both explain the hold while the desktop stages a patch.
   await page.evaluate(() => {
     Reflect.get(window, 'fixture').phase = 'current';
   });
   await button('Check for updates').waitFor();
   await send.click();
   await page.getByText('Hive will start queued work after the update.').waitFor();
-  assert.ok(await button('Start now').isDisabled());
   assert.equal(turns.length, 2);
   await shot('held-queue', page.locator('.queue-status'));
   service.setDraining(false);

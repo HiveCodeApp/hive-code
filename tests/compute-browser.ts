@@ -85,20 +85,8 @@ try {
   await waiting.waitFor();
   const queued = await current();
   assert.equal(queued.status, 'queued');
-  // Start now must still respect the same item's hardware requirement.
-  const started = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/command') &&
-      response.request().postDataJSON().command.kind === 'startNow',
-  );
-  await queue.getByRole('button', { name: 'Start now' }).click();
-  assert.equal((await started).status(), 200);
-  await waiting.waitFor();
-  assert.equal(await queue.getByText(/priority/i).count(), 0);
-  const rechecked = await current();
-  assert.equal(rechecked.status, 'queued');
-  assert.equal(rechecked.queue[0].id, queued.queue[0].id);
-  assert.equal(rechecked.queue[0].priority, undefined);
+  // Required GPU work keeps waiting for a card, and nothing offers to skip it.
+  assert.equal(await queue.getByRole('button', { name: /Start/ }).count(), 0);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await button('Queued task hardware · GPU required').click();

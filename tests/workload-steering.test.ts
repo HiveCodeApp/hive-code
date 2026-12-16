@@ -24,7 +24,6 @@ function harness(ctx: TestContext) {
     autoTitles: () => false,
     parallelShared: () => true,
     blocked: () => null,
-    heavyLimit: () => 1,
     hardware: () => ({
       id: 'local',
       local: true,
@@ -69,14 +68,8 @@ function harness(ctx: TestContext) {
       engine.tick();
       await settle();
     },
-    assertSerial(ids: string[]) {
-      const children = ids.map(thread);
-      assert.equal(children.filter((t) => t.status === 'running').length, 1);
-      const waiting = children.find((t) => t.status === 'queued');
-      assert.ok(waiting);
-      assert.match(waiting.reason ?? '', /heavy/i);
-      assert.equal(waiting.active, undefined);
-      return waiting.model;
+    assertTogether(ids: string[]) {
+      for (const t of ids.map(thread)) assert.equal(t.status, 'running');
     },
   };
 }
@@ -104,7 +97,7 @@ test('heavy steering leaves the queue intact while a clarification reaches the a
   assert.ok(h.turns[1].prompt.includes(heavy));
 });
 
-test('heavy broadcasts queue one independently admitted follow-up per writable agent', async (ctx) => {
+test('heavy broadcasts queue one follow-up per writable agent and both start together', async (ctx) => {
   const h = harness(ctx);
   const id = h.send({ ...create, chatMode: 'swarm', reviewers });
   await h.tick();
@@ -122,12 +115,8 @@ test('heavy broadcasts queue one independently admitted follow-up per writable a
   assert.notEqual(h.thread(targets[0]).queue[0].id, h.thread(targets[1]).queue[0].id);
   for (const turn of h.turns) turn.finish('Draft ready');
   await h.tick();
-  const waiting = h.assertSerial(targets);
-  assert.equal(h.turns.length, 3);
-  h.turns[2].finish('First suite passed');
-  await h.tick();
+  h.assertTogether(targets);
   assert.equal(h.turns.length, 4);
-  assert.equal(h.turns[3].model, waiting);
   for (const turn of h.turns.slice(2)) assert.ok(turn.prompt.includes(heavy));
 });
 
@@ -150,32 +139,6 @@ test('a heavy team message cannot be folded into a waiting prerequisite assignme
   assert.equal(queue[0].id, original);
   assert.equal(queue[0].prompt, create.prompt);
   assert.ok(queue[1].prompt.includes(heavy));
-});
-
-test('a light request cannot hide heavy work in lead-selected briefs', async (ctx) => {
-  const h = harness(ctx);
-  const id = h.send({ ...create, chatMode: 'swarm', delegate: true, reviewers });
-  await h.tick();
-  const lead = h.turns[0];
-  const marker = /HIVE_DELEGATE [a-f0-9-]{36} /.exec(lead.prompt);
-  assert.ok(marker);
-  lead.finish(
-    marker[0] +
-      JSON.stringify([
-        { slot: 1, brief: heavy + ' for syntax' },
-        { slot: 2, brief: heavy + ' for tokenization' },
-      ]),
-  );
-  await h.tick();
-  const targets = h.thread(id).children;
-  assert.equal(targets.length, 2);
-  const waiting = h.assertSerial(targets);
-  assert.equal(h.turns.length, 2);
-  h.turns[1].finish('First suite passed');
-  await h.tick();
-  assert.equal(h.turns.length, 3);
-  assert.equal(h.turns[2].model, waiting);
-  for (const turn of h.turns.slice(1)) assert.ok(turn.prompt.includes(heavy));
 });
 
 test('a later clarification preserves the hardware check of a queued one-line command', async (ctx) => {

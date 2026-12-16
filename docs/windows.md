@@ -29,7 +29,7 @@ A moved chat keeps its full visible history. Its next turn starts a fresh sessio
 
 The last project reopens on launch. If its folder is missing, Hive falls back to scratch. Changing projects unloads the previous project and its schedules. By default, closing the window quits Hive. It asks before interrupting active work or an open terminal.
 
-Hive runs up to eight independent turns at once by default. Click your computer in the sidebar to open **Machine activity**. Choose **Simultaneous turns** to set a limit from 1 to 32. Hive remembers the setting across projects. If you set `HIVE_LIMIT` before launch, it overrides this control. Running turns finish even if you lower the limit.
+Every message you send starts right away, however many turns are already running and however busy the computer is. Click your computer in the sidebar to open **Machine activity** and see what is running.
 
 In a Git project each new thread starts in its [own worktree](coordination.md), so threads do not overwrite each other. Threads you move to the project folder share its files. Turn off **Run threads together in the same folder** to let only one of those write at a time. Each new Codex or Claude scratch thread works in its own folder under `%LOCALAPPDATA%\Hive\state\scratch\<thread-id>`. Older scratch threads keep their original shared folder. Follow-ups wait for the current turn in that thread and reuse its files.
 
@@ -37,7 +37,7 @@ Look in the upper-left corner of the chat for errors, draft warnings and queue u
 
 When you return to the window, Hive briefly pauses commands while it refreshes the conversation. If the connection stays down, you can keep typing while Hive reconnects. Closing the warning leaves commands paused until Hive has a fresh copy of the conversation.
 
-When a thread is queued, choose **Start now** to run the first message right away, even when every slot is in use. When CPU usage is high, **Start anyway** runs that message despite the load. Other work may slow down. Once the load drops, the clock shows recovery progress and the same button skips the remaining wait. If another requirement is unmet, Hive shows the reason and tries again automatically. Running turns keep their slots.
+A thread queues only when something must finish first: a connected account, another thread writing the same folder, a GPU the task requires, a hardware check or an update. The upper-left corner shows the reason, and Hive starts the message as soon as it clears.
 
 Hive opens in dark mode. Use the sun or moon in the top bar or open **Settings → Theme** to switch modes. Under **Chat text**, choose a font and adjust its size with **−** and **+**. The preview updates as you go. Hive remembers your choices on this device. **Reset** restores Inter at 14 px without changing the color mode.
 
