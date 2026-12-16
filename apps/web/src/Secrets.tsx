@@ -304,6 +304,9 @@ function KeyField({
   const [visible, show] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
+    if (item.saved && replace) input.current?.focus();
+  }, [item.saved, replace]);
+  useLayoutEffect(() => {
     if (busy) show(false);
   }, [busy]);
   return (

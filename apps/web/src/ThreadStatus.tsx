@@ -57,6 +57,15 @@ export function Elapsed({ start, end }: { start: number; end?: number }) {
   );
 }
 
+export function RemoteStatus({ waiting, compact }: { waiting?: true; compact: boolean }) {
+  const [Icon, label, tone] = states.approval;
+  return (
+    <span className={'thread-status ' + tone} aria-hidden={!waiting} data-tip={waiting && label}>
+      <Icon size={compact ? 14 : 16} aria-label={label} role="img" />
+    </span>
+  );
+}
+
 export function ThreadStatus({ thread }: { thread: Thread }) {
   const state = thread.retired
     ? 'retired'

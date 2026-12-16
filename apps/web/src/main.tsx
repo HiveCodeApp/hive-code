@@ -38,7 +38,7 @@ import { scratchProject, type ProjectThread } from '../../../packages/contracts/
 import { RenameThread, ThreadTitle } from './ThreadTitle';
 import { ProjectPicker } from './ProjectPicker';
 import { TimeDialog, type Schedule } from './TimeDialog';
-import { QueueStatus, ThreadStatus } from './ThreadStatus';
+import { QueueStatus, RemoteStatus, ThreadStatus } from './ThreadStatus';
 import { ContextMeter, CompactionNotice } from './ContextMeter';
 import { ChatAlerts, ChatNotice, ConnectionNotice } from './ChatNotice';
 import {
@@ -1944,7 +1944,11 @@ function App() {
               )}
               <span>{x.title}</span>
             </span>
-            {!remote && !x.snoozedUntil && <ThreadStatus thread={x} />}
+            {remote ? (
+              <RemoteStatus waiting={x.waiting} compact={compact} />
+            ) : (
+              !x.snoozedUntil && <ThreadStatus thread={x} />
+            )}
             {!remote && !compact && (
               <span className="thread-footer">
                 <span className="thread-machine" data-tip={state.machine}>

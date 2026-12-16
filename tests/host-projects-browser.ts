@@ -10,6 +10,10 @@ await ownerBrowser(async (page, origin, unlock) => {
   const atlas = 'a'.repeat(64),
     studio = 'b'.repeat(64);
   const thread = randomUUID();
+  const compact = [
+    { id: randomUUID(), title: 'Choose colours', settled: true },
+    { id: randomUUID(), title: 'Check spacing', snoozedUntil: Date.now() + 60_000 },
+  ];
   const requests: HostProjectRequest[] = [];
   const paths: string[] = [];
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -60,6 +64,14 @@ await ownerBrowser(async (page, origin, unlock) => {
                     provider: 'demo',
                     created: Date.now(),
                   },
+                  ...compact.map((row) => ({
+                    ...row,
+                    project: studio,
+                    status: 'idle',
+                    provider: 'demo',
+                    created: Date.now(),
+                    waiting: true,
+                  })),
                 ]
               : [],
         },
@@ -75,6 +87,10 @@ await ownerBrowser(async (page, origin, unlock) => {
   });
   await page.goto(origin + '/?project=' + atlas);
   await unlock();
+  await page.getByRole('button', { name: /Snoozed/ }).click();
+  for (const { id } of compact)
+    await page.locator(`[data-thread-id="${id}"]`).getByRole('img', { name: 'Needs approval' }).waitFor();
+  assert.equal(await page.locator('[data-remote]').getByRole('img', { name: 'Needs approval' }).count(), 2);
   await button('Projects').click();
   await shot(page, 'projects-midway', true);
   await page.getByText('Running · 1 working · 2 waiting').waitFor();

@@ -62,6 +62,20 @@ aside button.project-filter.filtered {
 .thread-row[data-remote] .thread-summary {
   color: inherit;
 }
+.thread-row[data-remote] .thread-status {
+  max-width: 16px;
+}
+.thread-row[data-remote] .thread-status svg {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.thread-row[data-remote] .thread-status[aria-hidden='true'] {
+  max-width: 0;
+  opacity: 0;
+}
+:is(#settled-threads, #snoozed-threads) [data-remote] .thread-status[aria-hidden='true'] {
+  margin-left: 0;
+}
 .thread-row .thread-link[inert] {
   visibility: hidden;
 }
@@ -95,6 +109,15 @@ nav:has(#snoozed-threads:not([inert])) .thread-list:not(#working-threads) {
   user-select: none;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .thread-row[data-remote] .thread-status {
+    transition:
+      opacity 150ms ease-out,
+      max-width 180ms ease-in-out,
+      margin-left 180ms ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
   .writing-title {
     animation: writing-title 1s ease-in-out infinite alternate;
   }
