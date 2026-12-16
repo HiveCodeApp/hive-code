@@ -1,5 +1,6 @@
 import { hostInfo } from './host-info.ts';
 import type { HostStatus } from '../../../packages/contracts/src/computers.ts';
+import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -674,6 +675,20 @@ export async function serve(
     waiting: list.filter((t) => t.status === 'approval').length,
   });
   const counts = () => tally([...open.values()].flatMap((w) => w.engine.list.filter((t) => !t.retired)));
+  /** What this host can take on now, for choosing where a new chat runs. */
+  const capacity = (): HostCapacity => ({
+    accounts: profiles
+      .list()
+      .filter((a) => a.connected && !a.mismatch)
+      .map(({ id, provider, email }) => ({ id, provider, ...(email && { email }) })),
+    projects: (catalog?.list() ?? [])
+      .filter((p) => !p.unavailable)
+      .map(({ id, name, repo }) => ({ id, name, ...(repo && { repo }) })),
+    busy: draining || closed ? 'Update pending' : admission(host, 0, limit),
+    running: liveCount(),
+    limit,
+    gpu: !!host.gpu,
+  });
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
@@ -898,6 +913,7 @@ export async function serve(
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
       if (path === '/api/host-info' && req.method === 'GET')
         return info ? send(200, { ...info, ...counts() } satisfies HostStatus) : send(404, 'Not found');
+      if (path === '/api/placement' && req.method === 'GET') return send(200, capacity());
       const target = route ? open.get(route.project) : main;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {
@@ -1529,6 +1545,7 @@ export async function serve(
     /** Who this host is to the owner's other computers. */
     info,
     counts,
+    capacity,
     threads: () => engine.list,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);

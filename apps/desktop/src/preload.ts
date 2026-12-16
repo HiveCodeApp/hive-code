@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   computers: {
     list: () => ipcRenderer.invoke('hive:computers'),
     act: (request) => ipcRenderer.invoke('hive:computers-act', request),
+    start: (request) => ipcRenderer.invoke('hive:computers-start', request),
     onChange: (listener) => {
       const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
       ipcRenderer.on('hive:computers-changed', receive);

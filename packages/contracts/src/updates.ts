@@ -37,6 +37,8 @@ export interface DesktopBridge {
     list(): Promise<import('./computers').Computers>;
     act(request: import('./computers').ComputerRequest): Promise<import('./computers').ComputerReply>;
     onChange(listener: (value: import('./computers').Computers) => void): () => void;
+    /** Chooses where a new chat runs and starts it there, unless that is this page. */
+    start?(request: import('./placement').StartRequest): Promise<import('./placement').StartReply>;
   };
   arcade?: {
     open(): Promise<boolean>;

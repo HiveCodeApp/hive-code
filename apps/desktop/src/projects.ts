@@ -10,6 +10,7 @@ import {
   type ProjectRequest,
   type ProjectThreads,
 } from '../../../packages/contracts/src/projects.ts';
+import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
 import { checkProject, type openHome, type Project } from '../../server/src/runtime.ts';
 import {
   CatalogError as ProjectError,
@@ -68,6 +69,19 @@ export class Projects {
     ];
     const threads = this.read(all.filter(({ cwd }) => cwd !== current));
     return { projects: all.map(({ id, name, cwd }) => ({ id, name, current: cwd === current })), threads };
+  }
+  /** For choosing where a chat runs. IDs are the ones other computers see. */
+  shared(): HostCapacity['projects'] {
+    return [
+      ...this.entries()
+        .filter((entry) => entry.cwd !== this.home.scratch)
+        .map(({ id, cwd, repo }) => ({
+          id: id.replace(/\.sqlite$/, ''),
+          name: basename(cwd),
+          ...(repo && { repo }),
+        })),
+      { id: scratchProject, name: 'Scratch' },
+    ];
   }
   moveChats(project: Project) {
     const repo = this.entries().find((e) => e.cwd === project.cwd)?.repo;

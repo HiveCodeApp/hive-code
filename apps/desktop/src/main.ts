@@ -21,7 +21,16 @@ import { openComputers, type ComputerLinks } from './computers.ts';
 import { sshConsole, word } from './ssh.ts';
 import { inspectServer, installServer } from './server-setup.ts';
 import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
-import { projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
+import { hostProjectId, projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
+import {
+  hostCapacity,
+  startRequest,
+  type HostCapacity,
+  type StartReply,
+  type StartRequest,
+} from '../../../packages/contracts/src/placement.ts';
+import { placeChat } from './placement.ts';
+import { randomUUID } from 'node:crypto';
 import { shellEnvironment, projectShell } from './terminal-runtime.ts';
 import { api, build } from '../../server/src/host-info.ts';
 import {
@@ -321,6 +330,96 @@ async function openComputer(id: string, project?: string, thread?: string): Prom
   computers.show(thisComputer);
   leave.replacedProject();
   return { ok: true };
+}
+/** One request to a computer's service, with a JSON answer. */
+async function askComputer(id: string, method: 'GET' | 'POST', path: string, body?: unknown, ms = 15000) {
+  const at =
+    id === thisComputer
+      ? service && {
+          port: Number(new URL(service.origin).port),
+          origin: service.origin,
+          session: windowSession,
+        }
+      : computers?.upstream(id);
+  if (!at) return;
+  const answer = await ask(at, method, path, {
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(ms),
+  });
+  return { status: answer.status, body: await readJson(answer) };
+}
+async function capacityOf(id: string): Promise<HostCapacity | undefined> {
+  if (id !== thisComputer) {
+    // An answer that takes longer says enough about starting work there.
+    const answer = await askComputer(id, 'GET', '/api/placement', undefined, 4000).catch(() => undefined);
+    return answer?.status === 200 ? hostCapacity.parse(answer.body) : undefined;
+  }
+  if (!service || !projects) return;
+  return { ...service.capacity(), projects: projects.shared() };
+}
+async function startChat(request: StartRequest): Promise<StartReply> {
+  if (!computers || !win || switching || quitting || updater?.busy)
+    return { ok: false, reason: 'Wait for the current change to finish.' };
+  // This PC's own pages name a project by its database file.
+  request = {
+    ...request,
+    project: { ...request.project, id: request.project.id.replace(/\.sqlite$/, '') },
+  };
+  const here = computers.current;
+  const list = computers.list();
+  const candidates = await Promise.all(
+    list.computers.map(async ({ id, name, phase }) => ({
+      id,
+      name,
+      capacity: phase === 'connected' ? await capacityOf(id).catch(() => undefined) : undefined,
+    })),
+  );
+  let place = placeChat(request, here, list.preferred, candidates);
+  if ('refused' in place) return { ok: false, reason: place.refused };
+  if (typeof place.project !== 'string') {
+    const made = await askComputer(
+      place.id,
+      'POST',
+      '/api/host-projects',
+      { kind: 'clone', repo: place.project.clone },
+      310000,
+    ).catch(() => undefined);
+    const id = made?.status === 200 && hostProjectId.safeParse((made.body as { id?: unknown }).id);
+    if (id && id.success) place = { ...place, project: id.data };
+    else {
+      const name = candidates.find((c) => c.id === (place as { id: string }).id)?.name;
+      const reason =
+        name + ' couldn’t copy this project from GitHub. Sign in to GitHub there, or open the project there.';
+      if (request.computer !== 'auto') return { ok: false, reason };
+      const back = placeChat({ ...request, computer: here }, here, list.preferred, candidates);
+      if ('refused' in back) return { ok: false, reason };
+      place = { ...back, why: reason + ' Started here instead.' };
+    }
+  }
+  const target = place.project as string;
+  if (place.id === here && target === request.project.id) return { ok: true, here: true, why: place.why };
+  if (place.id === thisComputer) {
+    // This PC runs one project at a time, so opening it comes first.
+    const opened = await openComputer(thisComputer, target);
+    if (!opened.ok) return opened;
+  } else await askComputer(place.id, 'POST', '/api/host-projects', { kind: 'open', id: target }, 60000);
+  const path = place.id === thisComputer ? '/api/command' : projectRequestPath(target, '/api/command');
+  const sent = await askComputer(
+    place.id,
+    'POST',
+    path,
+    { key: randomUUID(), command: place.command },
+    60000,
+  );
+  if (sent?.status !== 200 || typeof sent.body !== 'string')
+    return {
+      ok: false,
+      reason: typeof sent?.body === 'string' ? sent.body : 'The other computer didn’t accept this chat.',
+    };
+  const thread = sent.body;
+  if (place.id === thisComputer) await openComputer(thisComputer, undefined, thread);
+  else await visit(place.id, target, thread);
+  return { ok: true, here: false, computer: place.id, thread, why: place.why };
 }
 /** A shell in the open project on another computer, over the same confirmed connection. */
 async function remoteShell(): Promise<ConsoleCommand> {
@@ -732,6 +831,20 @@ async function start() {
       return await computers.act(request.data);
     } catch {
       return { ok: false, reason: 'That didn’t work. Try again.' };
+    }
+  });
+  ipcMain.handle('hive:computers-start', async (event, value): Promise<StartReply> => {
+    const request = startRequest.safeParse(value);
+    if (!trusted(event) || !request.success) return { ok: false, reason: 'Hive couldn’t read this request.' };
+    touched = true;
+    try {
+      return await startChat(request.data);
+    } catch {
+      // It may have arrived. Never send it a second time by itself.
+      return {
+        ok: false,
+        reason: 'The connection broke. Check the other computer before you send this again.',
+      };
     }
   });
   ipcMain.on('hive:drafts-changed', (event, dirty: unknown) => {
