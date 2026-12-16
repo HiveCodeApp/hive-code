@@ -41,6 +41,7 @@ import type {
   PhoneThread,
 } from '../../../../packages/contracts/src/phone.ts';
 import Markdown from 'react-markdown';
+import { ProjectFilter, ClosedProject, projectRows, type Projects } from './Projects';
 import { Alerts } from './Alerts';
 import { ComputerVoice } from './ComputerVoice';
 import { Mark } from '../Mark';
@@ -88,6 +89,16 @@ function Back({ label, go, disabled }: { label: string; go: () => void; disabled
     <button className="icon" aria-label={label} disabled={disabled} onClick={go}>
       <ArrowLeft />
     </button>
+  );
+}
+function ComputerLabel({ link }: { link: Link }) {
+  return (
+    <span>
+      <b>{link.all ? link.machine : link.project}</b>
+      <small>
+        {link.all ? 'All projects' : link.machine} · {access(link)}
+      </small>
+    </span>
   );
 }
 function Pairing({
@@ -181,19 +192,14 @@ function Pairing({
             ) : (
               <>
                 <h1>Computers</h1>
-                <p>Choose a paired project.</p>
+                <p>Choose a connection.</p>
                 <div className="device-list">
                   {items.map((link) => (
                     <article key={link.audience + link.id}>
                       <div className="row">
                         <button className="device" disabled={busy} onClick={() => choose(link)}>
                           <Monitor />
-                          <span>
-                            <b>{link.project}</b>
-                            <small>
-                              {link.machine} · {access(link)}
-                            </small>
-                          </span>
+                          <ComputerLabel link={link} />
                           <ChevronRight />
                         </button>
                         <button
@@ -229,7 +235,7 @@ function Pairing({
                 </div>
                 <button className="primary" onClick={() => change(() => add(true))}>
                   <Plus />
-                  Pair another project
+                  Add a connection
                 </button>
               </>
             )}
@@ -251,7 +257,15 @@ function teamLabel(t: PhoneThread) {
   const title = mode[0].toUpperCase() + mode.slice(1);
   return t.agents ? title + ' · ' + t.agents + (t.agents === 1 ? ' agent' : ' agents') : title;
 }
-function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) => void }) {
+function ThreadRow({
+  thread,
+  open,
+  project,
+}: {
+  project?: string;
+  thread: PhoneThread;
+  open: (id: string) => void;
+}) {
   const { id, title, model, provider, updated } = thread;
   return (
     <ViewTransition default="move">
@@ -260,6 +274,7 @@ function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) =
         <span className="grow">
           <b>{title}</b>
           <small>
+            {project && <span className="thread-project">{project}</span>}
             <span className={'phase ' + thread.status}>{status[thread.status]}</span>
             <span>
               {thread.parent ? 'Agent · ' : ''}
@@ -275,6 +290,7 @@ function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) =
 }
 
 function Threads({
+  projects,
   snapshot,
   open,
   start,
@@ -282,12 +298,18 @@ function Threads({
 }: {
   snapshot: PhoneSnapshot;
   open: (id: string) => void;
+  projects?: Projects;
   start: () => void;
   disabled: boolean;
 }) {
   const [search, searchFor] = useState('');
   const match = search.trim().toLocaleLowerCase();
-  const threads = snapshot.threads.filter((t) => t.title.toLocaleLowerCase().includes(match));
+  const current = projects?.current;
+  const names = new Map(projects?.rows.map((p) => [p.id, p.name]));
+  const threads = snapshot.threads.filter(
+    (t) => (!current || t.project === current.id) && t.title.toLocaleLowerCase().includes(match),
+  );
+  const limited = snapshot.total > snapshot.threads.length;
   const active = (t: PhoneThread) => ['running', 'waiting', 'queued'].includes(t.status);
   const groups: [string, PhoneThread[]][] = [
     ['Needs you', threads.filter((t) => t.question)],
@@ -305,7 +327,8 @@ function Threads({
           </button>
         )}
       </div>
-      {(snapshot.threads.length > 6 || search) && (
+      {projects && <ProjectFilter {...projects} />}
+      {current?.open !== false && (snapshot.threads.length > 6 || search) && (
         <label className="filter">
           <Search />
           <input
@@ -317,10 +340,12 @@ function Threads({
           />
         </label>
       )}
-      {!threads.length ? (
+      {projects && current && !current.open ? (
+        <ClosedProject key={current.id} projects={projects} disabled={disabled} />
+      ) : !threads.length ? (
         <div className="empty">
           <CircleDot />
-          <b>{match ? 'No matching threads' : 'No threads yet'}</b>
+          <b>{match ? 'No matching threads' : limited ? 'No recent threads' : 'No threads yet'}</b>
           {!match && (
             <p>
               {snapshot.accounts.length
@@ -341,7 +366,12 @@ function Threads({
                   </h2>
                   <div className="rows">
                     {items.map((t) => (
-                      <ThreadRow key={t.id} thread={t} open={open} />
+                      <ThreadRow
+                        key={t.id}
+                        thread={t}
+                        open={open}
+                        project={t.project && names.get(t.project)}
+                      />
                     ))}
                   </div>
                 </div>
@@ -349,9 +379,9 @@ function Threads({
             ),
         )
       )}
-      {snapshot.total > snapshot.threads.length && (
+      {limited && current?.open !== false && (
         <p className="aside">
-          Showing {snapshot.threads.length} of {snapshot.total} threads.
+          {current || match ? 'Filtering' : 'Showing'} {snapshot.threads.length} of {snapshot.total} threads.
         </p>
       )}
     </section>
@@ -538,7 +568,8 @@ function Composer({
             </span>
           ) : (
             <span>
-              The task or settings changed. Check the account, mode and permissions before sending this draft.
+              The task or settings changed. Check the project, account, mode and permissions before sending
+              this draft.
             </span>
           )}
           <button
@@ -621,6 +652,7 @@ function Composer({
 }
 
 function NewThread({
+  projects,
   snapshot,
   send,
   live,
@@ -630,6 +662,7 @@ function NewThread({
   machine,
 }: {
   machine: string;
+  projects?: Projects;
   snapshot: PhoneSnapshot;
   send: Send;
   live: boolean;
@@ -641,6 +674,8 @@ function NewThread({
   const [swarm, setSwarm] = useState(false);
   const account = snapshot.accounts.find((a) => a.stamp === picked);
   const stamp = swarm ? account?.swarmStamp : account?.stamp;
+  const project = projects?.current;
+  const destination = projects ? project && stamp && project.id + '.' + stamp : stamp;
   const show = (a: PhoneAccount) =>
     a.provider === 'demo' ? a.label : providers[a.provider] + ' · ' + a.label;
   return (
@@ -650,6 +685,37 @@ function NewThread({
         <h1>New thread</h1>
       </div>
       <div className="scroll new-form">
+        {projects && (
+          <ViewTransition>
+            <div className="project-choice">
+              <label>
+                Project
+                <select
+                  aria-label="Project"
+                  disabled={busy}
+                  value={project?.id ?? ''}
+                  onChange={(e) => {
+                    const id = e.currentTarget.value;
+                    change(() => projects.choose(id));
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose a project
+                  </option>
+                  {projects.rows.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                      {!row.open && ' · Closed'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {project && !project.open && (
+                <ClosedProject key={project.id} projects={projects} disabled={!live} />
+              )}
+            </div>
+          </ViewTransition>
+        )}
         <label>
           Run with
           <select
@@ -708,18 +774,19 @@ function NewThread({
         </ViewTransition>
       </div>
       <Composer
-        key={stamp}
+        key={destination}
         id="new"
-        target={account ? show(account) : 'New thread'}
-        destination={stamp}
-        disabled={!live || !stamp}
+        target={[project?.name, account ? show(account) : 'New thread'].filter(Boolean).join(' · ')}
+        destination={destination}
+        disabled={!live || !stamp || (!!projects && !project?.open)}
         team={swarm ? 'Swarm' : undefined}
         delivery={delivery}
         permission={snapshot.permission === 'ask' ? 'Ask' : 'Auto'}
         submit={(text) =>
-          account && stamp
+          account && stamp && (!projects || project?.open)
             ? send({
                 kind: 'create',
+                ...(project && { project: project.id }),
                 provider: account.provider,
                 accountId: account.id,
                 prompt: text,
@@ -775,6 +842,7 @@ function Question({
 }
 function Conversation({
   thread: t,
+  projectName,
   link,
   snapshot,
   back,
@@ -788,6 +856,7 @@ function Conversation({
 }: {
   open: (id: string) => void;
   thread: PhoneDetail;
+  projectName?: string;
   link: Link;
   snapshot: PhoneSnapshot;
   back: () => void;
@@ -812,6 +881,7 @@ function Conversation({
       <div className="row titlebar">
         <Back label="Threads" go={back} disabled={busy} />
         <div className="grow">
+          {projectName && <div className="chat-project">{projectName}</div>}
           <h1>{t.title}</h1>
           <small>
             <span className={'phase ' + t.status}>{status[t.status]}</span> ·{' '}
@@ -983,6 +1053,8 @@ function Conversation({
 function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   const {
     drafts,
+    project,
+    remember,
     selected,
     open,
     connection,
@@ -998,6 +1070,25 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   } = useProject(link);
   const [newChat, create] = useState(false);
   const [diff, files] = useState(false);
+  const [filter, filterBy] = useState('');
+  const rows = projectRows(snapshot?.projects ?? []);
+  const filtered = rows.find((p) => p.id === filter);
+  const projects: Projects | undefined = link.all
+    ? {
+        link,
+        rows,
+        refresh: check,
+        current: newChat ? rows.find((p) => p.id === project) : filtered,
+        choose: newChat ? remember : filterBy,
+      }
+    : undefined;
+  function start() {
+    change(() => {
+      if (projects && filtered) remember(filtered.id);
+      else if (projects && !rows.some((p) => p.id === project) && rows.length === 1) remember(rows[0].id);
+      create(true);
+    });
+  }
   useEffect(() => {
     if (selected) create(false);
     else files(false);
@@ -1017,12 +1108,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
     <header>
       <button className="computer" disabled={busy} onClick={leave} aria-label="Computers">
         <Mark />
-        <span>
-          <b>{link.project}</b>
-          <small>
-            {link.machine} · {access(link)}
-          </small>
-        </span>
+        <ComputerLabel link={link} />
         <ChevronDown size={16} />
       </button>
       {snapshot?.alerts.enabled && (
@@ -1073,9 +1159,15 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
     if (connection === 'away')
       return center(
         <Monitor />,
-        'Open this project',
+        link.all ? 'Computer unavailable' : 'Open this project',
         <p>
-          Switch to {link.project} on {link.machine} to reconnect.
+          {link.all ? (
+            <>Check your connection to {link.machine}.</>
+          ) : (
+            <>
+              Switch to {link.project} on {link.machine} to reconnect.
+            </>
+          )}
         </p>,
       );
     if (connection === 'waiting')
@@ -1090,7 +1182,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
             {fingerprint(link)}
           </code>
           <p>
-            {access(link)} access to {link.project}
+            {access(link)} access to {link.all ? 'every project on this computer' : link.project}
           </p>
         </>,
       );
@@ -1130,6 +1222,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
           key={selected}
           link={link}
           thread={detail}
+          projectName={detail.project && rows.find((p) => p.id === detail.project)?.name}
           snapshot={snapshot}
           live={live}
           busy={busy}
@@ -1145,6 +1238,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
       return (
         <NewThread
           machine={link.machine}
+          projects={projects}
           snapshot={snapshot}
           send={send}
           live={live}
@@ -1153,9 +1247,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
           delivery={delivered}
         />
       );
-    return (
-      <Threads snapshot={snapshot} open={open} start={() => change(() => create(true))} disabled={!live} />
-    );
+    return <Threads projects={projects} snapshot={snapshot} open={open} start={start} disabled={!live} />;
   }
   return (
     <>

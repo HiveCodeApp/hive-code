@@ -67,6 +67,7 @@ pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
 pnpm exec tsx tests/phone-machines-browser.ts
+pnpm exec tsx tests/phone-projects-browser.ts
 pnpm exec tsx tests/background-typing-browser.ts
 pnpm exec tsx tests/specialist-browser.ts
 pnpm exec tsx tests/personal-browser.ts
@@ -203,16 +204,19 @@ Run the following from the repository root, one command at a time. The browser c
 
 ```sh
 pnpm build
-pnpm exec tsx --test --test-concurrency=2 tests/phone-trust.test.ts tests/phone-forward.test.ts tests/phone-api.test.ts tests/phone-alerts.test.ts tests/mobile-forward.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/phone-trust.test.ts tests/phone-forward.test.ts tests/phone-api.test.ts tests/phone-alerts.test.ts tests/phone-projects.test.ts tests/phone-transcription.test.ts tests/mobile-forward.test.ts
 pnpm exec tsx --test --test-concurrency=2 tests/paired-checkout.test.ts tests/task-leases.test.ts tests/task-proof.test.ts tests/task-receipt.test.ts tests/task-handoff.test.ts tests/task-recovery.test.ts
 pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
 pnpm exec tsx tests/phone-machines-browser.ts
+pnpm exec tsx tests/phone-projects-browser.ts
 pnpm exec tsx tests/background-typing-browser.ts
 pnpm exec tsx tests/task-handoff-browser.ts
 pnpm exec tsx tests/task-recovery-browser.ts
 ```
+
+The phone projects check pairs a phone with a temporary service, edits its private address, opens closed projects and checks the thread filter, draft destination and remembered choice. It covers narrow screens, both color schemes, reduced motion and reversing a panel mid-transition. Set `HIVE_PHONE_SHOTS` to a temporary directory to save the main views.
 
 The two-forward browser check routes each local port to its own service. It tests a switched destination, independent access during a disconnect, dual alert consent, a generic notification and unsubscription on key removal. The native bridge and push transport are simulated. The typing check compares an entire submitted prompt with the keystrokes received while other work moves in the sidebar.
 
