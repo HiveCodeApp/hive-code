@@ -320,7 +320,8 @@ test('refusals are plain and the list needs an unlocked session', async (t) => {
   for (const body of [{ kind: 'open', id: '../etc' }, { kind: 'clone', repo: 'https://evil.test/a/b' }, {}])
     assert.equal((await host.call(undefined, 'host-projects', body)).status, 400);
   await host.call(undefined, 'host-projects', { kind: 'open', id: f.ids[1] });
-  assert.equal((await host.call(f.ids[1], 'phones')).status, 409);
+  // A phone is paired with the whole computer, so the owner can do that from any project.
+  assert.equal((await host.call(f.ids[1], 'phones')).body.scope, 'computer');
   assert.equal((await host.call(f.ids[1], 'phone/join', {})).status, 404);
 });
 
