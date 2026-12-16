@@ -153,6 +153,18 @@
   line-height: 20px;
   outline-offset: -2px;
 }
+.agent-name {
+  display: grid;
+  min-width: 0;
+  text-align: left;
+}
+.agent-name .runtime-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
 .agent-author .provider-icon {
   width: 17px;
   height: 17px;

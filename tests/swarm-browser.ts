@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { serve } from '../apps/server/src/server.ts';
+import type { Computers } from '../packages/contracts/src/computers.ts';
 import type { Command, Snapshot } from '../packages/contracts/src/index.ts';
 
 const secret = randomUUID();
@@ -73,6 +74,8 @@ try {
   await button('Swarm').click();
   await button('Edit agents').click();
   await button('Edit agents').getByText('8 agents · Can edit').waitFor();
+  const runsOn = (slot: number) => page.getByRole('combobox', { name: 'Agent ' + slot + ' runs on' });
+  assert.equal(await runsOn(1).count(), 0);
   await button('Remove agent 8').click();
   await page.locator('.swarm-editor').evaluate((el) => (el.scrollTop = 0));
   await button('Add agent').click();
@@ -293,10 +296,72 @@ try {
   // as a new turn with the lead's entire request.
   const failed = structuredClone(completed);
   const member = failed.threads.find((thread) => thread.id === reviewer.id)!;
+  const host = randomUUID();
+  await page.addInitScript((host) => {
+    const pc = {
+      id: 'local',
+      name: 'PC',
+      current: true,
+      host: crypto.randomUUID(),
+      phase: 'connected' as const,
+      working: 0,
+      waiting: 0,
+    };
+    const studio = { ...pc, id: '1234567890abcdef', host, name: 'Studio', current: false };
+    const list: Computers = { preferred: pc.id, computers: [pc, studio] };
+    window.hiveDesktop = {
+      computer: pc.id,
+      computers: {
+        async list() {
+          return list;
+        },
+        async act() {
+          return { ok: true };
+        },
+        onChange(listener) {
+          const controller = new AbortController();
+          window.addEventListener(
+            'studio',
+            (event) => listener((event as CustomEvent<boolean>).detail ? list : { ...list, computers: [pc] }),
+            { signal: controller.signal },
+          );
+          return () => controller.abort();
+        },
+      },
+      async projects() {
+        return { saved: [], recent: [], scratch: false };
+      },
+      async searchFolders() {
+        return [];
+      },
+      async suggestProject() {
+        return undefined;
+      },
+      cancelSuggestion() {},
+      async openProject() {
+        return undefined;
+      },
+      onOpenProject() {
+        return () => {};
+      },
+    };
+  }, host);
+  const connect = (detail: boolean) =>
+    page.evaluate((detail) => window.dispatchEvent(new CustomEvent('studio', { detail })), detail);
+  member.elsewhere = { host, done: true };
   member.status = 'failed';
   member.lastFailed = { id: randomUUID(), at: Date.now(), kind: 'chat', prompt: 'Original assignment' };
   await page.route('**/api/state', (route) => route.fulfill({ json: failed }));
   await page.reload();
+  await board.waitFor();
+  assert.deepEqual(issues, []);
+  await board.getByText('on Studio', { exact: true }).waitFor();
+  await switcher.click();
+  await roster.getByText('on Studio', { exact: true }).waitFor();
+  await page.screenshot({ path: join(tmpdir(), 'hive-swarm-location.png'), animations: 'disabled' });
+  await connect(false);
+  await roster.getByText('on another computer', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await button('Open agent 3 · Recovery').click();
   await button('Close failed turn').waitFor();
   assert.equal(await button('Retry').count(), 0);
@@ -369,6 +434,71 @@ try {
     .getByText(/API billing/)
     .waitFor();
   await page.getByRole('listbox').waitFor({ state: 'detached' });
+  await runsOn(1).waitFor();
+  const placement = page.locator('.slot-placement').first();
+  const placementFrames = await placement.evaluateHandle((el) => {
+    const frames: { height: number; opacity: number; distance: number }[] = [];
+    el.addEventListener('transitionrun', (e) => {
+      if (!(e instanceof TransitionEvent) || e.target !== el || e.propertyName !== 'height') return;
+      for (const row of document.querySelectorAll('.slot-placement')) {
+        for (const animation of row.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 70;
+        }
+      }
+      const [first, second] = document.querySelectorAll('.swarm-slot');
+      frames.push({
+        height: el.getBoundingClientRect().height,
+        opacity: Number(getComputedStyle(el).opacity),
+        distance: second.getBoundingClientRect().top - first.getBoundingClientRect().top,
+      });
+    });
+    return frames;
+  });
+  const height = await placement.evaluate((el) => el.getBoundingClientRect().height);
+  for (const connected of [false, true]) {
+    await connect(connected);
+    await page.waitForFunction((frames) => frames.length > 0, placementFrames);
+    await page.screenshot({
+      path: join(tmpdir(), 'hive-runs-on-' + (connected ? 'enter' : 'exit') + '.png'),
+    });
+    const frame = await placementFrames.evaluate((frames) => frames.pop()!);
+    assert.ok(frame.height > 0 && frame.height < height && frame.opacity > 0 && frame.opacity < 1);
+    await page.locator('.slot-placement').evaluateAll((rows) => {
+      for (const row of rows) for (const animation of row.getAnimations()) animation.finish();
+    });
+    const distance = await page.evaluate(() => {
+      const [first, second] = document.querySelectorAll('.swarm-slot');
+      return second.getBoundingClientRect().top - first.getBoundingClientRect().top;
+    });
+    assert.ok(connected ? frame.distance < distance : frame.distance > distance);
+    assert.equal(await runsOn(1).isVisible(), connected);
+  }
+  await order(2).click();
+  await input(1).check();
+  await page.keyboard.press('Escape');
+  assert.ok(await runsOn(1).isDisabled());
+  assert.ok(await runsOn(2).isDisabled());
+  await order(2).click();
+  await button('Parallel').click();
+  await chooseOption(runsOn(2), host);
+  assert.ok(await order(2).isDisabled());
+  await order(3).click();
+  assert.ok(await input(2).isDisabled());
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await connect(false);
+  await runsOn(2).getByText('Studio (offline)').waitFor();
+  await runsOn(1).waitFor({ state: 'hidden' });
+  await chooseOption(runsOn(2), '');
+  await runsOn(2).waitFor({ state: 'hidden' });
+  assert.ok(await order(2).isEnabled());
+  await connect(true);
+  await runsOn(2).waitFor();
+  assert.equal(await placement.evaluate((el) => el.getAnimations().length), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await chooseOption(runsOn(2), host);
+  await page.getByRole('listbox').waitFor({ state: 'detached' });
   await page.screenshot({ path: join(tmpdir(), 'billing-team.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(tmpdir(), 'billing-team-phone.png') });
@@ -383,6 +513,8 @@ try {
   const [create] = await Promise.all([page.waitForRequest('**/api/command'), button('Send').click()]);
   const request = create.postDataJSON().command;
   assert.equal(request.accountId, work.id);
+  assert.equal(request.reviewers[1].computer, host);
+  assert.ok(request.reviewers.every((r: { computer?: string }, i: number) => i === 1 || !('computer' in r)));
   assert.deepEqual(
     request.reviewers.map((r: { accountId: string }) => r.accountId),
     [api.id, api.id, ...Array(6).fill(work.id)],

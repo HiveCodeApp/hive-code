@@ -2373,6 +2373,7 @@ function App() {
       : undefined;
   const board = t && !t.historyDeferred && (!!t.children.length || !!drafts['team:' + t.id]) && (
     <SwarmBoard
+      computers={computers}
       state={state}
       key={t.id}
       reveal={revealReplies}
@@ -2977,6 +2978,7 @@ function App() {
           )}
           {t && !t.historyDeferred && parent && hasAgents && (
             <AgentButton
+              computers={computers}
               key={`agents:${parent.id}`}
               parent={parent}
               current={focusedAgent?.id ?? t.id}
@@ -3455,9 +3457,11 @@ function App() {
                 {moveDraft}
               </div>
             ) : (
-              <ViewTransition default="thread-move">
+              // The roster animates its own rows when computers connect or disconnect.
+              <ViewTransition default="thread-move" update={{ default: 'thread-move', computers: 'none' }}>
                 <div hidden={!showTeam} inert={!showTeam} className="team-collapse">
                   <SwarmSetup
+                    computers={computers}
                     profiles={
                       (t ? !t.schedule : !schedule) && !t?.personal?.skip && !t?.transferId ? profiles : []
                     }

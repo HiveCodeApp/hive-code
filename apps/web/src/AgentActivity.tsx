@@ -5,7 +5,8 @@ import { agentConversation, type ToolGroup } from './groupToolActivity';
 import { AgentIcon, names } from './Accounts';
 import { ModelTag } from './ModelTag';
 import { modelName } from './modelName';
-import { AgentStack } from './AgentReplies';
+import { AgentName, AgentStack } from './AgentReplies';
+import type { Computers } from '../../../packages/contracts/src/computers';
 import { Elapsed } from './ThreadStatus';
 import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -15,6 +16,7 @@ import './agents.css';
 type Roster = { parent: Thread; current: string; workers: ToolGroup[]; reviewers: Thread[] };
 
 export function AgentButton({
+  computers,
   parent,
   current,
   workers,
@@ -23,6 +25,7 @@ export function AgentButton({
   navigate,
   replies,
 }: Roster & {
+  computers?: Computers;
   open: (id: string) => void;
   navigate: (id: string) => void;
   replies: () => void;
@@ -131,7 +134,7 @@ export function AgentButton({
                 onClick={() => choose(a)}
               >
                 <AgentIcon provider={a.provider} />
-                <strong>{a.focus || a.title}</strong>
+                <AgentName name={a.focus || a.title} elsewhere={a.elsewhere} computers={computers} />
                 <span className="agent-phase">
                   {a.status === 'idle' ? 'Finished' : a.status === 'failed' ? 'Incomplete' : a.status}
                   {a.active && <Elapsed start={a.active.startedAt} />}

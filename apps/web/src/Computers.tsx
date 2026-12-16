@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
+import { addTransitionType, startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal, useModal } from './Tools';
 import { Activity, Check, ChevronUp, Monitor, Plus, Server, Settings, WifiOff } from 'lucide-react';
@@ -28,7 +28,11 @@ const phase = (c: Computer) =>
 export const computerName = (c: Computer) => (c.id === thisComputer ? 'This PC' : c.name);
 function change(update: () => void) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) update();
-  else startTransition(update);
+  else
+    startTransition(() => {
+      addTransitionType('computers');
+      update();
+    });
 }
 export function useComputers() {
   const [list, set] = useState<Computers>();

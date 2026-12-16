@@ -23,10 +23,12 @@ function Caption({ text }: { text: string }) {
 
 export function StartOrder({
   earlier,
+  elsewhere,
   after,
   change,
 }: {
   earlier: Reviewer[];
+  elsewhere: boolean;
   after: Reviewer['after'];
   change: (value: Reviewer['after']) => void;
 }) {
@@ -72,7 +74,14 @@ export function StartOrder({
         data-linked={!!selected.length}
         aria-label={label}
         aria-description={text}
-        data-tip={!open && selected.length > 2 ? text : undefined}
+        disabled={elsewhere}
+        data-tip={
+          elsewhere
+            ? 'Agents on other computers start in parallel.'
+            : !open && selected.length > 2
+              ? text
+              : undefined
+        }
         aria-haspopup="dialog"
         popoverTarget={id}
       >
@@ -116,11 +125,15 @@ export function StartOrder({
         </button>
         <strong>Wait for all selected agents</strong>
         {earlier.map((agent, index) => (
-          <label key={index}>
+          <label
+            key={index}
+            data-tip={agent.computer ? 'You can’t wait for an agent on another computer.' : undefined}
+          >
             <input
               type="checkbox"
               aria-label={'Agent ' + (index + 1)}
               aria-description={agent.focus}
+              disabled={!!agent.computer || elsewhere}
               checked={selected.includes(index + 1)}
               onChange={() => toggle(index + 1)}
             />
