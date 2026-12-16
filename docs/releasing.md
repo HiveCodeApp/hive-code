@@ -1,6 +1,6 @@
 # Releasing Hive
 
-Merging to `main` never ships anything. People get a new version only when a maintainer tags one.
+Public releases require a maintainer to tag a version. The private repository [builds previews](#preview-builds) on every push to `main`.
 
 1. In a pull request, raise `version` in [package.json](../package.json). Use a patch number for fixes (`0.2.1`), a minor number for features (`0.3.0`).
 2. After it merges, tag that commit and push the tag:
@@ -19,6 +19,7 @@ Installed copies notice the release within four hours. Nobody is updated without
 
 Bigger changes can grow in a private repository first, `HiveCodeApp/hive-code-private`. It shares its history with this one.
 
+- Agents working for an owner [automatically merge](../AGENTS.md) their completed tasks into private `main` after the relevant checks pass, unless the owner asks them to wait.
 - Helpers get **Read** access, fork it and open pull requests. An owner reviews and merges them.
 - Every push to its `main` runs the [preview workflow](../.github/workflows/preview.yml) on the owner's own machine. It runs the checks, builds the app and publishes `Hive-Setup.exe` and a signed patch to that repository's releases. It uses no paid Actions minutes.
 - **Never give a helper Write access.** That machine runs whatever is in the workflow files, and someone who can push a branch can change those files. Keep workflows for fork pull requests turned off there.

@@ -1,0 +1,74 @@
+.chat-activity {
+  width: fit-content;
+  height: 28px;
+  grid-template-columns: 24px auto;
+  align-items: center;
+  column-gap: 6px;
+  font-size: 14px;
+  font-weight: 550;
+  color: light-dark(#635f54, #b4b5bf);
+}
+.chat-activity:not([hidden]) {
+  display: grid;
+}
+.chat-activity .mark {
+  width: 24px;
+  height: 22px;
+  transform: translateY(1px);
+  filter: saturate(14%);
+}
+.chat-activity span {
+  grid-area: 1 / 2;
+  justify-self: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-activity {
+    overflow: clip;
+    transition:
+      height 180ms ease-out,
+      opacity 160ms ease-out,
+      display 180ms allow-discrete;
+  }
+  .chat-activity span {
+    transition:
+      opacity 160ms ease-out,
+      display 160ms allow-discrete;
+  }
+  .chat-activity[hidden] {
+    height: 0;
+    opacity: 0;
+  }
+  .chat-activity span[hidden] {
+    opacity: 0;
+  }
+  @starting-style {
+    .chat-activity:not([hidden]) {
+      height: 0;
+      opacity: 0;
+    }
+    .chat-activity span {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .chat-activity span {
+    background: linear-gradient(
+        105deg,
+        currentColor 35%,
+        light-dark(#925300, #ffca58) 46%,
+        light-dark(#472a00, #fff6df) 50%,
+        light-dark(#925300, #ffca58) 54%,
+        currentColor 65%
+      )
+      100% 0 / 300% 100%;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: activity-sweep 2s linear infinite;
+  }
+  @keyframes activity-sweep {
+    to {
+      background-position: 0 0;
+    }
+  }
+}

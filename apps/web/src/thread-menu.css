@@ -101,9 +101,6 @@ aside button.project-filter.filtered {
   font-size: 10px;
   color: var(--muted);
 }
-nav:has(#snoozed-threads:not([inert])) .thread-list:not(#working-threads) {
-  max-height: clamp(var(--row-height), 33% - 36px, var(--five-rows));
-}
 .thread-row {
   -webkit-touch-callout: none;
   user-select: none;

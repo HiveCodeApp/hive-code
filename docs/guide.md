@@ -91,6 +91,8 @@ On desktop, use **All projects** below search to narrow the list to one project.
 
 Within each part of **Working**, active threads appear first, newest request first. Queued work and threads waiting for approval or review keep their place as replies stream. Finished threads appear below active ones, most recently finished first. **Settled** stays at the bottom. Click a heading to expand or collapse its list independently. Hive remembers these choices on this device and opens the lists temporarily during search.
 
+Scroll anywhere in the thread list to move through all groups. **Settled** shows the first 12 threads. Select **Load more** to see the rest, or search to find any thread.
+
 Drag a thread above or below another card to reorder it. Drop it on a group heading to put it first. To return a settled thread to Working, drop it anywhere in the open space between the groups. It goes below the visible Working cards. Use **Move to Settled** when Settled is empty. With a thread card focused, press **Alt+Up** or **Alt+Down** to move it within its group. Hive remembers the order for this project on this device. New arrivals appear above the arranged threads. Moving a card leaves running work and queue priorities unchanged.
 
 An [empty scheduled check](schedules.md#quiet-checks) can move to Settled automatically. Its next run returns to Working. Hover over a thread or focus its controls to select the checkmark and move it to Settled. This leaves running work alone. Use the return arrow or send a follow-up to move it back. An unsent new message appears at the top as **Editing**. Select it to resume typing after switching threads. Drafts stay in the open workspace until you send or clear them, reload, or quit Hive.

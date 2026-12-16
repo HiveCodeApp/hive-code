@@ -31,8 +31,8 @@ import {
 } from '../scripts/service.ts';
 
 const posix = process.platform !== 'win32';
-function folder(ctx: TestContext) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'hive-service-')));
+function folder(ctx: TestContext, parent = tmpdir()) {
+  const root = realpathSync(mkdtempSync(join(parent, 'hive-service-')));
   ctx.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -129,7 +129,8 @@ test('settings are absolute, kept between installs and can be cleared', (ctx) =>
 });
 
 test('the service path keeps tool folders and drops temporary ones', { skip: !posix }, (ctx) => {
-  const root = folder(ctx);
+  // servicePath treats /tmp as temporary, wherever TMPDIR points.
+  const root = folder(ctx, '/tmp');
   const checkout = join(root, 'checkout');
   const bin = join(root, '.local/bin');
   mkdirSync(join(checkout, 'node_modules/.bin'), { recursive: true });

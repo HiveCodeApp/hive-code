@@ -7,6 +7,7 @@ import { ModelTag } from './ModelTag';
 import { modelName } from './modelName';
 import { AgentStack } from './AgentReplies';
 import { Elapsed } from './ThreadStatus';
+import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ToolActivity } from './ToolActivity';
 import './agents.css';
@@ -260,12 +261,7 @@ export function AgentChat({ group, thread, back }: { group: ToolGroup; thread?: 
               </article>
             ),
           )}
-          {state === 'running' && (
-            <div className="agent-working">
-              <i className="agent-dot" />
-              Working…
-            </div>
-          )}
+          <ChatActivity phase={state === 'running' ? 'Working' : undefined} />
         </div>
       </div>
     </section>

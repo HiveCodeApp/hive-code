@@ -67,7 +67,7 @@ import { latestReviews, threadAgents } from './threadAgents';
 import { AgentButton, AgentChat, AgentRow } from './AgentActivity';
 import { AgentReplies } from './AgentReplies';
 import { ToolActivity } from './ToolActivity';
-import { groupAgentSpawns, groupToolActivity, type ToolGroup } from './groupToolActivity';
+import { groupAgentSpawns, groupToolActivity, turnActivity, type ToolGroup } from './groupToolActivity';
 import { WorkspaceChoice } from './Workspaces';
 import {
   memo,
@@ -94,6 +94,7 @@ import {
   type DraftFile,
 } from './Attachments';
 import { AttachmentEditor, type MessageField } from './AttachmentEditor';
+import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
 import { loadingArt } from '../../shared/updateArt';
 import {
@@ -284,7 +285,6 @@ const HistoryRow = memo(function HistoryRow({
         )}
         <small>{time(m.at)}</small>
         {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
-        {streaming && <small>Writing…</small>}
       </div>
       {m.attachments?.length ? (
         <AttachedText text={m.text} files={m.attachments} />
@@ -403,10 +403,8 @@ function Intro({
     </section>
   );
 }
-// Keep a real scrollbar, but don't let the animated height introduce one.
-function threadListOverflow(el: HTMLDivElement) {
-  return el.scrollHeight > el.clientHeight ? getComputedStyle(el).overflowY : 'hidden';
-}
+const settledPreviewSize = 12;
+
 function ThreadGroup({
   title,
   count,
@@ -433,9 +431,8 @@ function ThreadGroup({
     if (el && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
       // Sample the current frame so a second click reverses without a jump.
       beforeToggle.current = {
-        flexBasis: `${el.getBoundingClientRect().height}px`,
+        height: `${el.getBoundingClientRect().height}px`,
         opacity: getComputedStyle(el).opacity,
-        overflowY: threadListOverflow(el),
       };
     }
     setOpen(!expanded);
@@ -446,24 +443,24 @@ function ThreadGroup({
     beforeToggle.current = null;
     const el = list.current;
     if (!el || !from) return;
-    // Let flexbox resolve the target from both groups and the available space.
     // Animate only manual toggles. Restores already have a shared row transition.
-    const to = { flexBasis: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
-    const overflowY = expanded ? threadListOverflow(el) : from.overflowY;
-    const animation = el.animate(
-      [from, to].map((frame) => ({ ...frame, flexGrow: 0, flexShrink: 0, visibility: 'visible', overflowY })),
-      { duration: 340, easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)' },
-    );
+    const to = { height: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
+    const animation = el.animate([from, to].map((frame) => ({ ...frame, visibility: 'visible' })), {
+      duration: 340,
+      easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)',
+    });
     return () => animation.cancel();
   }, [expanded]);
   useLayoutEffect(() => {
     if (!revealId || !list.current) return;
     setOpen(true);
-    // A drop deep in a scrolling group should stay where the pointer left it.
-    list.current
-      .querySelector(`[data-thread-id="${CSS.escape(revealId)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [revealId]);
+    const row = list.current.querySelector(`[data-thread-id="${CSS.escape(revealId)}"]`);
+    if (!row) return;
+    // Show the heading on a restore, but keep deeper drops near the pointer.
+    if (title === 'Working' && row === list.current.firstElementChild)
+      list.current.closest('nav')?.scrollTo({ top: 0 });
+    else row.scrollIntoView({ block: 'nearest' });
+  }, [revealId, title]);
   return (
     <>
       <ViewTransition default="thread-heading">
@@ -575,6 +572,11 @@ function App() {
     [managing, setManaging] = useState<Thread['schedule']>(),
     [savingPermission, setSavingPermission] = useState(false),
     [search, filter] = useState('');
+  const [showAllSettled, setShowAllSettled] = useState(false);
+  const loadMore = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setShowAllSettled(true);
+    else startTransition(() => setShowAllSettled(true));
+  };
   const [pending, wait] = useState(false);
   // The command response and the sidebar snapshot can arrive in either order.
   const [moving, setMoving] = useState<{
@@ -1854,6 +1856,16 @@ function App() {
     sidebar.group,
   );
   const { working, settled, snoozed } = threadGroups(rows, order);
+  const settledDrop = arrived && moving?.settled && moving.order ? moving.id : undefined;
+  const previewSettled = !search && !showAllSettled && settled.length > settledPreviewSize;
+  // A drop after the last preview row must be visible when ThreadGroup scrolls to it.
+  if (
+    previewSettled &&
+    settledDrop &&
+    settled.findIndex((row) => row.id === settledDrop) >= settledPreviewSize
+  )
+    setShowAllSettled(true);
+  const visibleSettled = previewSettled ? settled.slice(0, settledPreviewSize) : settled;
   const moveThread = (id: string, drop: ThreadDrop) => {
     const next = placeThread(state.threads, order, id, drop);
     if (!next) return;
@@ -2361,13 +2373,15 @@ function App() {
             </ThreadGroup>
           )}
           {!!settled.length && (
-            <ThreadGroup
-              title="Settled"
-              count={settled.length}
-              searching={!!search}
-              revealId={arrived && moving?.settled && moving.order ? moving.id : undefined}
-            >
-              {settled.map(threadRow)}
+            <ThreadGroup title="Settled" count={settled.length} searching={!!search} revealId={settledDrop}>
+              {visibleSettled.map(threadRow)}
+              {previewSettled && (
+                <ViewTransition default="thread-move">
+                  <button className="thread-load-more" onClick={loadMore}>
+                    Load more
+                  </button>
+                </ViewTransition>
+              )}
             </ThreadGroup>
           )}
           {!rows.length && !showDraft && !orphanDrafts.length && (
@@ -2815,11 +2829,6 @@ function App() {
               scrollingFrom.current = null;
             }}
           >
-            <div className="team-collapse" hidden={!loadingHistory}>
-              <p role="status" className="muted">
-                Loading conversation…
-              </p>
-            </div>
             {!t ? (
               <Intro
                 demo={provider === 'demo'}
@@ -2862,6 +2871,15 @@ function App() {
                   ),
                 )}
                 {!reviewAnchor && board}
+                <ChatActivity
+                  phase={
+                    loadingHistory
+                      ? 'Loading'
+                      : online && t.status === 'running'
+                        ? turnActivity(t.messages.at(-1))
+                        : undefined
+                  }
+                />
                 {queued.map((q) => (
                   <ViewTransition key={q.id} default="thread-move">
                     <div className="queued-message">
