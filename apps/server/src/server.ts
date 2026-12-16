@@ -19,7 +19,7 @@ import { readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { contextSettings, projectOverview } from './project-context.ts';
 import { workspaceService } from './workspace-service.ts';
 import { recentRepositories } from '../../../packages/core/src/recent-projects.ts';
-import { openPhones, PhoneFault } from './phones.ts';
+import { openPhones, phoneAccess, PhoneFault, type PhoneProject } from './phones.ts';
 import { privatePhoneFile } from './phone-trust.ts';
 import { sharedMemory, sections, type GlobalMemory } from '../../../packages/core/src/personal.ts';
 import { Profiles } from './profiles.ts';
@@ -366,7 +366,7 @@ export async function serve(
     const clients = new Set<ServerResponse>();
     const broadcast = () => {
       // The engine can report recovered work before it has finished starting.
-      if (main?.id === id) phoneUpdate?.();
+      if (main?.id === id || catalog) phoneUpdate?.();
       library?.observe(id);
       for (const r of clients) r.write('data: ' + engine.revision + '\n\n');
     };
@@ -555,19 +555,37 @@ export async function serve(
   open.set(mainId, main);
   moves?.opened(main);
   const { cwd, engine, workspaces, hardware } = main;
-  const phones = openPhones({
+  const phoneProject = (w: Workspace): PhoneProject => ({
+    id: w.id,
+    name: w.scratchWorkspace ? 'Scratch' : basename(w.cwd),
+    engine: w.engine,
+    isolable: () => w.workspaces.isolable(),
+    view: (thread) =>
+      thread.isolated
+        ? (w.workspaces.view(w.engine.workspaceRoot(thread)) ?? undefined)
+        : w.scratchWorkspace
+          ? undefined
+          : { path: w.cwd },
+  });
+  const phoneOptions = {
     root: opts.accountRoot,
-    cwd,
-    engine,
     available,
     accounts: () => profiles.list(),
     permission: () => permission,
     draining: () => closed || draining,
     isolationEnabled: () => coordination.isolate,
-    isolable: () => workspaces.isolable(),
-    view: (thread) =>
-      thread.isolated ? (workspaces.view(engine.workspaceRoot(thread)) ?? undefined) : { path: cwd },
-  });
+  };
+  const startedWith = main;
+  const phones = phoneAccess(
+    openPhones({ ...phoneOptions, cwd, projects: () => [phoneProject(startedWith)] }),
+    catalog &&
+      openPhones({
+        ...phoneOptions,
+        projects: () => [...open.values()].map(phoneProject),
+        saved: () => catalog.list().filter((p) => !p.unavailable),
+        open: (id) => openProject({ kind: 'open', id }),
+      }),
+  );
   phoneUpdate = phones.update;
   const pool = openMachinePool(opts.accountRoot);
   // Explicit allowlist only. Reports never include hostnames, paths, account data,
@@ -879,7 +897,7 @@ export async function serve(
     // Separate loopback forwards can point at desktops with the same port.
     // Only the signed companion and its static dependencies permit a different
     // local port. An owner session, unlock and every owner route stay pinned.
-    const addressOrigin = 'http://' + req.headers.host;
+    let addressOrigin = 'http://' + req.headers.host;
     if (addressOrigin !== origin) {
       const port = Number(/^127\.0\.0\.1:([1-9]\d{3,4})$/.exec(req.headers.host ?? '')?.[1]);
       const companion =
@@ -887,7 +905,11 @@ export async function serve(
         ((req.method === 'GET' && (path === '/phone' || /^\/assets\/[\w-][\w.-]*$/.test(path))) ||
           (req.method === 'POST' &&
             ['/api/phone/join', '/api/phone/challenge', '/api/phone/request'].includes(path)));
-      if (!companion || !(port >= 1024 && port <= 65535)) return send(403, 'Invalid origin');
+      // A private HTTPS proxy on this computer, such as `tailscale serve`, at the
+      // one address the owner entered. It reaches the companion and nothing else.
+      const proxied = 'https://' + req.headers.host;
+      if (companion && req.headers.host && phones.address() === proxied) addressOrigin = proxied;
+      else if (!companion || !(port >= 1024 && port <= 65535)) return send(403, 'Invalid origin');
     }
     if (req.headers.origin !== undefined && req.headers.origin !== addressOrigin)
       return send(403, 'Invalid origin');
@@ -1081,7 +1103,7 @@ export async function serve(
         const result = secrets.request(req.method, body);
         return send(result.status, result.body);
       }
-      if (path === '/api/phones' && !primary)
+      if (path === '/api/phones' && !primary && !catalog)
         return send(409, 'Phones connect to the project Hive started with. Open that project to pair one.');
       if (path === '/api/phones' && (req.method === 'GET' || req.method === 'POST'))
         return send(200, phones.owner(origin + '/phone', body));

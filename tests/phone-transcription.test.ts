@@ -43,14 +43,14 @@ function fixture(ctx: TestContext) {
   let closed = false;
   const phones = openPhones({
     cwd,
-    engine,
+    projects: () => [
+      { id: 'scratch', name: 'Demo', engine, isolable: async () => false, view: () => undefined },
+    ],
     available: ['demo'],
     accounts: () => [],
     permission: () => 'ask',
     draining: () => draining,
     isolationEnabled: () => false,
-    isolable: async () => false,
-    view: () => undefined,
   });
   async function close() {
     if (!closed) {

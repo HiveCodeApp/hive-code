@@ -10,9 +10,12 @@ import { z } from 'zod';
 import { command, type Account, type Provider, type Thread } from '../../../packages/contracts/src/index.ts';
 import {
   phoneAction,
+  phoneAddress,
   type PhoneAccount,
   type PhoneCommand,
   type PhoneDetail,
+  type PhoneOwnerState,
+  type PhoneProjectRow,
   type PhoneSnapshot,
   type PhoneThread,
 } from '../../../packages/contracts/src/phone.ts';
@@ -28,6 +31,7 @@ const ownerRequest = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['approve', 'reject']), id, role, createdAt: z.number().int().positive() }),
   z.strictObject({ kind: z.literal('revoke'), id }),
   z.strictObject({ kind: z.literal('alerts'), id, enabled: z.boolean() }),
+  z.strictObject({ kind: z.literal('address'), address: z.string().max(300).nullable() }),
 ]);
 const join = z.strictObject({
   code: z.string().regex(/^[a-f0-9]{32}$/),
@@ -62,17 +66,27 @@ function label(input: string, fallback: string) {
       .slice(0, 120) || fallback
   );
 }
+/** A project with its agents running here. */
+export type PhoneProject = {
+  id: string;
+  name: string;
+  engine: Engine;
+  isolable: () => Promise<boolean>;
+  view: (t: Thread) => { path: string; base?: string } | undefined;
+};
 type Options = {
   root?: string;
-  cwd: string;
-  engine: Engine;
+  /** The only project these phones can use. Without one, they can use all of them. */
+  cwd?: string;
+  projects: () => PhoneProject[];
+  /** Every saved project that can be opened, for phones that can use all of them. */
+  saved?: () => { id: string; name: string }[];
+  open?: (id: string) => Promise<unknown>;
   available: Provider[];
   accounts: () => Account[];
   permission: () => 'auto' | 'ask';
   draining: () => boolean;
   isolationEnabled: () => boolean;
-  isolable: () => Promise<boolean>;
-  view: (t: Thread) => { path: string; base?: string } | undefined;
 };
 
 // What the owner has to answer, of either kind.
@@ -114,8 +128,9 @@ function history(t: Thread) {
 }
 
 export function openPhones(opts: Options) {
-  const { cwd, engine } = opts;
-  const project = label(basename(cwd), 'Project');
+  const { cwd } = opts;
+  const everything = cwd === undefined;
+  const project = everything ? 'All projects' : label(basename(cwd), 'Project');
   const machine = label(hostname(), 'Computer');
   // Keep the owner app usable even if the optional key store cannot open.
   let store: ReturnType<typeof openPhoneTrust> | undefined;
@@ -132,7 +147,7 @@ export function openPhones(opts: Options) {
     }
   }, refuse);
   let alerts: ReturnType<typeof openPhoneAlerts> | undefined;
-  const approvals = () => engine.list.flatMap((t) => waiting(t) ?? []);
+  const approvals = () => opts.projects().flatMap((p) => p.engine.list.flatMap((t) => waiting(t) ?? []));
   function notifications() {
     if (!alerts) {
       const store = trust();
@@ -172,7 +187,7 @@ export function openPhones(opts: Options) {
     return { enabled: false, subscribed: false };
   }
   let invite: { role: PhoneRole; code: string; expiresAt: number } | null = null;
-  function owner(path: string, raw?: unknown) {
+  function owner(path: string, raw?: unknown): PhoneOwnerState {
     const keys = trust();
     if (raw !== undefined) {
       const req = parse(ownerRequest, raw);
@@ -189,6 +204,10 @@ export function openPhones(opts: Options) {
           } catch {
             /* Trust is already revoked. Push delivery also checks the trust store. */
           }
+        } else if (req.kind === 'address') {
+          const address = req.address === null ? null : phoneAddress(req.address);
+          if (address === undefined) refuse(400);
+          keys.setAddress(address);
         } else if (req.kind === 'alerts') {
           if (!keys.trusted(req.id)) refuse(409);
           notifications().enable(req.id, req.enabled);
@@ -198,15 +217,19 @@ export function openPhones(opts: Options) {
           if (req.kind === 'approve') keys.approve(p.id);
           else keys.reject(p.id);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof PhoneFault) throw error;
         refuse(409);
       }
     }
     if (invite && Date.now() >= invite.expiresAt) invite = null;
+    const address = keys.address();
     return {
+      scope: everything ? 'computer' : 'project',
       project,
       machine,
-      path,
+      path: address ? address + '/phone' : path,
+      address,
       invite,
       pending: keys.pending(),
       devices: keys.list().map((d) => ({ ...d, alerts: settings(d.id) })),
@@ -252,7 +275,42 @@ export function openPhones(opts: Options) {
     if (opts.available.includes('demo')) offer('demo', 'Local simulation');
     return result;
   }
-  const find = (id: string) => engine.list.find((t) => t.id === id && !t.retired) ?? refuse(404);
+  // Thread IDs are unique on this computer, so a phone names its project only for a new one.
+  function locate(id: string) {
+    for (const place of opts.projects()) {
+      const t = place.engine.list.find((t) => t.id === id && !t.retired && !t.movingTo);
+      if (t) return { t, place };
+    }
+  }
+  const find = (id: string) => locate(id) ?? refuse(404);
+  const target = (id?: string) => {
+    const open = opts.projects();
+    return (everything ? open.find((p) => p.id === id) : open[0]) ?? refuse(everything && !id ? 400 : 423);
+  };
+  function rows(control: boolean): PhoneProjectRow[] {
+    const open = opts.projects().map((p) => {
+      const list = p.engine.list.filter((t) => !t.retired && !t.movingTo);
+      return {
+        id: p.id,
+        name: label(p.name, 'Project'),
+        open: true,
+        working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
+        waiting: list.filter((t) => waiting(t)).length,
+      };
+    });
+    const ids = new Set(open.map((p) => p.id));
+    const closed = control && opts.open ? (opts.saved?.() ?? []).filter((p) => !ids.has(p.id)) : [];
+    return [
+      ...open,
+      ...closed.map(({ id, name }) => ({
+        id,
+        name: label(name, 'Project'),
+        open: false,
+        working: 0,
+        waiting: 0,
+      })),
+    ];
+  }
   // Quota and update retries reuse a queue ID. Bind live commands to the
   // actual attempt so that a late tap can never reach its replacement.
   const attempts = new WeakMap<object, string>();
@@ -265,8 +323,14 @@ export function openPhones(opts: Options) {
     }
     return key;
   }
-  const epoch = randomUUID();
-  function controls(t: Thread, offered = accounts()) {
+  // A project that was closed and opened again starts counting its changes anew.
+  const revisions = new WeakMap<Engine, string>();
+  function revision(engine: Engine) {
+    let key = revisions.get(engine);
+    if (!key) revisions.set(engine, (key = randomUUID()));
+    return [key, engine.revision];
+  }
+  function controls(t: Thread, engine: Engine, offered = accounts()) {
     const mode = opts.permission();
     // Bind the operation to what was on screen, including descendants a Stop
     // would cancel, but not to every streaming token.
@@ -347,17 +411,20 @@ export function openPhones(opts: Options) {
     const permission = opts.permission(),
       draining = opts.draining();
     const offered = control ? accounts() : [];
-    const t = selected ? engine.list.find((t) => t.id === selected && !t.retired) : undefined;
-    const actions = control && !draining && t ? controls(t, offered) : {};
+    const open = opts.projects();
+    const found = selected ? locate(selected) : undefined;
+    const t = found?.t;
+    const actions = control && !draining && found ? controls(found.t, found.place.engine, offered) : {};
+    const projects = everything ? rows(control) : undefined;
     const alertState = settings(device.id);
     const voice = control && !draining ? transcription.offered(device.id) : undefined;
     const cursor = stamp(
       alertState,
       voice,
-      epoch,
       device.id,
       device.role,
-      engine.revision,
+      open.map((p) => revision(p.engine)),
+      projects,
       offered,
       permission,
       draining,
@@ -365,9 +432,18 @@ export function openPhones(opts: Options) {
       actions,
     );
     if (previous === cursor) return { unchanged: true };
-    const ordered = engine.list
-      .filter((t) => !t.retired)
+    const homes = new Map<string, string>();
+    const ordered = open
+      .flatMap((p) => {
+        const list = p.engine.list.filter((t) => !t.retired && !t.movingTo);
+        if (everything) for (const item of list) homes.set(item.id, p.id);
+        return list;
+      })
       .sort((a, b) => Number(!!waiting(b)) - Number(!!waiting(a)) || b.updated - a.updated);
+    const brief = (item: Thread): PhoneThread => {
+      const project = homes.get(item.id);
+      return { ...summary(item), ...(project && { project }) };
+    };
     return {
       cursor,
       ...(voice && { voice }),
@@ -375,16 +451,17 @@ export function openPhones(opts: Options) {
       draining,
       alerts: alertState,
       accounts: offered,
-      threads: ordered.slice(0, 160).map(summary),
+      threads: ordered.slice(0, 160).map(brief),
       total: ordered.length,
+      ...(projects && { projects }),
       detail: t
         ? {
-            ...summary(t),
+            ...brief(t),
             ...history(t),
             ...actions,
             team: t.reviewBatch?.slice(0, 32).flatMap((id) => {
               const member = ordered.find((item) => item.id === id && item.parent === t.id);
-              return member ? [summary(member)] : [];
+              return member ? [brief(member)] : [];
             }),
             approval: t.approval && { id: t.approval.id, text: redact(t.approval.text) },
             // A key is typed on the owner's computer only. A phone never sees what was asked.
@@ -411,6 +488,7 @@ export function openPhones(opts: Options) {
   function validate(c: PhoneCommand) {
     if (opts.draining()) refuse(503);
     if (c.kind === 'create') {
+      target(c.project);
       if (
         !accounts().some(
           (a) =>
@@ -421,10 +499,10 @@ export function openPhones(opts: Options) {
       )
         refuse(409);
     } else {
-      const t = find(c.id);
+      const { t, place } = find(c.id);
       if (c.kind === 'decide') {
         if (t.approval?.id !== c.approval) refuse(409);
-      } else if (controls(t)[c.kind === 'send' ? c.mode : 'stop'] !== c.stamp) refuse(409);
+      } else if (controls(t, place.engine)[c.kind === 'send' ? c.mode : 'stop'] !== c.stamp) refuse(409);
     }
   }
   let reading = false;
@@ -435,7 +513,7 @@ export function openPhones(opts: Options) {
       try {
         const { id, role, fingerprint, name } = keys.join(data.code, data.name, data.publicKey);
         invite = null;
-        return { id, role, fingerprint, name, project, machine, audience: keys.audience };
+        return { id, role, fingerprint, name, project, machine, audience: keys.audience, all: everything };
       } catch {
         refuse(410);
       }
@@ -479,14 +557,15 @@ export function openPhones(opts: Options) {
     }
     if (action.kind === 'changes') {
       if (reading) refuse(429);
-      const thread = find(action.id),
-        view = opts.view(thread);
+      const { t: thread, place } = find(action.id),
+        view = place.view(thread);
       if (!view || thread.scratch || thread.pairedRound || thread.handoff === 'sender') refuse(404);
       reading = true;
       try {
         const result = await changes(view.path, action.file, view.base).catch(() => refuse(404));
         recheck(device);
-        const current = opts.view(find(action.id));
+        const now = find(action.id),
+          current = now.place.view(now.t);
         if (current?.path !== view.path || current.base !== view.base) refuse(409);
         return result;
       } finally {
@@ -494,6 +573,13 @@ export function openPhones(opts: Options) {
       }
     }
     if (device.role !== 'control') refuse(403);
+    if (action.kind === 'open') {
+      if (!everything || !opts.open) refuse(404);
+      if (opts.draining()) refuse(503);
+      if (!rows(true).some((p) => p.id === action.project)) refuse(404);
+      await opts.open(action.project).catch(() => refuse(409));
+      return {};
+    }
     if (action.kind === 'discardVoice') return transcription.discard(device.id, action.offer);
     if (action.kind === 'voice') {
       if (opts.draining()) refuse(503);
@@ -502,8 +588,15 @@ export function openPhones(opts: Options) {
       return reply;
     }
     const key = 'phone:' + stamp(keys.audience, device.id, action.key);
-    if (action.kind === 'receipt') return { id: engine.commandResult(key) };
-    const req = action.command;
+    if (action.kind === 'receipt') {
+      for (const { engine } of opts.projects()) {
+        const id = engine.commandResult(key);
+        if (id) return { id };
+      }
+      return { id: null };
+    }
+    const { project: wanted, ...req } = { project: undefined, ...action.command };
+    const { engine, isolable } = req.kind === 'create' ? target(wanted) : find(req.id).place;
     // Phone envelopes are strict. Restore the owner command shape without the
     // transport stamp, then pass through all normal engine policy checks.
     const c = parse(
@@ -513,13 +606,13 @@ export function openPhones(opts: Options) {
         : req,
     );
     const isolated =
-      c.kind === 'create' && c.provider !== 'demo' && opts.isolationEnabled() && (await opts.isolable());
+      c.kind === 'create' && c.provider !== 'demo' && opts.isolationEnabled() && (await isolable());
     recheck(device);
     try {
       return {
         id: engine.command(key, c, {
           isolated,
-          guard: () => validate(req),
+          guard: () => validate(action.command),
           target: 'stamp' in req ? req.stamp : undefined,
           requireAsk: opts.permission() === 'ask' ? true : undefined,
         }),
@@ -531,6 +624,10 @@ export function openPhones(opts: Options) {
   }
   return {
     owner,
+    audience: () => trust().audience,
+    trusts: (id: string) => !!trust().trusted(id),
+    pending: () => trust().pending()?.id,
+    address: () => trust().address(),
     voice: transcription.owner,
     stopVoice: transcription.stop,
     remote,
@@ -544,6 +641,69 @@ export function openPhones(opts: Options) {
       } finally {
         store?.close();
       }
+    },
+  };
+}
+
+type Phones = ReturnType<typeof openPhones>;
+
+/**
+ * Phones paired with the project Hive started with, and phones for the whole computer.
+ * A service that runs several projects pairs new phones with all of them. What was
+ * paired before keeps its one project.
+ */
+export function phoneAccess(one: Phones, all?: Phones) {
+  const sides = all ? [all, one] : [one];
+  const fresh = sides[0];
+  let offering = fresh;
+  const named = z.object({ id: z.string() });
+  let address: string | null | undefined;
+  return {
+    owner(path: string, raw?: unknown): PhoneOwnerState {
+      const { data: request } = named.extend({ kind: z.string() }).safeParse(raw);
+      const side =
+        (request &&
+          sides.find((s) =>
+            request.kind === 'approve' || request.kind === 'reject'
+              ? s.pending() === request.id
+              : s.trusts(request.id),
+          )) ||
+        fresh;
+      const replies = sides.map((s) => s.owner(path, s === side ? raw : undefined));
+      address = undefined;
+      const [state, older] = replies;
+      if (!older) return state;
+      return {
+        ...state,
+        devices: [...state.devices, ...older.devices.map((d) => ({ ...d, project: older.project }))],
+      };
+    },
+    /** The private HTTPS origin that may show the companion, besides loopback. */
+    address() {
+      try {
+        return (address ??= fresh.address());
+      } catch {
+        return null;
+      }
+    },
+    async remote(path: string, raw: unknown, signal?: AbortSignal) {
+      const audience = z.object({ audience: z.string() }).safeParse(raw).data?.audience;
+      const side = (audience && sides.find((s) => s.audience() === audience)) || fresh;
+      return side.remote(path, raw, signal);
+    },
+    voice(raw: unknown) {
+      const phone = z.object({ phone: z.string() }).safeParse(raw).data?.phone;
+      if (phone !== undefined) offering = sides.find((s) => s.trusts(phone)) ?? fresh;
+      return offering.voice(raw);
+    },
+    stopVoice() {
+      for (const s of sides) s.stopVoice();
+    },
+    update() {
+      for (const s of sides) s.update();
+    },
+    async close() {
+      await Promise.all(sides.map((s) => s.close()));
     },
   };
 }

@@ -540,14 +540,14 @@ test('phone drafts stay bound to connected lead and team accounts, including the
   });
   const api = openPhones({
     cwd,
-    engine,
+    projects: () => [
+      { id: 'scratch', name: 'Demo', engine, isolable: async () => false, view: () => undefined },
+    ],
     available: ['codex', 'claude'],
     accounts: () => profiles,
     permission: () => 'auto',
     draining: () => false,
     isolationEnabled: () => false,
-    isolable: async () => false,
-    view: () => undefined,
   });
   t.after(async () => {
     await api.close();
