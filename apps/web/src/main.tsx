@@ -3273,6 +3273,7 @@ function App() {
           turnMode={restricted ? undefined : active?.permission}
           permission={savePermission}
           autoTitles={(enabled) => call('auto-titles', enabled)}
+          saveDrainage={(value) => call('account-drainage', value)}
           saveAutoSettle={(value) => call('auto-settle', value)}
           saveDefaults={(values) => call('coordination', values)}
         />

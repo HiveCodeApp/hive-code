@@ -281,6 +281,9 @@ export type Thread = {
   title: string;
   contextPending?: true;
   scratchHistory?: { accountId: string; provider: Provider; count: number };
+  // Account drainage moved this chat to another account of the same provider.
+  // The first `count` messages are offered to the new session as history.
+  drainHistory?: { accountId: string; provider: Provider; count: number };
   provider: Provider;
   model?: string;
   // The reasoning level the owner chose for the lead. Sent to the provider with
@@ -478,6 +481,8 @@ export interface Snapshot {
   permission: 'auto' | 'ask';
   autoTitles: boolean;
   autoSettle: AutoSettleSettings;
+  // Account drainage, with every connected account in the order it is used.
+  drainage: { enabled: boolean; order: import('./account-drainage.ts').DrainageOrder };
   accounts: Account[];
   checkingAccounts: boolean;
   installed: Provider[];

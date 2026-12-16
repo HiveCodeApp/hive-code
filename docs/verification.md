@@ -53,6 +53,7 @@ pnpm exec tsx tests/large-workspace.ts
 pnpm exec tsx tests/large-workspace-browser.ts
 pnpm exec tsx tests/long-chat-browser.ts
 pnpm exec tsx tests/usage-browser.ts
+pnpm exec tsx tests/account-drainage-browser.ts
 pnpm exec tsx tests/timeline-browser.ts
 pnpm exec tsx tests/attachments-browser.ts
 pnpm exec tsx tests/compute-browser.ts
