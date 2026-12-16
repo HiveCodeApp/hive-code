@@ -1383,6 +1383,9 @@ try {
   await moveTo(2);
   assert.equal(await reasoning.getAttribute('aria-valuetext'), 'High');
   await pickerShot('mid-drag');
+  // A review screenshot can finish the crossfade. With captures off, the
+  // outgoing level may still be visible alongside the new one.
+  await owner.locator('.reasoning-value > [aria-hidden]').waitFor({ state: 'detached' });
   assert.equal(await owner.locator('.reasoning-value').innerText(), 'High');
   await moveTo(1);
   assert.equal(sliderCommands.length, 0);
@@ -1797,6 +1800,7 @@ try {
   assert.equal(await (await noLevel).json(), null);
   await owner.getByLabel('Choose model · Haiku 5.5', { exact: true }).waitFor();
   await shot('picker-no-level', tools);
+  await choose.locator('.model-effort > [aria-hidden]').waitFor({ state: 'detached' });
   assert.equal(await choose.locator('.model-effort').innerText(), '');
   await choose.click();
   assert.equal(await reasoning.count(), 0);
