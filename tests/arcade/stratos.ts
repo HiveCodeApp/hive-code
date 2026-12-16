@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
+import type { ArcadeCheck } from './check.ts';
 
-export async function checkStratos(page: Page) {
+const check: ArcadeCheck = async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Agent Arcade' });
   const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -66,6 +66,10 @@ export async function checkStratos(page: Page) {
   assert.ok(Math.abs((await footerTop()) - top) < 1);
   await settings.evaluate((el) => (el.scrollTop = 0));
   // Locator.click scrolls automatically. Hit the visible button with the mouse instead.
+  await apply.waitFor();
+  await settings.locator('.settings-apply').evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
   const rect = await apply.boundingBox();
   assert.ok(rect);
   await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -112,4 +116,6 @@ export async function checkStratos(page: Page) {
   await button('Stratos').click();
   await dialog.locator('#boards').waitFor();
   await button('Close game').click();
-}
+  return 'Stratos passed its library, settings, mouse capture, aiming, pause, dock, results and replay checks';
+};
+export default check;

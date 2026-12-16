@@ -27,44 +27,19 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
-import { routes, Run } from './course';
-import { circuit } from './circuit';
-import { LockRun } from './lock';
-import { SwarmRun } from './SwarmRun';
-import { Tour } from './midway/tour';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
-import type { StratosSession } from './stratos/Stratos';
-import type { AimSession } from './aim/AimRelay';
-import type { VaultRun } from './vault/run';
-import type { FloeSession } from './floe/FloeFox';
-import type { RhythmRun } from './rhythm/run';
-import type { Race } from './FlightDeck';
+import type { DraftVideo, Game, GameProps, Player, RollModule } from './games/player';
 import './rush.css';
 
-type RollModule = typeof import('./FlightDeck') | null | undefined;
-const LocalGame = lazy(() => import('./LocalGame'));
 const PairsGame = lazy(() => import('./PairsGame'));
-const Circuit = lazy(() => import('./SignalLink'));
-const LockShift = lazy(() => import('./LockShift'));
-const SwarmSurvival = lazy(() => import('./SwarmSurvival'));
-const Stratos = lazy(() => import('./stratos/Stratos'));
-const AimRelay = lazy(() => import('./aim/AimRelay'));
-const Midway = lazy(() => import('./midway/Midway'));
-const VaultTanks = lazy(() => import('./vault/VaultTanks'));
-const FloeFox = lazy(() => import('./floe/FloeFox'));
-const RooftopRhythm = lazy(() => import('./rhythm/RooftopRhythm'));
-
-type GameProps = { flight: Flight; held: boolean; sound: ArcadeSound };
-type DraftVideo = (link: string) => void;
-type Game = {
-  key: string;
-  slot: GameSlot;
-  prepare?: (flight: Flight, roll: RollModule) => void;
-  cancel?: () => void;
-  dispose?: () => void;
-  play: (props: GameProps, roll: RollModule, draftVideo?: DraftVideo) => ReactNode;
-};
+// Each bundled game has its own player module, named after its key in
+// packages/extensions/src/games.ts.
+const players = Object.fromEntries(
+  Object.entries(import.meta.glob<{ default: Player }>('./games/*.tsx', { eager: true })).map(
+    ([path, mod]) => [path.slice('./games/'.length, -'.tsx'.length), mod.default],
+  ),
+);
 
 function createGame(slot: GameSlot, key: string): Game {
   const { game } = slot;
@@ -76,83 +51,9 @@ function createGame(slot: GameSlot, key: string): Game {
       play: ({ flight, held }) => <PairsGame session={session} flight={flight} held={held} />,
     };
   }
-  switch (game.game) {
-    case 'league':
-    case 'tokenwild': {
-      const id = game.game;
-      const session: { frame?: HTMLIFrameElement } = {};
-      return {
-        key,
-        slot,
-        dispose: () => session.frame?.remove(),
-        play: ({ held }) => <LocalGame session={session} game={id} title={slot.name} held={held} />,
-      };
-    }
-    case 'rhythm': {
-      const session: { run?: RhythmRun } = {};
-      return {
-        key,
-        slot,
-        play: (props, _, draftVideo) => (
-          <RooftopRhythm session={session} draftVideo={draftVideo} {...props} />
-        ),
-      };
-    }
-    case 'floe': {
-      const session: FloeSession = {};
-      return { key, slot, play: (props) => <FloeFox session={session} {...props} /> };
-    }
-    case 'roll': {
-      const race: Race = { run: new Run(routes.findIndex((r) => r.precision)), paused: false, eco: false };
-      return {
-        slot,
-        key,
-        prepare: (activity, roll) => roll?.warmUp(race, activity),
-        cancel: () => race.warm?.cancel(),
-        play: (props, roll) => {
-          if (roll === null) return <p role="alert">Couldn’t load Agent Roll. Try reopening the arcade.</p>;
-          if (!roll) return <p role="status">Loading game…</p>;
-          return <roll.default race={race} {...props} />;
-        },
-      };
-    }
-    case 'signal': {
-      const network = circuit();
-      return { key, slot, play: (props) => <Circuit session={network} {...props} /> };
-    }
-    case 'lock': {
-      const locks = new LockRun();
-      return { key, slot, play: (props) => <LockShift run={locks} {...props} /> };
-    }
-    case 'survival': {
-      const swarm = new SwarmRun();
-      return { key, slot, play: (props) => <SwarmSurvival run={swarm} {...props} /> };
-    }
-    case 'midway': {
-      const tour = new Tour();
-      return { key, slot, play: (props) => <Midway tour={tour} {...props} /> };
-    }
-    case 'stratos': {
-      const session: StratosSession = {};
-      return {
-        key,
-        slot,
-        play: (props) => <Stratos session={session} {...props} />,
-        dispose: () => {
-          session.current?.dispose();
-          session.current = undefined;
-        },
-      };
-    }
-    case 'aim': {
-      const aim: AimSession = {};
-      return { key, slot, play: (props) => <AimRelay session={aim} {...props} /> };
-    }
-    case 'vault': {
-      const session: { run?: VaultRun } = {};
-      return { key, slot, play: (props) => <VaultTanks session={session} {...props} /> };
-    }
-  }
+  const player = players[game.game];
+  if (player) return player(slot, key);
+  return { key, slot, play: () => <p role="alert">This game isn’t available in this version of Hive.</p> };
 }
 
 // Hold on to a board while navigating. A revoked or replaced extension loses
@@ -164,7 +65,7 @@ function useGames(slots: GameSlot[], open: boolean) {
     for (const game of active.current) if (!library.games.includes(game)) game.dispose?.();
     active.current = library.games;
   }, [library.games]);
-  useEffect(() => () => active.current.forEach((game) => game.dispose?.()), []);
+  useLayoutEffect(() => () => active.current.forEach((game) => game.dispose?.()), []);
   const signature = JSON.stringify(slots);
   if ((open || library.games.length) && signature !== library.signature) {
     const games = slots.map((slot) => {
@@ -313,14 +214,6 @@ export function ArcadePlayer({
   error?: string;
 }) {
   const games = useGames(frame.games, open);
-  const previousGames = useRef<Game[]>([]);
-  useLayoutEffect(() => {
-    for (const entry of previousGames.current) {
-      if (!games.includes(entry)) entry.dispose?.();
-    }
-    previousGames.current = games;
-  }, [games]);
-  useLayoutEffect(() => () => previousGames.current.forEach((game) => game.dispose?.()), []);
   const [sound] = useState(() => new ArcadeSound());
   const [key, select] = useState('');
   const [query, search] = useState('');
@@ -413,11 +306,9 @@ export function ArcadePlayer({
             <Gamepad2 size={20} />
           )}
           <strong title={selected?.slot.name}>{selected?.slot.name ?? 'Agent Arcade'}</strong>
-          {detached &&
-            selected?.slot.game.template === 'bundled' &&
-            ['league', 'tokenwild'].includes(selected.slot.game.game) && (
-              <small title="Closing this window clears its progress">Temporary saves</small>
-            )}
+          {detached && selected?.temporarySaves && (
+            <small title="Closing this window clears its progress">Temporary saves</small>
+          )}
           <ArcadeActivity
             frame={frame}
             review={(revision) => (detached ? review(revision) : void dismiss(() => review(revision)))}
