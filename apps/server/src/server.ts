@@ -1543,8 +1543,9 @@ export async function serve(
     /** Save unfinished turns and stop. The next start resumes them, as after a desktop update. */
     async suspend() {
       this.setDraining(true);
-      // A worktree being prepared or a paired task needs a moment to settle.
-      for (const until = Date.now() + 15000; !readyToRestart() && Date.now() < until;) await delay(100);
+      // A worktree being prepared needs a moment to settle, but a reboot can
+      // allow as little as five seconds in total. Saving comes first.
+      for (const until = Date.now() + 1000; !readyToRestart() && Date.now() < until;) await delay(50);
       try {
         await this.close('update');
       } catch (error) {

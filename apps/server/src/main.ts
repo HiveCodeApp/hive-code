@@ -53,8 +53,7 @@ const app = await serve({
   available: installed(),
   accountRoot: home.root,
   webRoot: typeof __HIVE_WEB__ === 'undefined' ? undefined : join(import.meta.dirname, __HIVE_WEB__),
-  // INTEGRATOR: replace this line with `catalog,` once serve() declares the option.
-  ...{ catalog },
+  catalog,
 }).catch((error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE')
     refuse(`Port ${port} is already in use. Stop the program using it, or set HIVE_PORT.`);
@@ -65,11 +64,8 @@ console.log('Hive at ' + app.origin + ' · access key file ' + access.access);
 // A service stop is usually an update or a reboot, so unfinished turns are saved and
 // continue on the next start, as after a desktop update. Ctrl+C interrupts them.
 async function suspend() {
-  // INTEGRATOR: call app.suspend() directly once serve() returns it.
-  const host: { suspend?: unknown } & object = app;
-  if (typeof host.suspend !== 'function') return app.close();
   try {
-    await host.suspend();
+    await app.suspend();
   } catch (error) {
     console.error('Hive could not save unfinished turns. They will need a retry. ' + reasonOf(error));
     await app.close();
