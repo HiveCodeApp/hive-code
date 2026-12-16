@@ -22,6 +22,7 @@ const mail = 'owner@example.test';
 function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>, drain?: string[]) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-carried-'));
   const runs: Run[] = [];
+  const machine = { busy: false };
   const engine = new Engine({
     cwd,
     db: join(cwd, 'test.sqlite'),
@@ -29,7 +30,7 @@ function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>,
     autoTitles: () => false,
     parallelShared: () => true,
     drainage: () => (drain ? { order: { codex: drain } } : null),
-    blocked: () => null,
+    blocked: () => (machine.busy ? 'Busy' : null),
     connected: (provider, id) => !!id && accounts[id] === provider,
     run: (input) =>
       new Promise<void>((finish) => {
@@ -46,6 +47,7 @@ function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>,
   const mark = (id: string) => accounts[id] && accountMark({ provider: accounts[id], email: mail });
   return {
     engine,
+    machine,
     runs,
     command: (command: Command) => engine.command(randomUUID(), command),
     thread: (id: string) => engine.list.find((t) => t.id === id)!,
@@ -236,8 +238,9 @@ test('account drainage leaves a held chat alone and a moved one on its account',
   const id = old.command({ kind: 'create', provider: 'codex', accountId: a, prompt: 'Build the shed' });
   (await until(() => old.runs[0])).finish();
   await until(() => old.thread(id).status === 'idle');
-  old.command({ kind: 'sleep', id, at: Date.now() + 3600000 });
+  old.machine.busy = true;
   old.command({ kind: 'send', id, prompt: 'Now the roof', mode: 'queue' });
+  assert.equal(old.thread(id).status, 'queued');
   await old.engine.hold(id);
   first.unshift(other);
   old.engine.tick();
@@ -252,7 +255,6 @@ test('account drainage leaves a held chat alone and a moved one on its account',
     }),
     [],
   );
-  if (next.thread(id).status !== 'queued') next.command({ kind: 'resume', id });
   const run = await until(() => next.runs[0]);
   assert.equal(run.accountId, b);
   assert.match(run.prompt, /Build the shed/);
