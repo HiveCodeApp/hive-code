@@ -438,10 +438,13 @@ function ThreadGroup({
     if (!el || !from) return;
     // Animate only manual toggles. Restores already have a shared row transition.
     const to = { height: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
-    const animation = el.animate([from, to].map((frame) => ({ ...frame, visibility: 'visible' })), {
-      duration: 340,
-      easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)',
-    });
+    const animation = el.animate(
+      [from, to].map((frame) => ({ ...frame, visibility: 'visible' })),
+      {
+        duration: 340,
+        easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)',
+      },
+    );
     return () => animation.cancel();
   }, [expanded]);
   useLayoutEffect(() => {
