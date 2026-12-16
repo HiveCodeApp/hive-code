@@ -6,6 +6,7 @@ Where Hive's bundled images come from. Add a line here when you add one.
 | --- | --- |
 | [Floe Fox](../apps/web/src/rush/floe/cover.webp) cover, [Vault Tanks](../apps/web/src/rush/vault/) cover and maple grain | Made with OpenAI's image generator from text prompts, with no source images |
 | [Midway Magic](../apps/web/src/rush/midway/) cover, scenes and sprite sheets | Made with an AI image generator |
+| [Stratos](../apps/web/src/rush/stratos/README.md#credits) arenas, targets and icons | Procedural geometry, AI-assisted landscape plates, a CC0 concrete texture from Poly Haven, original target art and Lucide icons. See the linked credits and [redistribution notices](../third-party/README.md). |
 | [Rush League](../apps/web/src/rush/league/) court and field, audience texture and gallery tile | Rush League Prime Time source package. The court, field and tile are captures of its Three.js renderer. The stadium uses the original crowd texture. Images converted to WebP with Sharp. |
 | [Tokenwild](../apps/web/src/rush/tokenwild/) building previews and gallery tile | Tokenwild v0.5.0 source package. Building models rendered to a sprite sheet with Three.js and the tile cropped from the game's hub cover. Encoded with Sharp. |
 | [Arcade gallery](../apps/web/src/rush/tiles/) | Screenshots of the games themselves |

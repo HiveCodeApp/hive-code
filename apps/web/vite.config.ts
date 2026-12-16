@@ -21,6 +21,7 @@ function attribution(worker = false): Plugin {
       for (const item of Object.values(bundle))
         if (item.type === 'chunk') for (const path of Object.keys(item.modules)) notices.track(path);
       if (worker) return;
+      notices.includeStratosIcons();
       for (const name of [...fonts, 'vite']) notices.include(name);
       const { inventory, text } = notices.emit();
       this.emitFile({

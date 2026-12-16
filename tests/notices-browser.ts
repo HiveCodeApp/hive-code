@@ -79,7 +79,7 @@ async function exercise(page: Page, origin: string, secret: string) {
   assert.equal((await license.textContent())?.trim(), (await readFile('LICENSE', 'utf8')).trim());
   await shot('hive-license');
 
-  async function visible(name: 'react' | 'three') {
+  async function visible(name: 'react' | 'three' | 'lucide' | 'lucide-react') {
     // Compare the complete license to the matching section in the actual local response.
     const section = sections.find((s) =>
       s
@@ -112,6 +112,13 @@ async function exercise(page: Page, origin: string, secret: string) {
   }
 
   step = 'component selection';
+  await chooseOption(component, 'lucide');
+  await visible('lucide');
+  const icons = (await readFile('third-party/lucide/LICENSE', 'utf8')).trim();
+  assert.equal((await license.textContent())?.trim(), icons);
+  await chooseOption(component, 'lucide-react');
+  await visible('lucide-react');
+  assert.notEqual((await license.textContent())?.trim(), icons);
   const option = (name: string) => page.getByRole('option', { name, exact: true });
   await component.press('ArrowDown');
   const react = await option('react').getAttribute('data-value');
