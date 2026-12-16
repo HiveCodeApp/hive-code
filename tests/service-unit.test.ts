@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +21,7 @@ import { openHome } from '../apps/server/src/runtime.ts';
 import {
   chooseSettings,
   manage,
+  readPath,
   readSettings,
   renderUnit,
   servicePath,
@@ -61,13 +63,14 @@ test('the unit runs one program, keeps its settings and reads them back', () => 
   const unit = renderUnit({
     node: '/opt/node 24/bin/node',
     script: '/src/$x/hive.mjs',
-    path: '/a:/b',
+    path: '/a:/b %',
     settings,
   });
+  assert.equal(readPath(unit), '/a:/b %');
   const lines = unit.split('\n');
   assert.ok(lines.includes('ExecStart="/opt/node 24/bin/node" "/src/$$x/hive.mjs"'));
   assert.ok(lines.includes('Environment="HIVE_SERVICE=1"'));
-  assert.ok(lines.includes('Environment="PATH=/a:/b"'));
+  assert.ok(lines.includes('Environment="PATH=/a:/b %%"'));
   assert.ok(lines.includes('Environment="HIVE_HOME=/data/hive home/100%%"'));
   assert.ok(!unit.includes('HIVE_LIMIT'));
   for (const line of [
@@ -131,12 +134,23 @@ test('the service path keeps tool folders and drops temporary ones', { skip: !po
   const bin = join(root, '.local/bin');
   mkdirSync(join(checkout, 'node_modules/.bin'), { recursive: true });
   mkdirSync(bin, { recursive: true });
-  const path = [join(checkout, 'node_modules/.bin'), '', 'relative', root, '/usr/bin/', '/usr/bin', '/gone'];
+  const fnm = join(root, 'fnm_multishells/1_2/bin');
+  mkdirSync(fnm, { recursive: true });
+  const path = [
+    fnm,
+    join(checkout, 'node_modules/.bin'),
+    '',
+    'relative',
+    root,
+    '/usr/bin/',
+    '/usr/bin',
+    '/gone',
+  ];
   const dirs = servicePath(path.join(':'), '/usr/bin/node', root, checkout).split(':');
   assert.equal(dirs[0], '/usr/bin');
   assert.ok(dirs.includes(bin));
   assert.equal(new Set(dirs).size, dirs.length);
-  for (const dropped of ['', 'relative', '/gone', root, join(checkout, 'node_modules/.bin')])
+  for (const dropped of ['', 'relative', '/gone', fnm, root, join(checkout, 'node_modules/.bin')])
     assert.ok(!dirs.includes(dropped), dropped);
 });
 
@@ -247,6 +261,15 @@ test('install refuses with a reason and changes nothing', { skip: !posix }, asyn
     mkdirSync(join(home, '.config/systemd/user'), { recursive: true });
     writeFileSync(join(home, '.config/systemd/user/hive.service'), '[Service]\nExecStart=/bin/other\n');
   });
+  // The desktop app is installing over SSH.
+  const programs = (home: string) => join(home, '.local/share/hive-app');
+  let other: DatabaseSync | undefined;
+  await refuses({}, /already being installed/, (home) => {
+    mkdirSync(programs(home), { recursive: true });
+    other = new DatabaseSync(join(programs(home), 'lock.sqlite'));
+    other.exec('BEGIN EXCLUSIVE');
+  });
+  other?.close();
   const c = computer(ctx, { answers: async () => false });
   await assert.rejects(manage(['install'], c.machine), /didn’t start.*journalctl/);
   await assert.rejects(manage(['install', '--now'], c.machine), ServiceError);

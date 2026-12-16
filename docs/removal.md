@@ -19,7 +19,7 @@ For a break or a reinstall, [stop the app](#stop-the-app) and keep its data. For
 ## Stop the app
 
 1. Let any [Windows update](windows.md#update-from-hive) finish. Leave `resources/.hive-stage-…` alone during installation. Rollback after a failed startup check restores the application archive. It cannot recover projects or reverse provider CLI updates.
-2. End terminal sessions. Choose **Quit Hive** in the Windows tray if enabled. In browser mode press Ctrl+C in the service terminal. On an [always-on server](always-on.md#uninstall) run `pnpm host:uninstall`. Closing a tab or hiding the window can leave Hive running. Close your private forwards when finished.
+2. End terminal sessions. Choose **Quit Hive** in the Windows tray if enabled. In browser mode press Ctrl+C in the service terminal. On an [always-on server](always-on.md#uninstall) run `pnpm host:uninstall`, or `node ~/.local/share/hive-app/current/service.mjs uninstall` if the desktop app installed it there. Closing a tab or hiding the window can leave Hive running. Close your private forwards when finished.
 3. With Hive stopped, make and verify an [offline backup](backup.md) per project. Keep each file and manifest privately outside the installation and state folders. For worktrees and profiles, separately back up repositories and the stopped home together. These copies can contain credentials.
 
 ## Remove only what you intend
@@ -30,7 +30,8 @@ For a break or a reinstall, [stop the app](#stop-the-app) and keep its data. For
 | Windows portable app | Remove only the dedicated extracted folder containing `Hive.exe` and its resources after checking for personal files. Review downloaded ZIPs separately. |
 | Browser or phone | Clear site data, cached models and permissions for each Hive origin. Check whether this affects other loopback apps. Remove native shortcuts and uninstall the companion through the OS. Keep any edits in the browser server's source checkout. |
 | Desktop profile | Check Hive's Electron `userData` directory (normally `%APPDATA%\Hive`) for the persistent desktop session, cache and microphone choice. Verify ownership before removing it. |
-| [Hive home](../apps/server/src/runtime.ts) | Check `HIVE_HOME` first. Defaults are `%LOCALAPPDATA%\Hive\state` on Windows and `~/.local/share/hive` elsewhere. Desktop and browser can share this home. Remove only a verified, dedicated home after preserving all projects. Its parent may contain separate signing keys. |
+| [Hive home](../apps/server/src/runtime.ts) | Check `HIVE_HOME` first. Defaults are `%LOCALAPPDATA%\Hive\state` on Windows and `~/.local/share/hive` elsewhere. Desktop and browser can share this home. Remove only a verified, dedicated home after preserving all projects. Its parent may contain separate signing keys. On a server, `before-update` inside it is a copy of your chats from the last update. |
+| Hive installed on a server by the desktop app | Uninstalling the service removes `~/.local/share/hive-app`, which holds only the program. If it is still there with no service installed, you can delete it. |
 
 If keeping the home but retiring browser access, stop the service and remove only its `access` file. The next browser start generates a new key. Review backups, exports, downloaded media, logs, crash reports and shell history separately. Local removal cannot erase copies on other devices or provider systems.
 
