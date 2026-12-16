@@ -144,7 +144,7 @@ import { chatTextStyle, readChatText } from './ChatTextSetting';
 import { SettingsModal } from './Settings';
 import { WorkspaceHealth } from './WorkspaceHealth';
 import { ReopenedProject } from './ReopenedProject';
-import { updateWait } from './workspaceHealth';
+import { updateWait } from './healthReport';
 import { Modal, useModal } from './Tools';
 import { UsageButton } from './Usage';
 import { UpdateButton } from './UpdateButton';

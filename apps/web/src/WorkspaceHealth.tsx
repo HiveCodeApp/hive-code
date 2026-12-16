@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
 import { RuntimeText } from './RuntimeCheck';
-import { healthReport, resourceMessage, updateWait, type HealthInput } from './workspaceHealth';
+import { healthReport, resourceMessage, updateWait, type HealthInput } from './healthReport';
 
 // A draft that cannot be opened (e.g. a deferred history while offline)
 // is selectable on request. Its text is never passed to the report builder.
