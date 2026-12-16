@@ -109,6 +109,7 @@ export function Modal({
     | 'Projects'
     | 'Create project'
     | 'Open project'
+    | 'Private keys'
     | 'Decision needed'
     | 'Settings'
     | 'Attachment'
@@ -156,7 +157,7 @@ export function Modal({
             <ChartColumn size={19} />
           ) : title === 'Settings' ? (
             <Settings size={19} />
-          ) : title === 'Decision needed' ? (
+          ) : title === 'Private keys' || title === 'Decision needed' ? (
             <ShieldCheck size={19} />
           ) : title === 'Sleep thread' ? (
             <Moon size={19} />

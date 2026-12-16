@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Minus, Plus } from 'lucide-react';
 import { useState, ViewTransition } from 'react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -14,7 +15,7 @@ export function HeavyTasks({ state, online }: { state: Snapshot; online: boolean
     setSaving(true);
     setFailed(false);
     try {
-      const response = await fetch('/api/heavy-turns', {
+      const response = await fetch(apiPath('/api/heavy-turns'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(value),

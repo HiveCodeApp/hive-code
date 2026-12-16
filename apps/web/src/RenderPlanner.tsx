@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Dropdown } from './Dropdown';
 import { useState } from 'react';
 import { Check, Gauge, Square, Trash2 } from 'lucide-react';
@@ -279,7 +280,7 @@ export function RenderPlanner({
     fail('');
     send(true);
     try {
-      const response = await fetch('/api/render', {
+      const response = await fetch(apiPath('/api/render'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(kind),

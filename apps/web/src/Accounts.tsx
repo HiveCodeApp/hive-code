@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { accountPlan } from './accountLabel';
 import { RuntimeText } from './RuntimeCheck';
 import { AccountIcon } from './AccountIcon';
@@ -17,7 +18,7 @@ import {
 import type { Account, Snapshot, Provider } from '../../../packages/contracts/src/index.ts';
 export const names: Record<Provider, string> = { codex: 'ChatGPT', claude: 'Claude', demo: 'Local demo' };
 export async function accountAction(body: unknown) {
-  const r = await fetch('/api/accounts', {
+  const r = await fetch(apiPath('/api/accounts'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

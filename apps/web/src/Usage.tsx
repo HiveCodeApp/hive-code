@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { accountLabel, accountPlan } from './accountLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -190,7 +191,7 @@ function useHiveUsage(open: boolean, project: AccountUsage[], accounts: Account[
     request.current = controller;
     let result: HiveUsage | null = null;
     try {
-      const response = await fetch('/api/usage', { signal: controller.signal });
+      const response = await fetch(apiPath('/api/usage'), { signal: controller.signal });
       if (response.ok) result = await response.json();
     } catch {
       // Keep the last successful aggregate, or fall back to the project snapshot on first load.

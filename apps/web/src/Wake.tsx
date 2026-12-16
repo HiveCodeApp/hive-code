@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useState } from 'react';
 import { Power } from 'lucide-react';
 import type { PoolMachine, Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -6,7 +7,7 @@ import './wake.css';
 
 type Props = { machine: PoolMachine; online: boolean };
 async function request(id: string, action: { kind: 'wake' | 'forget' } | { kind: 'set'; mac: string }) {
-  const res = await fetch('/api/peer-wake', {
+  const res = await fetch(apiPath('/api/peer-wake'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, ...action }),

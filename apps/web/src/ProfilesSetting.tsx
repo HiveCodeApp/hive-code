@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -103,7 +104,7 @@ export function ProfilesSetting({ state }: { state: Snapshot }) {
     setConfirming(undefined);
     try {
       const response = await fetch(
-        '/api/personal/specialists',
+        apiPath('/api/personal/specialists'),
         action
           ? {
               method: 'POST',

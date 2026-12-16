@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { place, selection, type MessageField } from './AttachmentEditor';
 import { FileText, Paperclip, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type KeyboardEvent } from 'react';
@@ -253,7 +254,7 @@ export function AttachedText({ text, files }: { text: string; files: Attachment[
       <span key={file.id}>
         {before}
         {file.type.startsWith('image/') ? (
-          <Preview src={'/api/attachments/' + file.id} name={file.name} />
+          <Preview src={apiPath('/api/attachments/') + file.id} name={file.name} />
         ) : (
           <FileLabel name={file.name} />
         )}

@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
 import { DraftInput } from './DraftField';
@@ -126,7 +127,7 @@ export function SwarmSetup({
       current = new AbortController();
       const { signal } = current;
       try {
-        const response = await fetch('/api/agent-library', { signal });
+        const response = await fetch(apiPath('/api/agent-library'), { signal });
         if (!response.ok) throw Error();
         const library: AgentLibrary = await response.json();
         if (!signal.aborted) setRoles(library.roles);

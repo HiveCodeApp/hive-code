@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -56,7 +57,7 @@ function PlaybackSetting() {
   );
 }
 
-const endpoint = '/api/personal/dictionary';
+const endpoint = apiPath('/api/personal/dictionary');
 type Entry = Dictionary['entries'][number];
 const blank: Entry = { heard: '', written: '' };
 const fields = {

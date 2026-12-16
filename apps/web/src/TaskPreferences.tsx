@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ModelOption, Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -16,7 +17,7 @@ import { useModelCatalogs } from './Picker';
 import { RuntimeText } from './RuntimeCheck';
 import './task-preferences.css';
 
-const endpoint = '/api/personal/models';
+const endpoint = apiPath('/api/personal/models');
 type Rule = TaskPreferences['rules'][number];
 type Draft = Partial<{ enabled: boolean; model: string; words: string }>;
 const hint = 'One phrase per line';

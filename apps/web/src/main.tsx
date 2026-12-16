@@ -1,3 +1,7 @@
+import { KeyRequests } from './Secrets';
+import { looksLikeSecret } from './looksLikeSecret';
+import { HostPicker, changeProject, projectStatus } from './HostProjects';
+import { apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
 import { DraftTextarea } from './DraftField';
@@ -277,7 +281,7 @@ class RequestError extends Error {
 }
 async function call(path: string, data?: unknown, signal?: AbortSignal, headers?: Record<string, string>) {
   const r = await fetch(
-    '/api/' + path,
+    apiPath('/api/' + path),
     data === undefined
       ? { signal, headers }
       : {
@@ -287,6 +291,8 @@ async function call(path: string, data?: unknown, signal?: AbortSignal, headers?
           body: JSON.stringify(data),
         },
   );
+  if (path === 'state' && tabProject !== null && [400, 404, 409, 410].includes(r.status))
+    throw new RequestError(r.status, 'Project unavailable');
   const body = await r.json();
   if (!r.ok) throw new RequestError(r.status, body);
   return body;
@@ -561,7 +567,9 @@ function App() {
     state?.threads,
     arrived ? moving?.order : undefined,
   );
-  const sidebar = useSidebarProjects();
+  const [missingProject, setMissingProject] = useState(false);
+  const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
+  const canSwitch = !!window.hiveDesktop || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
@@ -722,7 +730,19 @@ function App() {
     let prepared: DraftBook | undefined;
     const subscription = watchSnapshots(
       async (signal, cursor) => {
-        const next = await call('state', undefined, signal, historyHeaders(cursor, focus.current));
+        const next = await call('state', undefined, signal, historyHeaders(cursor, focus.current)).catch(
+          (error) => {
+            if (
+              !signal.aborted &&
+              tabProject !== null &&
+              error instanceof RequestError &&
+              [400, 404, 409, 410].includes(error.status)
+            )
+              setMissingProject(true);
+            throw error;
+          },
+        );
+        setMissingProject(false);
         const scope = next.workspaceScope;
         if (scope && book.current && book.current.scope !== scope) {
           // The desktop can replace the host on the same port. Never apply a
@@ -807,6 +827,7 @@ function App() {
           snoozed.map((x) => [x.id, x.snoozedUntil, x.pinned, x.title]),
           settled.map((x) => [x.id, x.waitFor, x.status, x.goalPaused, x.title]),
           next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
+          next.threads.flatMap((t) => (t.secretRequest ? [t.secretRequest.id] : [])),
           queueLayout(next),
           next.handoff?.uncertain?.map((r) => r.transfer),
           next.handoff?.state && [next.handoff.state.run, next.handoff.state.phase],
@@ -1076,7 +1097,7 @@ function App() {
       });
     } else pick(id);
     if (!id && !editorThread) box.current?.focus();
-    history.replaceState(null, '', id ? '#' + id : location.pathname);
+    history.replaceState(null, '', id ? '#' + id : location.pathname + location.search);
     showMenu(false);
     showDetails('');
     fail('');
@@ -1251,6 +1272,34 @@ function App() {
           </button>
           <small>{error}</small>
         </form>
+      </main>
+    );
+  if (
+    missingProject ||
+    (sidebar.host && tabProject !== null && !sidebar.projects.some((p) => p.current && 'open' in p && p.open))
+  )
+    return (
+      <main className="lock">
+        <div>
+          <h2>Project unavailable</h2>
+          <p>This project is closed or no longer available.</p>
+          <button className="gold" onClick={() => visitProject()}>
+            Return to workspace
+          </button>
+          {sidebar.host && (
+            <>
+              <button onClick={() => showProjects('open')}>Open project</button>
+              {projectsOpen && (
+                <HostPicker
+                  host={sidebar.host}
+                  close={() => showProjects(undefined)}
+                  refresh={sidebar.refresh}
+                  confirmSwitch={() => !unsent || confirm('Leave this project with unsent drafts?')}
+                />
+              )}
+            </>
+          )}
+        </div>
       </main>
     );
   if (!state) return loading;
@@ -1691,6 +1740,10 @@ function App() {
     showMenu(false);
     showDetails(id);
   };
+  const waitingElsewhere = sidebar.host?.projects.reduce(
+    (total, p) => total + (p.current ? 0 : p.waiting),
+    0,
+  );
   const projectName = state.project.split(/[\\/]/).at(-1);
   const threadProject =
     sidebar.projects.find((p) => p.current)?.name ??
@@ -1783,6 +1836,11 @@ function App() {
   const openOther = async (x: ProjectThread) => {
     if (dictating || !confirmProject()) return;
     try {
+      if (sidebar.host) {
+        const id = await changeProject({ kind: 'open', id: x.project });
+        if (id) visitProject(id, x.id);
+        return;
+      }
       const reason = await window.hiveDesktop!.openProject(
         x.project === scratchProject
           ? { kind: 'scratch', thread: x.id }
@@ -1958,7 +2016,7 @@ function App() {
     );
   };
   return (
-    <div className="app" style={chatTextStyle(chatText)}>
+    <div className="app" data-browser-project={tabProject ?? undefined} style={chatTextStyle(chatText)}>
       {target && menuThread && (
         <ThreadMenu
           key={target.opened}
@@ -1995,6 +2053,15 @@ function App() {
           }}
         />
       )}
+      {projectsOpen && sidebar.host && (
+        <HostPicker
+          host={sidebar.host}
+          refresh={sidebar.refresh}
+          close={() => showProjects(undefined)}
+          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          confirmSwitch={confirmProject}
+        />
+      )}
       {projectsOpen && window.hiveDesktop && (
         <ProjectPicker
           desktop={window.hiveDesktop}
@@ -2021,7 +2088,7 @@ function App() {
               onChange={(e) => filter(e.target.value)}
             />
           </label>
-          {window.hiveDesktop && (
+          {canSwitch && (
             <button
               aria-label="Projects"
               aria-haspopup="dialog"
@@ -2044,8 +2111,19 @@ function App() {
               value={sidebar.filter}
               onChange={sidebar.choose}
               options={[
-                { value: '', label: 'All projects' },
-                ...sidebar.projects.map((p) => ({ value: p.id, label: p.name })),
+                {
+                  value: '',
+                  label: waitingElsewhere
+                    ? 'All projects · ' + waitingElsewhere + ' waiting elsewhere'
+                    : 'All projects',
+                },
+                ...sidebar.projects.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  description: sidebar.host
+                    ? projectStatus(sidebar.host.projects.find((item) => item.id === p.id)!)
+                    : undefined,
+                })),
               ]}
             />
           </ViewTransition>
@@ -2165,7 +2243,7 @@ function App() {
           <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
             <Menu size={19} />
           </button>
-          {window.hiveDesktop ? (
+          {canSwitch ? (
             <button
               className="project-picker"
               aria-label="Open project"
@@ -2309,6 +2387,16 @@ function App() {
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
               <ConnectionNotice online={online} />
+              <ChatNotice>
+                {looksLikeSecret(editorDraft) && (
+                  <div role="status">
+                    This looks like a key. Ask the agent to request it privately.{' '}
+                    <button onClick={() => setDrafts((old) => ({ ...old, [editorThread]: '' }))}>
+                      Clear draft
+                    </button>
+                  </div>
+                )}
+              </ChatNotice>
               <CompactionNotice key={t?.id} thread={t} />
               <ChatNotice timerKey={error} dismiss={() => fail('')}>
                 {error && !timeOpen && !snoozeTarget && !reviewRequest && (
@@ -2453,7 +2541,7 @@ function App() {
               <Intro
                 demo={provider === 'demo'}
                 project={projectLabel}
-                switchProject={window.hiveDesktop ? () => showProjects('open') : undefined}
+                switchProject={canSwitch ? () => showProjects('open') : undefined}
                 dictating={dictating}
                 choose={(v) => {
                   write(v);
@@ -2547,6 +2635,17 @@ function App() {
             />
           )}
           <div className="bottom" ref={measureDock} inert={state.checkingAccounts || loadingHistory}>
+            {t && (
+              <KeyRequests
+                key={t.id}
+                threads={state.threads}
+                lead={t.id}
+                project={state.project}
+                machine={state.machine}
+                disabled={!online || pending}
+                notify={fail}
+              />
+            )}
             {t?.approval && (
               <details className="approval" key={t.approval.id} open>
                 <summary>
@@ -2975,7 +3074,7 @@ function App() {
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
                     <div className="composer-project-slot">
-                      {window.hiveDesktop ? (
+                      {canSwitch ? (
                         <button
                           className="composer-project"
                           aria-label={'Project · ' + projectLabel}

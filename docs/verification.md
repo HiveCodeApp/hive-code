@@ -19,6 +19,8 @@ pnpm exec playwright install chromium --only-shell
 pnpm ui:test
 pnpm exec tsx tests/theme-browser.ts
 pnpm exec tsx tests/notices-browser.ts
+pnpm exec tsx tests/secret-browser.ts
+pnpm exec tsx tests/host-projects-browser.ts
 pnpm exec tsx tests/thread-drag-browser.ts
 pnpm exec tsx tests/thread-settle-browser.ts
 pnpm exec tsx tests/thread-menu-browser.ts
