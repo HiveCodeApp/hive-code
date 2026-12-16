@@ -1257,29 +1257,6 @@ pre {
 .thread-controls button:hover {
   color: var(--accent-text);
 }
-@container composer (width < 660px) {
-  .thread-controls:has(.thread-wait) {
-    order: -1;
-    flex-basis: 100%;
-  }
-}
-.thread-controls:has(.thread-wait) > button {
-  border: 1px solid var(--line);
-  color: var(--accent-text);
-}
-.thread-controls:has(.thread-wait) > span:first-child:not(.thread-wait)::after {
-  content: ' ·';
-}
-.thread-controls .thread-wait {
-  min-width: 0;
-  padding-left: 5px;
-}
-.thread-wait button {
-  max-width: 100%;
-  color: var(--accent-text);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
 [role='alert'],
 .danger {
   color: #ac4028;

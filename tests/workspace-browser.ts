@@ -319,7 +319,7 @@ try {
   assert.equal(await button('Send').count(), 0);
   // The demo doesn't request waits or appear on the board. Supply those read models
   // over two actual threads and exercise the real sleep and resume commands.
-  const title = 'Prepare project files';
+  const title = 'Prepare project files and check the shared configuration';
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: Snapshot = await response.json();
@@ -334,19 +334,61 @@ try {
   });
   const mine = page.locator('nav .thread-link').filter({ hasText: 'Edit project files' });
   await mine.click();
+  const toolbar = page.locator('.composer .tools');
+  const toolbarHeight = () => toolbar.evaluate((el) => el.clientHeight);
+  const beforeWait = await toolbarHeight();
+  const frames = await page.evaluateHandle(() => {
+    const samples: { closing: boolean; opacity: number; inert: boolean }[] = [];
+    document.addEventListener('transitionrun', (event) => {
+      const slot = event.target;
+      if (
+        event.propertyName !== 'opacity' ||
+        !(slot instanceof HTMLElement) ||
+        !slot.matches('.chat-notice-slot:has(.thread-wait)')
+      )
+        return;
+      for (const animation of slot.getAnimations()) animation.currentTime = 80;
+      samples.push({
+        closing: slot.hidden,
+        opacity: Number(getComputedStyle(slot).opacity),
+        inert: slot.inert,
+      });
+    });
+    return samples;
+  });
   await button('Sleep').click();
   await button('Sleep indefinitely').click();
-  const controls = page.locator('.thread-controls');
-  await controls.getByRole('button', { name: title }).waitFor();
-  assert.equal(await controls.getByText('Sleeping').count(), 0);
+  const notice = page.locator('.chat-alerts .chat-notice').filter({ has: button('Continue now') });
+  const peerButton = notice.getByRole('button', { name: title });
+  await peerButton.waitFor();
+  assert.equal(await toolbarHeight(), beforeWait);
+  assert.equal(await toolbar.getByText('Sleeping').count(), 0);
+  assert.equal(await notice.locator('.notice-ring').count(), 0);
   await mine.getByText('Waiting', { exact: true }).waitFor();
-  await controls.getByRole('button', { name: title }).click();
+  await peerButton.click();
   assert.equal(new URL(page.url()).hash, '#' + lead);
+  await notice.waitFor({ state: 'detached' });
+  const samples = await frames.jsonValue();
+  for (const closing of [false, true]) {
+    assert.ok(
+      samples.some((s) => s.closing === closing && s.inert === closing && s.opacity > 0 && s.opacity < 1),
+    );
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await mine.click();
+  await peerButton.waitFor();
+  for (const width of [390, 1536, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.equal(await notice.evaluate((el) => el.parentElement!.getAnimations().length), 0);
+    assert.ok((await notice.boundingBox())!.y < (await toolbar.boundingBox())!.y);
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.screenshot({ path: join(tmpdir(), 'hive-wait.png'), animations: 'disabled' });
   const [resume] = await Promise.all([page.waitForRequest('**/api/command'), button('Continue now').click()]);
   assert.deepEqual(resume.postDataJSON().command, { kind: 'resume', id: shared });
   await button('Sleep').waitFor();
+  await notice.waitFor({ state: 'detached' });
 
   let reads = 0;
   const fixture: Board = {
