@@ -84,6 +84,8 @@ If a host disappears, the owner can continue a chat from its last copy and check
 
 If two computers take over the same chat while its owner is away, both reach the same epoch. The one with the higher host ID keeps it, and the other version becomes a separate chat.
 
-A server can't make this PC remove a chat. Only the owner's own desktop can confirm a takeover. When just another computer claims one, the version here stops and stays as a separate chat, whatever the copy contains.
+A server can't make this PC remove a chat. Only the owner's own desktop can confirm a takeover. When just another computer claims one, the version here stops and stays as a separate chat, whatever the copy contains. The same happens on a server whose chat was taken over by another server, because the two never exchange copies. Its whole queue stays with the separate chat, paused, so check the other one before resuming it.
+
+Copies of a server's chats are less protected. A compromised server that knows a chat's ID can replace this PC's copy of another server's chat by claiming a higher epoch. The chat itself stays on its own server.
 
 Keys never move. If a chat used saved keys that the new host doesn't have, Hive lists their names.

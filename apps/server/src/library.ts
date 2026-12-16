@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { mkdir, rm, stat, statfs } from 'node:fs/promises';
 import { hostname } from 'node:os';
@@ -129,7 +129,7 @@ type Options = {
   /** This host's accounts with their marks, for `threadCopy`. One without is still signing in. */
   accounts?: () => { id: string; mark?: string }[];
   /** Gives one of this host's own chats a file that only its last computer had. False while it can't. */
-  supply?: (thread: string, file: { id: string; type: string; data: Uint8Array }) => boolean;
+  supply?: (thread: string, file: { id: string; type: string; data: Uint8Array }) => Promise<boolean>;
   now?: () => number;
   /** How often a chat with a turn in progress gets a new copy. Its end is never delayed. */
   busyMs?: number;
@@ -179,6 +179,8 @@ function openDatabase(root: string) {
           thread TEXT PRIMARY KEY, epoch INTEGER NOT NULL, released TEXT, at INTEGER NOT NULL,
           ready TEXT, how TEXT NOT NULL) STRICT;
         -- The last known mark of each account, because a sign-in takes a moment to check after a start.
+        -- Keeps the IDs of chats that were split off here unknown to other hosts.
+        CREATE TABLE secret(value TEXT NOT NULL) STRICT;
         CREATE TABLE marks(account TEXT PRIMARY KEY, mark TEXT NOT NULL) STRICT;
         CREATE TABLE kept(project TEXT PRIMARY KEY) STRICT;
         -- What this host last read of its own chats, so a restart doesn't read them again.
@@ -459,6 +461,10 @@ export function openLibrary(options: Options) {
   let counter = 0;
   /** Something other than a chat's text changed, such as an owner or a shared project. */
   const touch = () => void counter++;
+  db.prepare('INSERT INTO secret SELECT ? WHERE NOT EXISTS (SELECT 1 FROM secret)').run(
+    randomBytes(32).toString('hex'),
+  );
+  const secret = String(db.prepare('SELECT value FROM secret').get()!.value);
   const marks = new Map<string, string>();
   for (const row of db.prepare('SELECT * FROM marks').all()) marks.set(String(row.account), String(row.mark));
   function learnMarks() {
@@ -1020,7 +1026,7 @@ export function openLibrary(options: Options) {
     if (String(row.type).startsWith('image/') && imageType(data) !== row.type)
       throw new Refusal(400, 'This isn’t the file the chat mentions.');
     // This host took the chat over without this file, so the chat itself needs it.
-    if (!away(thread) && !options.supply?.(thread, { id, type: String(row.type), data }))
+    if (!away(thread) && !(await options.supply?.(thread, { id, type: String(row.type), data })))
       throw new Refusal(409, 'Open this chat’s project first.');
     db.prepare('UPDATE files SET data = ? WHERE thread = ? AND id = ?').run(data, thread, id);
     if (!lacking(thread)) options.arrived?.(thread);
@@ -1204,7 +1210,8 @@ export function openLibrary(options: Options) {
       if (!parsed.success) throw new Refusal(400, 'Invalid list.');
       await refresh();
       for (const { id, confirmed: sure, ...next } of parsed.data) {
-        if (!chats.has(id) || next.host === host) continue;
+        // What a move prepared here belongs to that move until it ends.
+        if (!chats.has(id) || next.host === host || owners.get(id)?.ready) continue;
         const last = ownerOf(id);
         const known = last.host === next.host && last.epoch === next.epoch;
         if (known ? sure && handover(id) === 'claimed' : beats(next, last))
@@ -1353,6 +1360,9 @@ export function openLibrary(options: Options) {
     /** When this host last learned who owns the chat, or got ready for it. */
     since: (thread: string) => owners.get(thread)?.at ?? 0,
     handover,
+    /** The highest epoch at which this host itself had or gave away the chat. */
+    ownEpoch: (thread: string) => owners.get(thread)?.epoch ?? 0,
+    secret,
     complete,
     bring,
     /** The project of one of this host's chats, also while that is closed. */

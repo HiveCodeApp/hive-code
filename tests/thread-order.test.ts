@@ -188,7 +188,7 @@ test('project filters combine with search, closed projects wake, and incoming mo
   );
   assert.deepEqual(
     rows('a').map((t) => t.id),
-    ['Here', 'Moved'],
+    ['Here'],
   );
   assert.deepEqual(
     rows('b', 'HE').map((t) => t.id),

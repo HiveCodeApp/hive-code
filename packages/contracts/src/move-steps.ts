@@ -30,7 +30,14 @@ export const moveStep = z.discriminatedUnion('kind', [
     thread,
     from: hostId,
     /** What `hold` answered. Absent when the owner continues from the last copy. */
-    held: z.strictObject({ epoch, checkpoint: z.string().max(64).optional() }).optional(),
+    held: z
+      .strictObject({
+        epoch,
+        checkpoint: z.string().max(64).optional(),
+        /** The copy that was carried. An older one can still arrive after it. */
+        hash: z.string().length(64),
+      })
+      .optional(),
     project: hostProjectId,
     /** The owner's names for both computers, for the line in the chat. */
     fromName: name,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Provider, Thread } from '../../../packages/contracts/src/index.ts';
 import type { HeldChat, MoveStepRequest } from '../../../packages/contracts/src/move-steps.ts';
 import {
+  arrivedJobs,
   arrivingThreads,
   carriedAccounts,
   carryBlocker,
@@ -42,6 +43,13 @@ type Options = {
 
 /** Longer than a move that still runs can take between getting ready and the end. */
 const abandonedMs = 60 * 60000;
+type TidyWhen = {
+  /** Something of the new owner's copy just came. */
+  arrived?: boolean;
+  /** The chat comes back here, so this version has to make room now. */
+  replaced?: boolean;
+  tries?: number;
+};
 const providerName = (provider: Provider) => (provider === 'claude' ? 'Claude' : 'Codex');
 const list = (items: string[], shown = 8) =>
   items.length > shown
@@ -169,6 +177,7 @@ export function moveService(options: Options) {
     if (
       held &&
       (found.epoch !== held.epoch ||
+        found.hash !== held.hash ||
         found.missing ||
         (held.checkpoint && found.checkpoint !== held.checkpoint))
     )
@@ -242,6 +251,7 @@ export function moveService(options: Options) {
         at: Date.now(),
         role: 'system',
         text: [`Moved from ${request.fromName} to ${request.toName}.`, ...about].join(' '),
+        took: arrivedJobs(family),
       },
     });
     // The desktop can have given up while the files were copied.
@@ -256,7 +266,7 @@ export function moveService(options: Options) {
     if (!options.open().some((p) => p.id === id)) await options.openProject?.(id);
     // Prepared by a move that nobody finished.
     if (library.ready(thread)) drop(thread);
-    else tidy(thread);
+    else tidy(thread, { replaced: true });
     const left = projectWith(thread);
     if (!left) return;
     // It has nothing new, or `tidy` would have kept it apart. Only files can be missing from the copy.
@@ -266,12 +276,14 @@ export function moveService(options: Options) {
   }
 
   async function take(thread: string, epoch: number) {
-    const owner = library.away(thread);
-    // The answer to the same request was lost.
-    if (!owner && library.epochOf(thread) === epoch) return true;
-    if (!owner || owner.epoch >= epoch) refuse('This chat has continued on another computer since.');
-    // `prepare` saved the chat, so its project can be closed by now.
-    if (!library.ready(thread) || !(await here(thread))) return false;
+    if (library.ownEpoch(thread) >= epoch) {
+      // The answer to the same request was lost.
+      if (!library.away(thread) && library.epochOf(thread) === epoch) return true;
+      refuse('This chat has continued on another computer since.');
+    }
+    // `prepare` saved the chat, so its project can be closed by now. Another computer can
+    // have claimed the chat in between. Then its old owner decides, and nothing is taken here.
+    if (!library.ready(thread) || library.epochOf(thread) >= epoch || !(await here(thread))) return false;
     library.claim(thread, epoch);
     return true;
   }
@@ -291,14 +303,14 @@ export function moveService(options: Options) {
    * a chat of its own. So does all of it when only another computer says that it owns
    * the chat: then nothing here is removed.
    */
-  function tidy(thread: string, when: { arrived?: boolean; tries?: number } = {}) {
+  function tidy(thread: string, when: TidyWhen = {}) {
     try {
       putAway(thread, when);
     } catch {
       // The project is closing or the disk is full. The next copy or the next start tries again.
     }
   }
-  function putAway(thread: string, { arrived = false, tries = 0 }: { arrived?: boolean; tries?: number }) {
+  function putAway(thread: string, { arrived = false, replaced = false, tries = 0 }: TidyWhen) {
     clearTimeout(again.get(thread));
     again.delete(thread);
     const owner = library.away(thread);
@@ -319,13 +331,18 @@ export function moveService(options: Options) {
     const sure = how !== 'claimed';
     const copy = library.complete(thread);
     const found = copy?.host === owner.host && copy.epoch >= owner.epoch ? copy : undefined;
-    if (!found && (sure || tries < 60)) return sure ? undefined : later();
+    if (!found) {
+      if (sure) return;
+      // The new owner's copy never comes when that is another server.
+      if (tries < 60) return later();
+    }
+    // These files are only here until the new owner has them.
+    if (found?.missing && sure && !replaced) return;
     const family = withAgents(project.engine.list, thread);
     const { newer: differs, has } = compareWithCopy(family, found?.copy.family ?? []);
     const newer = how !== 'moved' && differs;
     const name = library.nameOf(owner.host) ?? 'another computer';
     if (!newer && sure) {
-      // These files are only here until the new owner has them.
       if (found!.missing) return;
       if (project.engine.forget(thread)) return;
     } else if (
@@ -334,6 +351,7 @@ export function moveService(options: Options) {
         text: newer
           ? `This chat continued on ${name} while this computer was away. This separate chat keeps what was done here after that. Its files are where they were.`
           : `This chat continued on ${name}. This separate chat is the version that was here. Its files are where they were.`,
+        secret: library.secret,
         has: sure ? has : undefined,
         settled: !newer,
         rename: (a, b) => project.workspaces.rename(a, b),

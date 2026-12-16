@@ -938,6 +938,7 @@ export class Engine {
     id: string,
     epoch: number,
     options: {
+      secret: string;
       title: string;
       text: string;
       /** What the new computer goes on with. Without it everything is kept. */
@@ -950,9 +951,10 @@ export class Engine {
     const family = this.everyone(id);
     if (family.some((t) => this.live.has(t.id))) return false;
     const { title, text, has, settled, rename } = options;
+    const nextId = (old: string) => splitId(old, epoch, options.secret);
     const note = { id: this.uid(), at: this.now(), role: 'system' as const, text };
-    const kept = splitThreads(family, epoch, title, note, has, settled);
-    for (const t of family) rename(t.id, splitId(t.id, epoch));
+    const kept = splitThreads(family, nextId, title, note, has, settled);
+    for (const t of family) rename(t.id, nextId(t.id));
     for (const t of kept) t.updated = t.activityAt = this.now();
     this.store.write(kept, 'create');
     this.drop(family);

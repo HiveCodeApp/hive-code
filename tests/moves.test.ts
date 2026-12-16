@@ -367,7 +367,7 @@ const owned = async (on: Computer, project?: string) =>
     status: string;
     settled?: boolean;
     queue: { prompt: string }[];
-    schedule?: { prompt: string; paused?: true };
+    schedule?: { prompt: string; at: number; paused?: true };
     messages: { text: string; attachments?: { id: string }[] }[];
   }[];
 const failed = (moves: { list(): ChatMove[] }) => until(() => moves.list().find((m) => m.step === 'failed'));
@@ -468,6 +468,8 @@ test('what was queued after the copy stays with the version that was left behind
   await f.arrived(id);
   (await until(() => pc.runs[0])).finish();
   await until(() => pc.runs.length === 2);
+  // The same words here are another message.
+  await pc.command({ kind: 'send', id, prompt: 'Only here', mode: 'queue' }, here.id);
   f.sync();
   const kept = await until(async () => (await owned(server, there.id)).find((x) => x.id !== id));
   assert.equal(kept.title, 'Plant the roses (from here)');
@@ -521,6 +523,8 @@ test('a file that only the old computer has reaches the new one before anything 
   await stop();
   f.down.add(serverId);
   const file = (await server.thread(id, there.id))!.messages.flatMap((m) => m.attachments ?? [])[0];
+  await server.command({ kind: 'send', id, prompt: 'Newer, and only here', mode: 'queue' }, there.id);
+  await server.idle(id, there.id);
   await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId, fromCopy: true });
   await f.arrived(id);
 
@@ -531,9 +535,13 @@ test('a file that only the old computer has reaches the new one before anything 
   assert.ok(await server.thread(id, there.id));
   await second();
   cut = false;
+  // Its project doesn't have to be open for that.
+  await pc.close(here.id);
   f.sync();
   await until(async () => !(await server.thread(id, there.id)));
-  assert.equal((await owned(server, there.id)).length, 0);
+  const [left, ...more] = await owned(server, there.id);
+  assert.equal(more.length, 0);
+  assert.ok(left.messages.some((m) => m.text === 'Newer, and only here'));
   const read = await fetch(`${pc.app.origin}/api/library/attachment/${await pc.host()}/${id}/${file.id}`, {
     headers: { cookie: pc.cookie },
   });
@@ -701,7 +709,13 @@ test('a plan never turns into paid use, and an unknown account is never guessed'
       available: ['claude'],
       signal: new AbortController().signal,
     });
-    const step = { kind: 'prepare', thread, from, held: { epoch: 0 }, project: 'scratch' } as const;
+    const step = {
+      kind: 'prepare',
+      thread,
+      from,
+      held: { epoch: 0, hash: 'h' },
+      project: 'scratch',
+    } as const;
     try {
       await service.act({ ...step, fromName: 'Studio', toName: 'This PC' });
       return got;
@@ -715,4 +729,80 @@ test('a plan never turns into paid use, and an unknown account is never guessed'
   assert.equal(await go(accountMark(paid), [plan, paid]), 'paid');
   assert.match((await go(accountMark(me), [paid]))!, /^Sign in to Claude on This PC/);
   assert.match((await go(undefined, [plan]))!, /can’t tell which Claude account/);
+});
+
+test('a schedule that was changed after the copy is kept, paused', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const at = Date.now() + 3600000;
+  const command = { kind: 'create', provider: 'demo', prompt: 'Water them', at };
+  const id = (await server.call('command', { key: randomUUID(), command })).body as string;
+  const same = (await server.call('command', { key: randomUUID(), command })).body as string;
+  const stop = f.sync();
+  await until(async () => (await pc.copies()).length === 2);
+  const moves = await f.begin();
+  await stop();
+  f.down.add(serverId);
+  const { revision } = (await server.thread(id))!.schedule!;
+  const edit = { kind: 'changeSchedule', action: 'edit', id, revision, at: at + 2 * 86400000 };
+  assert.equal((await server.command(edit)).status, 200);
+  for (const thread of [id, same]) {
+    await moves.request({ kind: 'move', thread, from: serverId, to: pcId, fromCopy: true });
+    await f.arrived(thread);
+  }
+  f.sync();
+  const left = await until(async () => {
+    const list = await owned(server);
+    return list.every((x) => x.id !== id && x.id !== same) && list;
+  });
+  // The other one had nothing new.
+  assert.equal(left.length, 1);
+  assert.equal(left[0].schedule?.at, edit.at);
+  assert.equal(left[0].schedule?.paused, true);
+  assert.equal((await pc.thread(id))!.schedule?.at, at);
+});
+
+test('a claim by another computer during a move leaves the chat usable where it was', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const id = await server.chat('Plant the roses');
+  await server.idle(id);
+  const third = randomUUID();
+  f.after.set('release', async () => {
+    const copy = (await pc.call(`library/copy/${await server.host()}/${id}`)).body;
+    const claimed = { ...copy, host: third, epoch: 99 };
+    const entries = [{ id, epoch: 99, hash: copyHash(claimed) }];
+    await pc.call('library/offer', { host: third, name: 'Third', entries });
+    assert.equal((await pc.call('library/copy?host=' + third, claimed)).status, 200);
+  });
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  assert.match((await failed(moves)).detail!, /stayed on Studio/);
+  assert.equal((await server.command({ kind: 'send', id, prompt: 'Go on', mode: 'queue' })).status, 200);
+});
+
+test('only the copy that was carried can be prepared', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start(), server.start()]);
+  const id = await server.chat('Plant the roses');
+  await server.idle(id);
+  const stop = f.sync();
+  await until(async () => (await pc.copies()).length);
+  await stop();
+  const prepare = async (hash: string) =>
+    pc.call('move', {
+      kind: 'prepare',
+      thread: id,
+      from: await server.host(),
+      held: { epoch: 0, hash },
+      project: 'scratch',
+      fromName: 'Studio',
+      toName: 'This PC',
+    });
+  const old = await prepare('0'.repeat(64));
+  assert.equal(old.status, 409);
+  assert.match(old.body, /didn’t arrive complete/);
 });

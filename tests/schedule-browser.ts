@@ -4,10 +4,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
 import { chooseOption } from './dropdown.ts';
 
 const secret = randomUUID();
-const app = await serve({ secret, port: 0, cwd: tmpdir(), db: ':memory:', limit: 2, available: ['demo'] });
+const app = await serve({
+  secret,
+  port: 0,
+  cwd: tmpdir(),
+  db: ':memory:',
+  limit: 2,
+  available: ['demo'],
+  sampleHost: () => syntheticSample(),
+});
 const browser = await chromium.launch({ args: ['--disable-gpu'] }).catch(async (error) => {
   await app.close();
   throw error;

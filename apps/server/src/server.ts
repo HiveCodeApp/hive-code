@@ -339,7 +339,13 @@ export async function serve(
           id,
           ...(email && connected && !mismatch && { mark: accountMark({ provider, email, billing }) }),
         })),
-      supply: (thread, file) => [...open.values()].some(({ engine }) => engine.supply(thread, file)),
+      async supply(thread, file) {
+        const give = () => [...open.values()].some(({ engine }) => engine.supply(thread, file));
+        if (give()) return true;
+        const id = await library?.projectOf(thread);
+        if (id && !open.has(id) && catalog) await openProject({ kind: 'open', id });
+        return give();
+      },
       arrived: (thread) => moves?.tidy(thread, { arrived: true }),
       ...opts.library,
     });

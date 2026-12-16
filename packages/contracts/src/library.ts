@@ -85,6 +85,7 @@ const message = z.object({
   provider: detail(provider),
   model: detail(name),
   verdict: flag,
+  took: detail(z.array(z.string().regex(/^[a-f0-9]{16}$/)).max(10000)),
   attachments: files,
   agent: detail(
     z.object({

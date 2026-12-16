@@ -218,9 +218,10 @@ export function openMoves(options: MovesOptions) {
       const project = await within(signal, options.project(to, held?.project ?? copied!, signal));
       const [source, target] = [options.side(from), options.side(to)];
       if (!target) throw new Away(to);
+      let hash = '';
       if (held) {
         if (!source) throw new Away(from);
-        await carryChat({
+        hash = await carryChat({
           from: source,
           to: target,
           host: fromHost,
@@ -238,7 +239,7 @@ export function openMoves(options: MovesOptions) {
           thread,
           from: fromHost,
           ...(held && {
-            held: { epoch: held.epoch, ...(held.checkpoint && { checkpoint: held.checkpoint }) },
+            held: { epoch: held.epoch, hash, ...(held.checkpoint && { checkpoint: held.checkpoint }) },
             keys: held.keys.slice(0, 1000),
           }),
           project,

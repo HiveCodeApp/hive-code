@@ -179,6 +179,8 @@ export type AgentActivity = {
 };
 export type Message = {
   verdict?: true;
+  /** On the line about a move: marks of the work the chat arrived with. */
+  took?: string[];
   attachments?: Attachment[];
   agent?: AgentActivity & { turn: string };
   provider?: Provider;

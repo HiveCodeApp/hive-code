@@ -157,32 +157,33 @@ export function movedHistory(t: Thread) {
 /** Lines Hive adds by itself when it starts again. They are no work of their own. */
 const restarted = /^(?:Expired approval request|Service interrupted\.|Continuing work after a Hive update\.)/;
 
+type Job = Pick<Work, 'at' | 'prompt' | 'attachments'>;
+type Timer = NonNullable<CarriedThread['schedule']>;
+const mark = (parts: unknown[]) =>
+  createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+const filesOf = (item: Pick<Work, 'attachments'>) => (item.attachments ?? []).map((file) => file.id);
+const jobMark = (work: Job) => mark([work.at, redact(work.prompt), filesOf(work)]);
+const timerMark = (s: Timer) =>
+  mark([s.at, redact(s.prompt), s.every, s.timeZone, s.weekly, s.remaining, !!s.paused, filesOf(s)]);
+
 /**
- * Compares this computer's version of a chat with the copy of its new owner. A queued
- * message that the new owner has already run is found as a message there.
+ * Everything the chat still had to do when it arrived. The line about the move keeps
+ * this, so its old computer can tell what goes on here from what only it has.
  */
+export const arrivedJobs = (family: CarriedThread[]) =>
+  family.flatMap((t) => [
+    ...[t.turn, t.preparing, ...t.queue].flatMap((work) => (work ? [jobMark(work)] : [])),
+    ...(t.schedule ? [timerMark(t.schedule)] : []),
+  ]);
+
+/** Compares this computer's version of a chat with the copy of its new owner. */
 export function compareWithCopy(family: Thread[], copy: CarriedThread[]) {
-  const texts = new Map(copy.flatMap((t) => t.messages.map((m) => [m.id, m.text] as const)));
-  const jobs = new Set<string>();
-  const key = (at: number, prompt: string) => at + '/' + prompt;
-  for (const t of copy)
-    for (const work of [t.turn, t.preparing, ...t.queue]) if (work) jobs.add(key(work.at, work.prompt));
-  const said = copy.flatMap((t) => t.messages.filter((m) => m.role !== 'assistant'));
-  const ran = (at: number, prompt: string) => said.some((m) => m.at >= at && m.text.endsWith(prompt));
+  const messages = copy.flatMap((t) => t.messages);
+  const texts = new Map(messages.map((m) => [m.id, m.text] as const));
+  const took = new Set(messages.flatMap((m) => m.took ?? []));
   const has = {
-    work(work: Work) {
-      const prompt = redact(work.prompt);
-      return (
-        jobs.has(key(work.at, prompt)) ||
-        ran(work.at, work.wake ? redact(work.wake) : prompt) ||
-        // Another round of a goal has no message of its own.
-        (!!work.progress && said.some((m) => m.at >= work.at && m.text.startsWith('Continuing goal')))
-      );
-    },
-    schedule(schedule: NonNullable<Thread['schedule']>, updated: number) {
-      const prompt = redact(schedule.prompt);
-      return copy.some((t) => t.schedule?.prompt === prompt) || ran(Math.min(schedule.at, updated), prompt);
-    },
+    work: (work: Job) => took.has(jobMark(work)),
+    schedule: (schedule: Timer) => took.has(timerMark(schedule)),
   };
   const newer = family.some(
     (t) =>
@@ -190,17 +191,18 @@ export function compareWithCopy(family: Thread[], copy: CarriedThread[]) {
         (m) => texts.get(m.id) !== redact(m.text) && !(m.role === 'system' && restarted.test(m.text)),
       ) ||
       [...t.queue, ...(t.preparing ? [t.preparing] : [])].some((work) => !has.work(work)) ||
-      (!!t.schedule && !has.schedule(t.schedule, t.updated)),
+      (!!t.schedule && !has.schedule(t.schedule)),
   );
   return { newer, has };
 }
 export type CopyHas = ReturnType<typeof compareWithCopy>['has'];
 
-/** A stable ID for the part of a chat that stays here, so repeating the split is harmless. */
-export function splitId(id: string, epoch: number) {
-  const hex = createHash('sha256')
-    .update(id + '/' + epoch)
-    .digest('hex');
+/**
+ * A stable ID for the part of a chat that stays here, so repeating the split is harmless.
+ * The secret never leaves this host. Without it another one could claim the new chat first.
+ */
+export function splitId(id: string, epoch: number, secret: string) {
+  const hex = createHash('sha256').update([secret, id, epoch].join('/')).digest('hex');
   return [
     hex.slice(0, 8),
     hex.slice(8, 12),
@@ -217,18 +219,18 @@ export function splitId(id: string, epoch: number) {
  */
 export function splitThreads(
   family: Thread[],
-  epoch: number,
+  nextId: (id: string) => string,
   name: string,
   note: Message,
   has?: CopyHas,
   settled = false,
 ): Thread[] {
-  const ids = new Map(family.map((t) => [t.id, splitId(t.id, epoch)]));
+  const ids = new Map(family.map((t) => [t.id, nextId(t.id)]));
   const next = (id: string) => ids.get(id) ?? id;
   return family.map((source, index) => {
     const t = structuredClone(source);
     const waiting = [...(t.preparing ? [t.preparing] : []), ...t.queue].filter((work) => !has?.work(work));
-    const schedule = t.schedule && !has?.schedule(t.schedule, t.updated) ? t.schedule : undefined;
+    const schedule = t.schedule && !has?.schedule(t.schedule) ? t.schedule : undefined;
     t.id = next(t.id);
     if (t.parent) t.parent = next(t.parent);
     t.children = t.children.map(next);

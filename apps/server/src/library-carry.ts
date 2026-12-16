@@ -15,7 +15,8 @@ const minute = 60000;
 /**
  * Brings one chat from the host that has it to another one: the conversation, its
  * attachments and its checkpoint. What is already there isn't sent again. The sync
- * does the same for every chat, but a move can't wait for its turn.
+ * does the same for every chat, but a move can't wait for its turn. Returns the hash
+ * of the copy that has to be there now.
  */
 export async function carryChat(options: {
   from: LibrarySide;
@@ -48,12 +49,14 @@ export async function carryChat(options: {
   const json = async (reply: { body: AsyncIterable<Uint8Array> }): Promise<unknown> =>
     JSON.parse((await readAll(reply.body)).toString('utf8'));
 
+  let hash = '';
   async function offer() {
     const body = (await readAll((await call(from, 'GET', 'manifest')).body)).toString('utf8');
     const manifest = libraryManifest.parse(JSON.parse(body));
     if (manifest.host !== host) throw new CarryRefused('Another Hive answered at this address.');
-    if (!manifest.entries.some((entry) => entry.id === thread))
-      throw new CarryRefused('This chat is too large to move.');
+    const entry = manifest.entries.find((item) => item.id === thread);
+    if (!entry) throw new CarryRefused('This chat is too large to move.');
+    hash = entry.hash;
     return libraryWants.parse(await json(await call(to, 'POST', 'offer', body)));
   }
   const sendFile = async (id: string) => {
@@ -75,12 +78,13 @@ export async function carryChat(options: {
     wants = await offer();
   }
   for (const file of wants.attachments) if (file.thread === thread) await sendFile(file.id);
-  if (!checkpoint) return;
+  if (!checkpoint) return hash;
   const wanted = wants.checkpoints.find((item) => item.id === thread);
   // A short list without it means it arrived before.
-  if (!wanted && wants.checkpoints.length < 20) return;
+  if (!wanted && wants.checkpoints.length < 20) return hash;
   const path = `checkpoint/${host}/${thread}`;
   const have = wanted?.have ?? [];
   const bundle = await call(from, 'GET', path + '?have=' + have.join(','), undefined, 120 * minute);
   await json(await call(to, 'POST', path, bundle.body, 120 * minute));
+  return hash;
 }
