@@ -64,6 +64,9 @@ const escape = (s) =>
     (a) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[a],
   );
 
+const MOTION = new Set([1, 2, 5, 10, 11, 15, 17, 18, 19, 21, 22]);
+const styleSuffix = (c) => (c.pattern == null ? '' : ' · ' + ['Classic', 'Match', 'Evasive'][c.pattern]);
+
 function settings(c = {}) {
   const m = clamp(num(c.mode, 0) | 0, 0, 23);
   const fixed = TRACK.has(m) || [6, 9, 12, 23].includes(m);
@@ -77,6 +80,7 @@ function settings(c = {}) {
     cells: grid,
     size: clamp(num(c.size, 1), 0.4, 2),
     secs: clamp(num(c.secs, 60), 10, 600),
+    pattern: MOTION.has(m) ? clamp(num(c.pattern ?? 1, 1) | 0, 0, 2) : null,
     speed:
       TRACK.has(m) || SWITCH.has(m) || [4, 9, 10, 15, 19, 21].includes(m)
         ? clamp(num(c.speed, 1), 0.4, 2.5)
@@ -227,7 +231,9 @@ function rate(config, rawScore) {
 function widget(config, score) {
   const r = rate(config, score);
   return (
-    '<span class="sb-widget"><b>SIMULATED FIELD</b><strong>#' +
+    '<span class="sb-widget"><b>SIMULATED FIELD' +
+    styleSuffix(settings(config)).toUpperCase() +
+    '</b><strong>#' +
     fmt(r.rank) +
     ' <small>/ 1,000</small></strong><span>' +
     ordinal(Math.floor(r.percentile)) +
@@ -272,14 +278,20 @@ function mount(el, options = {}) {
   const { config = {}, names = [], runs = [], onPlay } = options;
   const modeName = (m) => escape(names[m] || 'Drill ' + String(m + 1).padStart(2, '0'));
   const cfgs = [config];
-  const unique = new Set([JSON.stringify(settings(config))]);
+  const groups = new Map([[JSON.stringify(settings(config)), []]]);
   for (const run of runs)
     if (run?.config) {
-      const key = JSON.stringify(settings(run.config));
-      if (!unique.has(key)) {
-        unique.add(key);
-        cfgs.push(run.config);
+      // Old scores predate motion styles. Preserve Classic on a replay of those settings.
+      const saved =
+        run.config.pattern == null && MOTION.has(Number(run.config.mode))
+          ? { ...run.config, pattern: 0 }
+          : run.config;
+      const key = JSON.stringify(settings(saved));
+      if (!groups.has(key)) {
+        groups.set(key, []);
+        cfgs.push(saved);
       }
+      groups.get(key).push(run);
     }
   const root = document.createElement('section');
   root.className = 'sb';
@@ -298,7 +310,7 @@ function mount(el, options = {}) {
   const sim = () => {
     const cfg = current(),
       { scores, c, ref, key } = field(cfg);
-    const comparable = runs.filter((r) => r?.config && JSON.stringify(settings(r.config)) === key);
+    const comparable = groups.get(key) || [];
     const pb = comparable.reduce((best, r) => (!best || r.score > best.score ? r : best), null);
     const run = useBest ? pb : comparable[0];
     const user = run && rate(cfg, run.score);
@@ -338,13 +350,14 @@ function mount(el, options = {}) {
         ? `<select class="sb-fit" data-sb-select aria-label="Select drill and settings">${cfgs
             .map((cfg, i) => {
               const s = settings(cfg);
-              return `<option value="${i}" ${i === choice ? 'selected' : ''}>${i === 0 ? 'Current · ' : i + '. '}${modeName(s.m)} · ${s.secs}s · ${Math.round(100 * s.size)}% size · ${Math.round(100 * s.speed)}% speed</option>`;
+              return `<option value="${i}" ${i === choice ? 'selected' : ''}>${i === 0 ? 'Current · ' : i + '. '}${modeName(s.m)}${styleSuffix(s)} · ${s.secs}s · ${Math.round(100 * s.size)}% size · ${Math.round(100 * s.speed)}% speed</option>`;
             })
             .join('')}</select>`
         : '';
     const info = details
       ? `<div class="sb-info">
       <h3>How the field works</h3>
+      ${c.pattern !== null ? '<p>Each motion style has its own run history. All three use the same estimated pace targets because the reference data does not measure these styles separately.</p>' : ''}
       <p>The model uses 14 score quantiles from <strong>${escape(ref[1])}</strong> on KovaaK’s, sampled 16 Dec 2026. That board reported ${fmt(ref[2])} entries.</p>
       <p>Source scores at the 10th, 50th and 99th percentiles were ${fmt(ref[3][2])}, ${fmt(ref[3][6])} and ${fmt(ref[3][12])}. We interpolate the spread on a log scale, then estimate ${TRACK.has(c.m) ? 'time on target' : SWITCH.has(c.m) ? 'contact time and switches' : 'click pace, accuracy and streaks'} for this drill.</p>
       <p>Duration, geometry and movement settings affect the estimates. The lowest 1% is extrapolated. Each Pace number is a simulated performance level. The field is a training goal, never an official ranking.</p>
@@ -353,7 +366,7 @@ function mount(el, options = {}) {
       : '';
     show(`<div class="sb-split">
       <div class="sb-pan sb-side">
-        <div><div class="over accent">Simulated field</div><h2 style="margin:.32rem 0 .5rem">${modeName(c.m)}</h2>
+        <div><div class="over accent">Simulated field${styleSuffix(c)}</div><h2 style="margin:.32rem 0 .5rem">${modeName(c.m)}</h2>
         <p>${c.secs}s · ${c.count} target${c.count === 1 ? '' : 's'} · ${Math.round(c.size * 100)}% size · ${Math.round(c.spread * 100)}% spread${c.speed !== 1 ? ' · ' + Math.round(c.speed * 100) + '% speed' : ''}</p></div>
         ${selector}
         ${headline}

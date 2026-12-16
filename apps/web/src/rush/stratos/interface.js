@@ -25,7 +25,7 @@ export function gameUI(host, env) {
       'Slipstream',
       1,
       1,
-      'Hold left click and follow a fast lateral strafe. Stay centered through each reversal.',
+      'Hold left click and follow long lateral strafes. Read the slowdown before each turn.',
     ],
     ['Overdrive', 2, 4, 'Hold left click to fill a ring, then switch to the next moving target.'],
     ['Pinpoint', 3, 5, 'Clear tiny targets in a tight cluster. Make short, controlled adjustments.'],
@@ -57,14 +57,9 @@ export function gameUI(host, env) {
       'Keep five lives through an accelerating storm. Each miss or timeout costs one life.',
     ],
     ['Orbit', 1, 1, 'Hold left click through an elliptical circuit. Match the change in apparent size.'],
-    [
-      'Juke',
-      1,
-      1,
-      'Hold left click and match unpredictable, short strafes. React to each change of direction.',
-    ],
+    ['Juke', 1, 1, 'Hold left click through quick cuts and longer carries. React to each change of pace.'],
     ['Crossfire', 2, 5, 'Hold to charge targets that change direction. Switch as soon as each ring fills.'],
-    ['Whirl', 0, 4, 'Follow short circular arcs and click through the changing gaps.'],
+    ['Whirl', 0, 4, 'Read the curve of each target and click through the changing gaps.'],
     ['Depth Shift', 3, 4, 'Targets pop up at different depths. Read the size and adjust before each click.'],
     ['Sidewinder', 0, 5, 'Click targets sliding at independent speeds through horizontal lanes.'],
     ['Ricochet', 1, 1, 'Hold left click and match sharp diagonal rebounds and midair reversals.'],
@@ -72,7 +67,11 @@ export function gameUI(host, env) {
   ];
   const names = modes.map((m) => m[0]),
     maps = ['Summit Station', 'Neon Heights', 'Red Canyon', 'Ion Lab', 'Carbon Grid', 'Pearl Grid'];
+  const motionNames = ['Classic', 'Match', 'Evasive'];
+  const moves = (m) => [1, 2, 5, 10, 11, 15, 17, 18, 19, 21, 22].includes(m);
+  const motionTag = (c) => (moves(c.mode) ? ' · ' + motionNames[c.pattern ?? 0] : '');
   const defaults = {
+    pattern: 1,
     pace: 0,
     arena: 0,
     secs: 60,
@@ -118,6 +117,12 @@ export function gameUI(host, env) {
     ['Long Game', 'Build smooth tracking stamina across five paths.', [1, 5, 8, 16, 11], 60],
     ['Arcade Gauntlet', 'Rhythm, decoys, a relay and five lives.', [12, 14, 13, 15], 45],
     ['Precision Test', 'A repeatable baseline across three skill families.', [7, 11, 18], 60],
+    [
+      'Match Practice',
+      'From long strafes to quick cuts. Finish with two Evasive drills.',
+      [1, 17, 5, 18, 21, 22],
+      30,
+    ],
   ];
   let stage,
     layer,
@@ -209,6 +214,7 @@ export function gameUI(host, env) {
         secs,
         arena: i % 4,
         count: modes[mode][2],
+        pattern: title === 'Precision Test' ? 0 : title === 'Match Practice' && i >= 4 ? 2 : 1,
         seed: title === 'Precision Test' ? 3028 + i : 0,
       })),
     })),
@@ -229,10 +235,15 @@ export function gameUI(host, env) {
         : c.speed / c.size < 0.82
           ? 'Easy'
           : 'Standard';
-  function config(override) {
-    const cfg = { ...save.settings, ...(override || modeConfig()) };
+  const nextSeed = (previous) =>
+    previous
+      ? 1 + ((previous + Math.floor(Math.random() * 2147483645)) % 2147483646)
+      : 1 + Math.floor(Math.random() * 2147483646);
+  function config(override, same = false) {
+    const cfg = { ...defaults, ...save.settings, ...(override || modeConfig()) };
     cfg.yaw = clamp(cfg.sens * profiles[cfg.profile][1], 0.0003, 2);
-    if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
+    cfg.shuffle ??= !cfg.seed;
+    if (!cfg.seed || (cfg.shuffle && !same)) cfg.seed = nextSeed(cfg.seed);
     const model = boards.rate(cfg, 0);
     cfg.goal =
       cfg.challengeGoal ||
@@ -255,7 +266,7 @@ export function gameUI(host, env) {
       'dwell',
       'cells',
     ];
-    return JSON.stringify(keys.map((k) => c[k]));
+    return JSON.stringify([...keys.map((k) => c[k]), moves(c.mode) ? (c.pattern ?? 0) : 0]);
   }
   function bestFor(c, skip = 0) {
     return save.runs
@@ -331,10 +342,14 @@ export function gameUI(host, env) {
           [51, 47, 28, -5, 21],
           [83, 25, 16, 8, 28],
         ];
+    if (c.pattern === 0 && selected === 17)
+      desc = 'Hold left click and follow a series of sharp lateral reversals.';
+    if (c.pattern === 0 && selected === 1)
+      desc = 'Hold left click and follow a long strafe from wall to wall.';
     if (c.count !== n) desc = desc.replace(/\b(three|six)\b/, String(c.count));
     return `<div class="scene"><div class="bg" style="background-image:url('${backdrop(c.arena)}');${c.arena >= 4 ? 'filter:grayscale(1)' : ''}"></div></div>${header()}
  <main class="home"><div class="hero"><div class="sky-orbs">${field.map(([x, y, size, tilt, sh], k) => `<div class="drone" style="--sz:${size}%;--x:${x}%;--y:${y}%;--tilt:${tilt}deg;--delay:-${k * 2}s;--sh:${sh}cqh"><img alt="" src="${assets.orb}"></div>`).join('')}</div>
- <section class="hero-copy"><div class="eyebrow"><i class="stripes"></i>${types[kind]}</div>
+ <section class="hero-copy"><div class="eyebrow"><i class="stripes"></i>${types[kind]}${moves(selected) ? ' / ' + soft(motionNames[c.pattern] + ' ' + icon('chevron-down'), 'tune', '', 'style-pick', 'aria-label="Choose movement style"') : ''}</div>
  <h1 ${name.length > 9 ? 'style="font-size:min(7.75cqw,13.5cqh)"' : ''}>${name}</h1><p>${desc}</p>
  <div class="meta">${soft(`${c.secs}s`, 'duration', 'timer', '')}<i class="sep"></i>${soft(`${c.count} target${c.count === 1 ? '' : 's'}`, 'tune', 'crosshair', '')}<i class="sep"></i>${soft(difficulty(c), 'tune', 'chart-no-axes-column-increasing', '')}</div>
  <div class="row hero-btns"><button id="start" data-do="play" class="cta">${icon('play')}START RUN <kbd>SPACE</kbd></button>${btn('sliders-horizontal', 'tune', 'Customize drill', 'tune')}</div>
@@ -379,6 +394,7 @@ export function gameUI(host, env) {
       c.cells = Array.from({ length: 35 }, (_, i) => i).filter(() => roll(4) > 0);
       if (c.cells.length < 12) c.cells = [];
     }
+    if (moves(mode) && roll(4) === 0) c.pattern = 2;
     return c;
   }
   const rollCode = () => Math.floor(Math.random() * 1e6);
@@ -392,7 +408,7 @@ export function gameUI(host, env) {
     }
     const c = challenge(Number(v));
     $('#preview').innerHTML =
-      `<div class="box stack"><div class="spread"><h3>${names[c.mode]}</h3>${tag(c.secs + 's')}</div><div class="small">${maps[c.arena]} · ${c.count} target${c.count === 1 ? '' : 's'} · ${Math.round(100 * c.size)}% size · ${Math.round(100 * c.spread)}% spread${c.speed === 1 ? '' : ' · ' + Math.round(100 * c.speed) + '% speed'}</div><p>${modes[c.mode][3]}</p><div class="small gold">Simulated median · ${num(boards.rate(c, 0).median)} pts</div></div>`;
+      `<div class="box stack"><div class="spread"><h3>${names[c.mode]}</h3>${tag(c.secs + 's')}</div><div class="small">${maps[c.arena]}${motionTag(c)} · ${c.count} target${c.count === 1 ? '' : 's'} · ${Math.round(100 * c.size)}% size · ${Math.round(100 * c.spread)}% spread${c.speed === 1 ? '' : ' · ' + Math.round(100 * c.speed) + '% speed'}</div><p>${modes[c.mode][3]}</p><div class="small gold">Simulated median · ${num(boards.rate(c, 0).median)} pts</div></div>`;
   }
   function codes() {
     dialog(
@@ -492,6 +508,7 @@ export function gameUI(host, env) {
     );
   }
   function dialog(id, title, html, cls = '') {
+    clearRoute();
     fadeDialog();
     modal = id;
     stage.inert = true;
@@ -500,6 +517,7 @@ export function gameUI(host, env) {
   }
   function close() {
     if (!modal) return;
+    clearRoute();
     fadeDialog();
     stage.inert = false;
     modal = '';
@@ -580,15 +598,81 @@ export function gameUI(host, env) {
       ),
     );
   }
+  let previewAnimations = [],
+    previewSeed = 1,
+    previewPaused = false;
+  function clearRoute() {
+    for (const animation of previewAnimations) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
+    previewAnimations = [];
+  }
+  function routeEditor() {
+    return `<section class="route-panel">
+ <div class="spread wrap"><span class="label gold">Movement</span><div class="group" role="group" aria-label="Movement style">${motionNames.map((label, i) => soft(label, 'pattern-' + i, '', 'tab')).join('')}</div></div>
+ <div class="route"><div class="route-grid" aria-hidden="true">${all(4, () => '<i></i>')}<img src="${assets.orb}" alt=""></div>
+ ${soft('Pause preview', 'route', '', 'pill')}</div>
+ <div id="movementHint" class="small" aria-live="polite"></div></section>`;
+  }
+  function showRoute() {
+    if (!moves(draft.mode) || !$('#movementHint')) return;
+    clearRoute();
+    const hints = [
+      'Original movement for comparing earlier runs.',
+      'Varied timing and changes of pace. Each target moves independently.',
+      'Shorter commitments and faster changes of pace. Read each turn.',
+    ];
+    $('#movementHint').textContent = hints[draft.pattern];
+    $$('.route-panel .tab').forEach((button, i) => {
+      button.classList.toggle('on', i === draft.pattern);
+      button.setAttribute('aria-pressed', String(i === draft.pattern));
+    });
+    const keyframes = engine.sampleRoute({ ...draft, seed: draft.seed || previewSeed });
+    const toggle = $('[data-do="route"]');
+    const dots = $$('.route-grid > *');
+    for (const [i, el] of dots.entries()) {
+      const trail = dots.length - 1 - i;
+      const animation = el.animate(keyframes, { duration: 10000, delay: trail * 42, fill: 'both' });
+      if (previewPaused) animation.pause();
+      if (!trail)
+        animation.onfinish = () => {
+          toggle.textContent = 'Replay sample';
+        };
+      previewAnimations.push(animation);
+    }
+    toggle.textContent = previewPaused ? 'Play sample' : 'Pause sample';
+  }
+  function toggleRoute() {
+    const main = previewAnimations.at(-1);
+    if (!main) return;
+    previewPaused = main.playState === 'running';
+    if (main.playState === 'finished') showRoute();
+    else {
+      previewAnimations.forEach((animation) => (previewPaused ? animation.pause() : animation.play()));
+      $('[data-do="route"]').textContent = previewPaused ? 'Play sample' : 'Pause sample';
+    }
+  }
+  function turnReport(r) {
+    if (!r.turns || !r.turnTime || r.turnTime >= r.seconds) return '';
+    const after = clamp(r.turnOn / r.turnTime, 0, 1),
+      rest = clamp((r.on - r.turnOn) / (r.seconds - r.turnTime), 0, 1);
+    const bar = (text, n) =>
+      `<div><span>${text}</span><i><b style="width:${n * 100}%"></b></i><strong>${pct(n)}</strong></div>`;
+    return `<div class="turn-stats"><div class="small">${r.turns} lateral turns · Time on target</div>${bar('First 250 ms', after)}${bar('Other time', rest)}</div>`;
+  }
+
   function tune() {
     draft = structuredClone(modeConfig());
     if (!draft.cells.length) draft.cells = Array.from({ length: 35 }, (_, i) => i);
     let m = selected;
+    previewPaused = !env.motion() || eco;
+    previewSeed = nextSeed();
     dialog(
       'tune',
       names[m],
-      `<p>${modes[m][3]}</p><div class="opts">
- ${field('secs', 'Seconds', 'number', 'min="10" max="600"')}${select('arena', 'Arena', maps)}
+      `<p>${modes[m][3]}</p>${moves(m) ? routeEditor() : ''}<div class="opts">
+ ${field('secs', 'Seconds', 'number', 'min="10" max="600"')}${select('arena', 'Arena', maps)}${m === 0 && draft.count === 3 ? select('pattern', 'Opening', ['Classic', 'Shuffled']) : ''}
  ${range('size', 'Target size', 0.4, 2)}${![0, 3, 6, 7, 12, 13, 14, 20, 23].includes(m) ? range('speed', 'Speed', 0.4, 2.5) : ''}
  ${range('spread', 'Spread', 0.45, 1.5)}${single(m) ? '' : field('count', 'Targets', 'number', `min="${[2, 13, 14, 18].includes(m) ? 2 : 1}" max="12"`)}
  ${sw(m) ? range('dwell', 'Charge time', 0.12, 1.5, 0.01, 's') : ''}
@@ -596,9 +680,10 @@ export function gameUI(host, env) {
  ${m === 12 ? range('bpm', 'Beat', 50, 220, 1, ' BPM') : ''}
  ${select('pace', 'Race against', ['Off', 'Median', 'Top 10%', 'Top 1%', ...(bestFor(modeConfig()) || draft.pace === 4 ? ['Personal best'] : [])])}${field('adaptive', 'Adaptive difficulty', 'checkbox')}${field('seed', 'Seed · 0 random', 'number', 'min="0" max="2147483646"')}</div>
  ${m === 0 ? `<div class="rule"></div><div class="spread"><span class="label">Spawn cells</span>${soft('Select all', 'allCells', '', 'ghost')}</div><div class="cells">${cellGrid()}</div>` : ''}
- <div class="rule"></div><p>Adaptive mode changes difficulty every five seconds. A fixed seed repeats the sequence. Race mode shows your points ahead of or behind the selected pace.</p>
+ <div class="rule"></div><p>Seed 0 gives you a fresh run on retry. Enter a seed to repeat a sequence. Adaptive mode adjusts difficulty every five seconds.</p>
  <div class="spread wrap" style="margin-top:calc(1.3 * var(--unit))">${soft('Reset', 'reset', 'rotate-ccw', 'ghost')}<div class="tools">${soft('Save preset', 'preset', 'bookmark')}${action('Apply', 'apply', 'check')}</div></div>`,
     );
+    showRoute();
   }
   function validate() {
     const invalid = $$('input[data-key]').find(
@@ -672,7 +757,7 @@ export function gameUI(host, env) {
       list
         .map(
           ({ r, i }) =>
-            `<div class="spread choice"><div><b>${names[r.config.mode]}</b><div class="small">${new Date(r.date).toLocaleString()} · ${r.config.secs}s</div></div><div class="row"><b class="gold">${num(r.score)}</b><span>${pct(r.acc)}</span>${btn('rotate-ccw', 'repeat-' + i, 'Play these settings')}</div></div>`,
+            `<div class="spread choice"><div><b>${names[r.config.mode]}</b><div class="small">${new Date(r.date).toLocaleString()} · ${r.config.secs}s${motionTag(r.config)}</div></div><div class="row"><b class="gold">${num(r.score)}</b><span>${pct(r.acc)}</span>${btn('rotate-ccw', 'repeat-' + i, 'Play these settings')}</div></div>`,
         )
         .join('')
     );
@@ -715,6 +800,17 @@ export function gameUI(host, env) {
           'Stay engaged',
           'Hold the mouse button through direction changes to avoid losing contact time.',
           1,
+        ];
+      if (
+        r.turns >= 3 &&
+        r.turnTime > 0 &&
+        r.seconds > r.turnTime &&
+        (r.on - r.turnOn) / (r.seconds - r.turnTime) - r.turnOn / r.turnTime > 0.15
+      )
+        return [
+          'Follow the turn',
+          'You lost more contact just after reversals. Try a slower run, then bring the speed back up.',
+          17,
         ];
       if (r.acc < 0.45)
         return [
@@ -778,11 +874,12 @@ export function gameUI(host, env) {
       r.lives <= 0 ? 'Out of lives' : 'Run complete',
       `<div class="stack">${list}<div class="box spread wrap"><div class="row"><span class="loud gold">${num(r.score)}</span><div class="stack" style="gap:calc(.46 * var(--unit))">${r.score > best ? tag('Personal best') : '<span class="label">Run score</span>'}<div class="small">${previous ? `${r.score - previous.score >= 0 ? '+' : ''}${num(r.score - previous.score)} vs last` : 'First result'} · +${r.xp} XP</div></div></div><div class="row wrap">
  ${stat(isHold ? 'On target' : 'Accuracy', pct(r.acc))}${stat(track(m) ? 'Contact' : 'Hits', track(m) ? r.on.toFixed(2) + 's' : num(r.hits))}${stat(isHold ? 'Longest hold' : 'Best chain', isHold ? r.bestHold.toFixed(2) + 's' : '×' + r.combo)}${stat(isHold ? 'Held' : 'Misses', isHold ? r.held.toFixed(2) + 's' : r.misses)}</div></div>
- <div class="results-layout"><div class="box"><h3>Run timeline</h3>${plot(r.graph)}<div class="rule"></div><p class="small">${r.seconds.toFixed(1)}s · ${maps[c.arena]} · ${difficulty(c)}${c.adaptive ? ' · Ended at ' + Math.round(r.finalScale * 100) + '%' : ''}${r.fps ? ' · ' + Math.round(r.fps) + ' FPS' : r.frames ? ' · ' + Math.round(r.frames / r.seconds) + ' avg FPS' : ''}</p></div>
+ <div class="results-layout"><div class="box"><h3>Run timeline</h3>${plot(r.graph)}<div class="rule"></div><p class="small">${r.seconds.toFixed(1)}s · ${maps[c.arena]} · ${difficulty(c)}${motionTag(c)}${c.adaptive ? ' · Ended at ' + Math.round(r.finalScale * 100) + '%' : ''}${r.fps ? ' · ' + Math.round(r.fps) + ' FPS' : r.frames ? ' · ' + Math.round(r.frames / r.seconds) + ' avg FPS' : ''}</p>${turnReport(r)}</div>
  <div class="box"><h3>${isHold ? 'Tracking' : 'Click'} map</h3>${scatter(r.shots)}<div class="small">Center error · ${(isHold ? r.on > 0 : r.hits) ? Math.round(r.meanError * 100) + '% of radius' : '—'}<br>${isHold ? 'Sampled at 20 Hz' : c.count === 1 ? 'Median hit delay · ' + (deltas.length ? deltas[Math.floor(deltas.length / 2)] + ' ms' : '—') : `${r.expired} expired · ${(r.hits / r.seconds).toFixed(2)} hits/s`}</div></div>
  <div class="box stack"><button data-do="boards" class="ranking-link">${boards.widget(c, r.score)}${icon('trophy')}</button><div class="small">${c.challengePace ? 'Simulated P' + c.challengePace + ' · ' : ''}${c.goal ? (r.score >= c.goal ? 'Goal cleared · ' : 'Goal missed · ') + num(c.goal) + ' pts' : 'Median · ' + num(boards.rate(c, 0).median) + ' pts'}</div><div style="border-top:1px solid var(--line);padding-top:calc(1 * var(--unit))"><b>${advice[0]}</b><p class="small" style="margin:calc(.45 * var(--unit)) 0 calc(.85 * var(--unit))">${advice[1]}</p>${soft(names[advice[2]], 'select-' + advice[2], 'arrow-right', 'pill')}</div></div></div>
  <div class="spread wrap"><span class="small">${c.code ? 'Challenge ' + esc(c.code) + ' · ' : ''}Seed ${c.seed} · ${isHold ? 'Hold left click' : 'Click'} · ${esc(r.input || 'Mouse')}</span><div class="tools">${soft('Customize', 'editRun', 'sliders-horizontal')}${soft('Replay', 'replay', 'rewind')}${action('Race median', 'race', 'timer')}</div></div></div>`,
       soft('Training', 'home', 'arrow-left') +
+        (c.shuffle ? soft('Same seed', 'same', 'rotate-ccw') : '') +
         (activeList && queueAt + 1 < activeList.seq.length
           ? action('Next drill', 'continue', 'skip-forward')
           : action('Run again', 'retry', 'rotate-ccw')),
@@ -796,14 +893,14 @@ export function gameUI(host, env) {
     exit: () => leave(),
     replayEnd: () => endReplay(),
   };
-  function play(cfg) {
+  function play(cfg, same = false) {
     if (held) return;
     close();
     live = true;
     paused = false;
     replaying = false;
     hasReplay = false;
-    run = config(cfg);
+    run = config(cfg, same);
     try {
       engine.start(run, hooks);
     } catch (e) {
@@ -815,6 +912,7 @@ export function gameUI(host, env) {
     if (!live || replaying) return;
     live = paused = false;
     hasReplay = true;
+    if (summary.seed) run.seed = summary.seed;
     const xp =
       summary.score > 0 ? Math.max(1, Math.round(summary.seconds * 0.8 + summary.acc * summary.seconds)) : 0;
     const r = { ...summary, score: Math.floor(summary.score), date: Date.now(), config: run, xp };
@@ -841,7 +939,7 @@ export function gameUI(host, env) {
     dialog(
       'pause',
       replaying ? 'Replay paused' : 'Run paused',
-      `<div class="stack"><p>${names[run.mode]} · ${maps[run.arena]}</p>${action('Resume', 'resume')}${!replaying ? soft('Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
+      `<div class="stack"><p>${names[run.mode]}${motionTag(run)} · ${maps[run.arena]}</p>${action('Resume', 'resume')}${!replaying ? soft(run.shuffle ? 'Restart with new seed' : 'Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
       'slim',
     );
   }
@@ -917,7 +1015,10 @@ export function gameUI(host, env) {
         onPlay: (i, c) => {
           if (c)
             save.tweaks[i] = Object.fromEntries(
-              [...Object.keys(defaults), 'mode'].map((k) => [k, c[k] ?? defaults[k]]),
+              [...Object.keys(defaults), 'mode'].map((k) => [
+                k,
+                k === 'seed' && c.shuffle ? 0 : (c[k] ?? defaults[k]),
+              ]),
             );
           choose(i);
         },
@@ -985,13 +1086,26 @@ export function gameUI(host, env) {
       case 'retry':
         play(run);
         break;
+      case 'same':
+        play(run, true);
+        break;
+      case 'pattern':
+        draft.pattern = i;
+        showRoute();
+        break;
+      case 'route':
+        toggleRoute();
+        break;
       case 'repeat':
         activeList = null;
-        play({ ...save.runs[i].config, ...save.settings, arena: save.runs[i].config.arena });
+        play(
+          { pattern: 0, ...save.runs[i].config, ...save.settings, arena: save.runs[i].config.arena },
+          true,
+        );
         break;
       case 'editRun':
         save.tweaks[run.mode] = Object.fromEntries(
-          [...Object.keys(defaults), 'mode'].map((k) => [k, run[k]]),
+          [...Object.keys(defaults), 'mode'].map((k) => [k, k === 'seed' && run.shuffle ? 0 : run[k]]),
         );
         choose(run.mode);
         tune();
@@ -1207,6 +1321,7 @@ export function gameUI(host, env) {
     draft[k] = v;
     if (a.type === 'range')
       a.nextElementSibling.textContent = (a.dataset.unit === '%' ? Math.round(100 * v) : v) + a.dataset.unit;
+    if (modal === 'tune' && ['speed', 'seed', 'spread', 'size'].includes(k)) showRoute();
     if (modal === 'settings') sample();
   }
   function keydown(e) {
@@ -1249,6 +1364,7 @@ export function gameUI(host, env) {
     setState(h, e, v) {
       held = h;
       eco = e;
+      if ((held || eco) && previewAnimations.at(-1)?.playState === 'running') toggleRoute();
       if (v != null) save.settings.volume = v;
       if (h && engine?.active) engine.pause();
     },
@@ -1256,6 +1372,7 @@ export function gameUI(host, env) {
       if (engine?.active) engine.pause();
     },
     dispose() {
+      clearRoute();
       engine?.destroy();
       clearTimeout(noticeTimer);
       if (typeof boardDispose === 'function') boardDispose();

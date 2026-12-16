@@ -19,7 +19,18 @@ export async function checkStratos(page: Page) {
   await code.fill('001226');
   assert.equal(await dialog.locator('#preview').innerText(), first);
   await action('close').click();
+  await action('select-17').click();
+  await action('tune').click();
+  assert.equal(await action('pattern-1').getAttribute('aria-pressed'), 'true');
+  await action('pattern-2').click();
+  assert.equal(await dialog.locator('.route img').count(), 1);
+  await action('apply').click();
+  assert.match(await dialog.locator('.style-pick').innerText(), /evasive/i);
+  await action('library').click();
   await action('select-0').click();
+  await action('tune').click();
+  await dialog.getByLabel('Opening').selectOption('0');
+  await action('apply').click();
   await action('settings').click();
   await dialog.getByLabel('Direct cursor').check();
   await action('apply').click();
@@ -31,7 +42,7 @@ export async function checkStratos(page: Page) {
   const clickTarget = async () => {
     const area = await canvas.boundingBox();
     assert.ok(area);
-    // The opening pattern has targets 1.6 units either side of center at depth 10.
+    // The Classic opening has three known cells at depth 10.
     const x = area.width / 2;
     const y = area.height / 2;
     const f = x / Math.tan((103 * Math.PI) / 360);
