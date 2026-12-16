@@ -6,7 +6,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { restoreThread } from '../apps/desktop/src/updateWindow.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
+import { reviewShots } from './review-shot.ts';
 
+const shot = reviewShots(process.env.HIVE_TIMELINE_SHOTS);
 const browser = await chromium.launch({ args: ['--disable-gpu'] });
 try {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-timeline-'));
@@ -140,9 +142,13 @@ try {
     assert.deepEqual(app.threads()[0].messages.slice(0, before.length), before);
     let checkingAccounts = true;
     let recovery = true;
+    let updating = true;
     await page.route('**/api/state', async (route) => {
       const response = await route.fetch();
       const snapshot = await response.json();
+      // Keep dispatch paused on the host while exercising each startup
+      // state. The update hold takes precedence over the load countdown.
+      if (!updating) delete snapshot.service.update;
       if (recovery)
         snapshot.threads[0].reason = 'recovering from pressure: 2 of 4 clear samples over 5s of 20s';
       await route.fulfill({ json: { ...snapshot, checkingAccounts: !recovery && checkingAccounts } });
@@ -152,6 +158,11 @@ try {
     // notice as the countdown, separate from a later queued follow-up.
     await page.goto(app.origin + '#' + id);
     const notice = page.locator('.queue-status');
+    await notice.getByText('Hive will start queued work after the update.').waitFor();
+    assert.ok(await notice.getByRole('button', { name: 'Start now' }).isDisabled());
+    assert.equal(await notice.getByRole('button', { name: 'Start anyway' }).count(), 0);
+    updating = false;
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await notice.getByText('Load is back to normal. Starting in about 15s.').waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.getByText('Resuming after update', { exact: true }).count(), 1);
@@ -183,10 +194,7 @@ try {
         );
       });
       assert.ok(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth));
-      await page.screenshot({
-        path: join(tmpdir(), 'hive-resume-' + width + '.png'),
-        animations: 'disabled',
-      });
+      await shot('hive-resume-' + width, page);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     recovery = false;
@@ -201,7 +209,7 @@ try {
     assert.equal(await log.getByText('/approval finish my task', { exact: true }).count(), 1);
     assert.deepEqual(await log.locator('.queued-text').allTextContents(), ['Follow up later']);
     assert.equal(await page.locator('.bottom').evaluate((el) => el.hasAttribute('inert')), true);
-    await page.screenshot({ path: join(tmpdir(), 'hive-timeline-restoring.png') });
+    await shot('hive-timeline-restoring', page);
     const midCollapse = await page.evaluateHandle(() => {
       const frames: number[] = [];
       document.addEventListener('transitionrun', (event) => {

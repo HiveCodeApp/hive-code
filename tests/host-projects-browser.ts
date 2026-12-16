@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ownerBrowser, shot } from './owner-browser.ts';
+import { openDialog, ownerBrowser, shot } from './owner-browser.ts';
 import {
   hostProjectRequest,
   projectRoute,
@@ -91,8 +91,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   for (const { id } of compact)
     await page.locator(`[data-thread-id="${id}"]`).getByRole('img', { name: 'Needs approval' }).waitFor();
   assert.equal(await page.locator('[data-remote]').getByRole('img', { name: 'Needs approval' }).count(), 2);
-  await button('Projects').click();
-  await shot(page, 'projects-midway', true);
+  await openDialog(page, button('Projects'), 'projects-midway');
   await page.getByText('Running · 1 working · 2 waiting').waitFor();
   await shot(page, 'projects');
   waiting = 3;
@@ -126,6 +125,9 @@ await ownerBrowser(async (page, origin, unlock) => {
     paths.filter((p) => !p.startsWith('/api/p/') && !['/api/unlock', '/api/host-projects'].includes(p)),
     [],
   );
+  // Finish the new-thread transition before switching the viewport and
+  // motion preference for the independent narrow layout check.
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ownerBrowser, shot } from './owner-browser.ts';
+import { openDialog, ownerBrowser, shot } from './owner-browser.ts';
 import { secretAction, type SecretRequest } from '../packages/contracts/src/secrets.ts';
 
 await ownerBrowser(async (page, origin, unlock) => {
@@ -89,8 +89,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Clear draft').click();
   assert.equal(await message.inputValue(), '');
   await shot(page, 'request');
-  await button('Review keys').click();
-  await shot(page, 'keys-midway', true);
+  await openDialog(page, button('Review keys'), 'keys-midway');
   const save = page.getByLabel('Save for this project');
   await save.waitFor();
   assert.equal(await save.isChecked(), false);
@@ -112,6 +111,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Settings').click();
   await button('Project context').click();
   await button('Forget WEATHER_KEY').waitFor();
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
   await shot(page, 'saved-keys');
   await button('Forget WEATHER_KEY').click();
   await button('Forget WEATHER_KEY').waitFor({ state: 'detached' });
