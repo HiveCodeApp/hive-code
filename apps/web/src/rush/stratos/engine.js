@@ -61,13 +61,13 @@ export function createEngine(surface, scope, viewport, face) {
     game = null;
     replaying = false;
   }
-  function pause() {
+  function pause(reason) {
     if (!running()) return;
     state = 'paused';
     epoch++;
     detach();
     game.down = game.contact = false;
-    hooks.pause?.();
+    hooks.pause?.(reason);
   }
   function endReplay() {
     stop();
@@ -83,11 +83,10 @@ export function createEngine(surface, scope, viewport, face) {
     hooks.input?.(value);
   }
   function onLockChange() {
-    if (!running() || replaying) return;
+    if (!running() || replaying || direct) return;
     if (hasLock()) {
-      direct = false;
       locked = true;
-      if (input === 'Direct aim') setInput('Pointer lock');
+      if (input !== 'Raw mouse input') setInput('Pointer lock');
     } else if (locked) {
       locked = false;
       pause();
@@ -97,45 +96,50 @@ export function createEngine(surface, scope, viewport, face) {
     const canvas = renderer.game,
       request = epoch;
     locked = false;
-    direct = true;
-    setInput('Direct aim');
-    if (
-      game.c.direct ||
-      !renderer.sky ||
-      !canvas.requestPointerLock ||
-      window.matchMedia?.('(pointer: coarse)').matches
-    )
-      return;
-    if (hasLock()) {
-      locked = true;
-      direct = false;
-      setInput('Pointer lock');
-      return;
+    const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    direct = game.c.direct || touchOnly;
+    if (direct) return setInput('Direct aim');
+    setInput('Capturing mouse');
+    if (hasLock()) return onLockChange();
+    function failed() {
+      if (request === epoch && !hasLock()) pause('capture');
     }
     async function acquire(raw) {
+      let precise = false;
       try {
         const result = raw
           ? canvas.requestPointerLock({ unadjustedMovement: true })
           : canvas.requestPointerLock();
-        const precise = raw && !!result?.then;
-        if (result?.then) await result;
-        if (request !== epoch) {
-          if (!running() && hasLock()) document.exitPointerLock?.();
-          return;
-        }
-        if (hasLock()) {
-          locked = true;
-          direct = false;
-          setInput(precise ? 'Raw mouse input' : 'Pointer lock');
+        if (result?.then) {
+          precise = raw;
+          await result;
+        } else {
+          // Event-only implementations can still grant a request after we pause.
+          await new Promise((resolve) => {
+            const done = () => {
+              document.removeEventListener('pointerlockchange', done);
+              document.removeEventListener('pointerlockerror', done);
+              resolve();
+            };
+            document.addEventListener('pointerlockchange', done);
+            document.addEventListener('pointerlockerror', done);
+          });
         }
       } catch (e) {
         if (request !== epoch) return;
         if (raw && e?.name !== 'SecurityError') return acquire(false);
-        direct = true;
-        setInput('Direct aim');
+        throw e;
       }
+      if (request !== epoch) {
+        if ((!running() || replaying || direct) && scope.pointerLockElement === canvas)
+          document.exitPointerLock();
+        return;
+      }
+      if (!hasLock()) return failed();
+      locked = true;
+      setInput(precise ? 'Raw mouse input' : 'Pointer lock');
     }
-    acquire(true);
+    acquire(true).catch(failed);
   }
   function local(e) {
     const rect = renderer.game.getBoundingClientRect();
@@ -156,7 +160,7 @@ export function createEngine(surface, scope, viewport, face) {
     if (!running()) return;
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     lastTime = Math.max(now, lastTime);
-    if (renderer.loading) return;
+    if (renderer.loading || (!replaying && !direct && !hasLock())) return;
     if (elapsed > 0.75) {
       if (!countdown) pause();
       return;
@@ -230,6 +234,7 @@ export function createEngine(surface, scope, viewport, face) {
       }
       return;
     }
+    if (!direct && !hasLock()) return;
     if (direct && renderer.pauseHit(p.x, p.y)) {
       pause();
       return;

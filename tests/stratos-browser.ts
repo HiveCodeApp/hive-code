@@ -20,14 +20,62 @@ export async function checkStratos(page: Page) {
   assert.equal(await dialog.locator('#preview').innerText(), first);
   await action('close').click();
   await action('select-0').click();
+  const canvas = dialog.locator('#game');
+  const locked = () => canvas.evaluate((el) => (el.getRootNode() as ShadowRoot).pointerLockElement === el);
+  // A rejected request must pause the run instead of silently switching to a free desktop cursor.
+  await page.evaluate(() => {
+    const request = Element.prototype.requestPointerLock;
+    Element.prototype.requestPointerLock = () => {
+      Element.prototype.requestPointerLock = request;
+      return Promise.reject(new DOMException('Capture denied', 'SecurityError'));
+    };
+  });
+  await action('play').click();
+  await dialog.getByText(/Could not capture the mouse/).waitFor();
+  await button('Resume').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  assert.ok(await locked());
+  await page.mouse.move(1, 1);
+  await page.mouse.move(1279, 799);
+  assert.ok(await locked());
+  await page.keyboard.press('Escape');
+  await button('Resume').waitFor();
+  assert.ok(!(await locked()));
+  await button('Resume').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  await page.evaluate(() => document.exitPointerLock());
+  await button('Leave run').click();
+
+  await page.setViewportSize({ width: 960, height: 560 });
   await action('settings').click();
+  const settings = dialog.locator('#layer .settings');
+  const apply = action('apply');
+  const dpi = settings.getByLabel('Mouse DPI');
+  const saved = await dpi.inputValue();
+  assert.ok(!(await apply.isVisible()));
+  await dpi.fill(String(Number(saved) * 2));
+  await apply.waitFor();
+  assert.ok(await settings.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollTop === 0));
+  await dpi.fill(saved);
+  await apply.waitFor({ state: 'hidden' });
   await dialog.getByLabel('Direct cursor').check();
-  await action('apply').click();
+  const footerTop = () =>
+    settings.locator('.settings-actions').evaluate((el) => el.getBoundingClientRect().top);
+  const top = await footerTop();
+  await settings.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert.ok(Math.abs((await footerTop()) - top) < 1);
+  await settings.evaluate((el) => (el.scrollTop = 0));
+  // Locator.click scrolls automatically. Hit the visible button with the mouse instead.
+  const rect = await apply.boundingBox();
+  assert.ok(rect);
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await settings.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await action('duration').click();
   await action('seconds-10').click();
   await action('play').click();
-  const canvas = dialog.locator('#game');
   await canvas.waitFor();
+  assert.ok(!(await locked()));
   const clickTarget = async () => {
     const area = await canvas.boundingBox();
     assert.ok(area);

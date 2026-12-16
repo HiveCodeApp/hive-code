@@ -30,7 +30,10 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
   throw e;
 });
 async function testArcade() {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: !process.argv.includes('--stratos'),
+  });
   const issues: string[] = [];
   page.on('pageerror', (e) => issues.push(e.message));
   page.setDefaultTimeout(12000);
@@ -119,7 +122,9 @@ async function testArcade() {
     const { checkStratos } = await import('./stratos-browser.ts');
     await checkStratos(page);
     assert.deepEqual(issues, []);
-    console.log('Stratos passed its drill library, aiming, pause, dock, results, replay and simulated standings');
+    console.log(
+      'Stratos passed its library, settings, mouse capture, aiming, pause, dock, results and replay checks',
+    );
     return;
   }
   if (process.argv.includes('--rhythm')) {
