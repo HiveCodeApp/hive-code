@@ -1,3 +1,4 @@
+import { allowPointerLock } from '../pointer';
 import type { ArcadeSound } from '../sound';
 import { AimRun, type Mode } from './run';
 import { mouseScale, validMouse, type MouseSettings } from './sensitivity';
@@ -132,7 +133,7 @@ export function play(
     sensitivity = mouseScale(match.mouse).sensitivity;
     match.phase = 'ready';
     match.countdown = resume ? 1 : 2;
-    match.direct = touch || !canvas.requestPointerLock;
+    match.direct = touch || !allowPointerLock || !canvas.requestPointerLock;
     if (match.direct) Object.assign(view, center());
     aim(0, 0, !match.direct);
     canvas.focus({ preventScroll: true });

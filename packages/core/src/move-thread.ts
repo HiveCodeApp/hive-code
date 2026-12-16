@@ -56,6 +56,7 @@ function arriving(source: Thread, target: MoveTarget): Thread {
     'reportedEffort',
     'scratch',
     'scratchHistory',
+    'drainHistory',
     'isolated',
     'workspaceInputs',
     'specialistVersion',

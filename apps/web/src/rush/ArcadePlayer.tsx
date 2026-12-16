@@ -27,6 +27,7 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
+import { allowPointerLock } from './pointer';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
 import type { DraftVideo, Game, GameProps, Player, RollModule } from './games/player';
@@ -249,6 +250,21 @@ export function ArcadePlayer({
     if (held) sound.stop();
     else if (open && selected && selected.slot.game.template === 'bundled') sound.enable();
   }, [held, open, selected, sound]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // A pending request can arrive after the old game's listeners are gone.
+    const release = () => {
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+    if (!allowPointerLock || !selected?.usesPointerLock || held) {
+      release();
+      document.addEventListener('pointerlockchange', release);
+    }
+    return () => {
+      document.removeEventListener('pointerlockchange', release);
+      release();
+    };
+  }, [open, selected, held]);
   useLayoutEffect(() => {
     if (!open) return;
     const quiet = () => sound.stop();

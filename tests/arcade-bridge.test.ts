@@ -116,7 +116,10 @@ test('one isolated window admits only its own document, local assets and focused
   assert.equal(child.blocked('https://example.org/assets/game.js', 'script'), true);
   assert.equal(child.permission(child.webContents, 'media', origin, { isMainFrame: true }), false);
   assert.equal(child.permission(child.webContents, 'pointerLock', origin, { isMainFrame: false }), false);
-  assert.equal(child.permission(child.webContents, 'pointerLock', origin, { isMainFrame: true }), true);
+  assert.equal(
+    child.permission(child.webContents, 'pointerLock', origin, { isMainFrame: true }),
+    process.platform !== 'win32',
+  );
   child.action('ready', { url: page });
   await Promise.resolve();
   assert.equal(child.focuses, 0);

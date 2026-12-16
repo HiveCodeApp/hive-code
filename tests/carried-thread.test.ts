@@ -19,7 +19,7 @@ import { until } from './library-fixture.ts';
 type Run = Parameters<ConstructorParameters<typeof Engine>[0]['run']>[0] & { finish: () => void };
 const mail = 'owner@example.test';
 
-function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>) {
+function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>, drain?: string[]) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-carried-'));
   const runs: Run[] = [];
   const engine = new Engine({
@@ -28,6 +28,7 @@ function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>)
     available: ['codex', 'claude'],
     autoTitles: () => false,
     parallelShared: () => true,
+    drainage: () => (drain ? { order: { codex: drain } } : null),
     blocked: () => null,
     connected: (provider, id) => !!id && accounts[id] === provider,
     run: (input) =>
@@ -225,4 +226,34 @@ test('what one account said never reaches another one, and grants stay home', ()
   });
   assert.deepEqual(kept.personal, { skip: true });
   assert.equal(kept.contextPending, undefined);
+});
+
+test('account drainage leaves a held chat alone and a moved one on its account', async (t) => {
+  const [a, b, other] = [randomUUID(), randomUUID(), randomUUID()];
+  const first = [a];
+  const old = machine(t, { [a]: 'codex', [other]: 'codex' }, first);
+  const next = machine(t, { [b]: 'codex', [other]: 'codex' }, [other, b]);
+  const id = old.command({ kind: 'create', provider: 'codex', accountId: a, prompt: 'Build the shed' });
+  (await until(() => old.runs[0])).finish();
+  await until(() => old.thread(id).status === 'idle');
+  old.command({ kind: 'sleep', id, at: Date.now() + 3600000 });
+  old.command({ kind: 'send', id, prompt: 'Now the roof', mode: 'queue' });
+  await old.engine.hold(id);
+  first.unshift(other);
+  old.engine.tick();
+  assert.equal(old.thread(id).accountId, a);
+
+  next.engine.receive(
+    arrivingThreads(old.copy(id), {
+      accountId: (_, wanted) => (wanted ? b : undefined),
+      note: note(),
+      isolated: false,
+      scratch: false,
+    }),
+    [],
+  );
+  if (next.thread(id).status !== 'queued') next.command({ kind: 'resume', id });
+  const run = await until(() => next.runs[0]);
+  assert.equal(run.accountId, b);
+  assert.match(run.prompt, /Build the shed/);
 });
