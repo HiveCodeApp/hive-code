@@ -998,6 +998,7 @@ pre {
 }
 .queued-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   color: var(--muted);
   gap: 5px;
@@ -1012,8 +1013,27 @@ pre {
 .queued-actions button:first-of-type {
   margin-left: auto;
 }
-.queued-actions button:has(+ button) {
+.queued-actions .task-hardware {
   color: var(--accent-text);
+}
+.queued-actions .queue-steer {
+  color: var(--accent-text);
+  font-weight: 560;
+  white-space: nowrap;
+}
+.queued-actions .queue-steer svg,
+.queued-actions .queue-steer[aria-disabled] {
+  color: var(--muted);
+}
+.queued-actions .queue-steer[aria-disabled] {
+  cursor: help;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .queued-actions .queue-steer {
+    transition:
+      color 160ms ease-out,
+      background-color 160ms ease-out;
+  }
 }
 .queued-text {
   max-height: 18dvh;

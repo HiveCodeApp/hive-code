@@ -30,7 +30,7 @@ import { scheduleChoice } from './SchedulePanel';
 import { placeTask } from '../../../packages/contracts/src/task-placement.ts';
 import { pairedTask } from './PairedTask';
 import { RoutePreview, TaskHardware } from './TaskHardware';
-import { needsHardwareCheck, type ComputeChoice } from '../../../packages/contracts/src/compute.ts';
+import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
 import { useSidebarProjects } from './sidebarProjects';
 import { Dropdown } from './Dropdown';
@@ -38,7 +38,7 @@ import { scratchProject, type ProjectThread } from '../../../packages/contracts/
 import { RenameThread, ThreadTitle } from './ThreadTitle';
 import { ProjectPicker } from './ProjectPicker';
 import { TimeDialog, type Schedule } from './TimeDialog';
-import { QueueStatus, RemoteStatus, ThreadStatus } from './ThreadStatus';
+import { QueueStatus, RemoteStatus, SteerButton, ThreadStatus } from './ThreadStatus';
 import { ContextMeter, CompactionNotice } from './ContextMeter';
 import { ChatAlerts, ChatNotice, ConnectionNotice } from './ChatNotice';
 import {
@@ -249,6 +249,7 @@ const HistoryRow = memo(function HistoryRow({
   dictating: boolean;
   modelRevision?: number;
 }) {
+  if (!('events' in m) && m.role === 'assistant' && !m.text && !streaming) return null;
   return 'events' in m ? (
     <ToolActivity group={m} />
   ) : m.role === 'system' ? (
@@ -722,7 +723,14 @@ function App() {
   const queueLayout = useEffectEvent((next: Snapshot) => {
     const thread = next.threads.find((x) => x.id === selected);
     const head = thread?.status === 'queued' && thread.queue[0];
-    return head && [head.id, head.priority, thread.reason];
+    return thread?.queue.length
+      ? [
+          thread.queue.map((q) => q.id),
+          head && [head.priority, thread.reason],
+          thread.canSteer,
+          thread.waitFor,
+        ]
+      : undefined;
   });
   // Another snapshot can arrive after a move is scheduled but before React
   // commits it. Keep both in the same transition so the newer one can't
@@ -1196,7 +1204,7 @@ function App() {
         return;
       }
       const target =
-        slot === undefined
+        slot === undefined && command.kind !== 'steerWaiting'
           ? undefined
           : draftTarget(
               'id' in command ? state.threads.find((thread) => thread.id === command.id) : undefined,
@@ -2612,24 +2620,13 @@ function App() {
                             ? 'Goal iteration ' + q.progress.iteration
                             : 'Queued'}
                         {queuedHardware(t, q)}
-                        {t.active &&
-                          !q.attachments?.length &&
-                          (!q.requireAsk || t.active.permission === 'ask') &&
-                          t.canSteer &&
-                          ['running', 'approval'].includes(t.status) &&
-                          (q.kind === 'review' ||
-                            (q.kind === 'chat' &&
-                              !needsHardwareCheck(q, t.lastCompute?.intent, q.displayIntent))) && (
-                            <button
-                              disabled={!online || pending}
-                              data-tip="Send this message to the current turn now"
-                              onClick={() =>
-                                send({ kind: 'steerQueued', id: t.id, item: q.id, turn: t.active!.id })
-                              }
-                            >
-                              <CornerDownRight size={14} /> Steer
-                            </button>
-                          )}
+                        <SteerButton
+                          thread={t}
+                          item={q}
+                          disabled={!online || pending}
+                          send={send}
+                          explain={fail}
+                        />
                         {removeQueued(t, q)}
                       </div>
                       {/* The interrupted request is already in the conversation. */}
@@ -2638,7 +2635,7 @@ function App() {
                           {q.attachments?.length ? (
                             <AttachedText text={q.prompt} files={q.attachments} />
                           ) : (
-                            q.prompt
+                            (q.wake ?? q.prompt)
                           )}
                         </div>
                       )}

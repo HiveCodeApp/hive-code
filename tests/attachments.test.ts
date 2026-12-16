@@ -106,6 +106,69 @@ test('files exist for the current turn only and resolve outside prefixed context
   );
 });
 
+test('a queued steer sends images, text and temporary files once and keeps their chat references', async (ctx) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hive-steer-files-'));
+  const received: InputPart[][] = [];
+  const engine = new Engine({
+    db: join(dir, 'state.db'),
+    cwd: dir,
+    available: ['codex'],
+    blocked: () => null,
+    run: async ({ onSteer, signal }) => {
+      onSteer(async (_message, parts) => {
+        received.push(parts!);
+      });
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+    },
+  });
+  ctx.after(async () => {
+    await engine.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const id = engine.command(randomUUID(), { kind: 'create', provider: 'codex', prompt: 'Start' });
+  engine.tick();
+  const pdf = { marker: '[File 3]', name: 'guide.pdf', data: Buffer.from('%PDF-1.5').toString('base64') };
+  engine.command(randomUUID(), {
+    kind: 'send',
+    mode: 'queue',
+    id,
+    prompt: prompt + ' Check ' + pdf.marker,
+    attachments: [png, note, pdf],
+  });
+  const t = engine.list[0];
+  const [item] = t.queue;
+  const steer = { kind: 'steerQueued', id, item: item.id, turn: t.active!.id } as const;
+  const key = randomUUID();
+  engine.command(key, steer);
+  engine.command(key, steer);
+  await nextTick();
+  assert.equal(received.length, 1);
+  const [text, label, image, document] = received[0];
+  assert.ok(text.type === 'text' && text.text.includes('Example [Image 1] in document'));
+  assert.deepEqual(label, { type: 'text', text: ' then see [Image 1]' });
+  assert.deepEqual(image, { type: 'image', mime: 'image/png', data: png.data });
+  assert.ok(document.type === 'text');
+  const path = JSON.parse(document.text.split('during this turn at ')[1].trim().slice(0, -1));
+  assert.equal(readFileSync(path, 'utf8'), '%PDF-1.5');
+  assert.equal(t.queue.length, 0);
+  assert.deepEqual(t.messages.find((m) => m.text.startsWith('Steer: '))?.attachments, item.attachments);
+  assert.ok(!JSON.stringify(engine.snapshotThreads()).includes(png.data));
+  engine.command(randomUUID(), { kind: 'send', id, mode: 'queue', prompt: png.marker, attachments: [png] });
+  const unavailable = t.queue[0];
+  const file = unavailable.attachments![0];
+  const fileId = file.id;
+  file.id = randomUUID();
+  assert.throws(() => engine.command(randomUUID(), { ...steer, item: unavailable.id }), /still queued/);
+  assert.equal(t.queue[0].id, unavailable.id);
+  assert.equal(received.length, 1);
+  file.id = fileId;
+  engine.command(randomUUID(), { kind: 'stop', id });
+  await nextTick();
+  assert.equal(existsSync(path), false);
+  assert.equal(engine.attachment(fileId), undefined);
+  for (const file of item.attachments!) assert.ok(engine.attachment(file.id));
+});
+
 test('invalid attachment commands fail before mutating the thread', async (ctx) => {
   const engine = new Engine({
     db: ':memory:',

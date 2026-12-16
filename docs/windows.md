@@ -75,7 +75,7 @@ Place the cursor in **Message** and press **Ctrl+V**, click the paperclip or dro
 
 Hive sends PNG, JPEG and WebP images as image inputs in message order. It inserts UTF-8 text files inline up to a shared 128 KiB budget. Other files get a temporary local path at the reference for the provider to inspect during that turn. Model support, file limits and tool permissions vary. The local demo displays attachments without interpreting them.
 
-You can attach up to eight nonempty files totaling 12 MB per message. Follow-ups with files wait for the next turn. Paired-computer handoff and live steering accept text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
+You can attach up to eight nonempty files totaling 12 MB per message. Queued follow-ups keep their files when you steer them. Paired-computer handoff accepts text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
 
 ## Connect accounts
 
@@ -103,7 +103,7 @@ Each identified subagent has one row in the turn. Its provider logo, name, elaps
 
 The timer stops when the provider reports completion. **Turn ended** means Hive received no final status. Older chats group anonymous activity by provider and request because they lack individual agent IDs. Hive can only show messages it recorded.
 
-Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Click **Steer** above that message to send it into the current turn when the provider supports live steering.
+Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above that message to send it to the running agent. If the agent is waiting for another thread, this ends the wait and runs your message first.
 
 ## Update from Hive
 
@@ -139,7 +139,7 @@ Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work i
 
 ## Work on independent changes
 
-A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread is told [what the others are changing](coordination.md) and can wait for another thread to finish. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
+A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread sees [what the others are changing](coordination.md). Threads in separate checkouts can edit the same files in parallel. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
 
 ## Play while agents work
 
