@@ -23,7 +23,7 @@ export type ProjectThread = Pick<
 export type ProjectThreads = {
   /** Every saved project, then scratch, whose ID is `scratch`. */
   projects: { id: string; name: string; current: boolean }[];
-  /** Leads from the other projects, newest first. The open project's are in its snapshot. */
+  /** Leads from the other projects and copies from other computers, newest first. The open project's are in its snapshot. */
   threads: ProjectThread[];
 };
 export const scratchProject = 'scratch';

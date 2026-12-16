@@ -36,7 +36,23 @@ Each host keeps copies of the other hosts' chats in `library.sqlite`. While a se
 - A project set to **Keep on this PC** is never offered. Turning it on removes the copies already made.
 - Projects match by their GitHub repository. Others show up under their own name.
 
-A checkpoint holds a chat's files at the end of its last turn: its commits and its uncommitted changes, without ignored files. It is a Git commit under `refs/hive/checkpoints/`, sent as a bundle that leaves out what the other side already has.
+`library.sqlite` also records which chats moved away and which projects stay on this PC. If it can't be read, Hive doesn't start, because two computers could then run the same chat. The routes and limits are in [library.ts](../packages/contracts/src/library.ts).
+
+**What a copy has.** Only the fields listed in `threadCopy` travel, so a new field stays on its computer until it is added there. That covers the messages, queued messages, schedule, team and labels. Nothing in a copy can be answered, stopped or retried: a chat that was working or waiting for approval is shown as stopped, with a line that says so. An agent's chat travels with its lead. A chat of more than 64 MB of text isn't copied.
+
+**How often.** The desktop offers each list every 3 seconds, or every 30 when nothing changed. A finished turn is copied at the next look. A chat with a turn in progress is copied at most every 15 seconds. Chats go before files. After an error the pauses grow to 30 seconds, and something one side refuses is tried less and less often without holding up the rest. What already arrived is never sent again.
+
+**What a host refuses.** A host can only offer chats under the ID it connected with. It can't replace a chat that the receiving host owns, whatever epoch it claims. Two hosts that claim the same epoch don't replace each other, and the first copy stays.
+
+A checkpoint holds a chat's files at the end of its last turn: its commits and its uncommitted changes, without ignored files. It is a Git commit under `refs/hive/checkpoints/<chat>`, sent as a bundle that leaves out what the other side already has.
+
+- Hive takes it shortly after the turn ends, at low priority, with a temporary index. The real index, HEAD, branches and files stay as they are. Hooks, filters such as Git LFS, and signing don't run.
+- Files over 25 MB, unreadable files, [env files and key files](../packages/core/src/secrets.ts) are left out and named in the commit message. A private file that is already committed keeps its committed version.
+- Other repositories inside the project, submodules included, are left out or kept as a reference only. A scratch chat, a folder without Git and a folder inside a larger repository have no checkpoint.
+- A chat in an isolated worktree records that worktree. Chats in the project folder share its files. [Separate team worktrees](workspaces.md#separate-team-worktrees) are not recorded.
+- A bundle can have up to 512 MB. The other host checks every object and stores it under `refs/hive/copies/<host>/<chat>`, in its own checkout of the same GitHub repository if it has one. Otherwise it goes into a private repository in `library/` in the Hive home.
+
+`git push --mirror` also pushes `refs/hive/`. Other pushes and clones leave it out.
 
 ## Moving a chat
 
@@ -44,7 +60,7 @@ One chat never runs in two places. A move has five steps, and each can be repeat
 
 1. **Stop.** The owner finishes or stops the turn at a safe point and takes a checkpoint. The chat is locked.
 2. **Copy.** The other host receives the chat, its attachments and its checkpoint, checks them, and prepares a worktree. It can't run the chat yet.
-3. **Let go.** The old owner records the new owner and the next epoch. From here it can never run the chat again.
+3. **Let go.** The old owner records the new owner and the next epoch. From here it can't run the chat again, also after a restart, unless it takes it over with a higher epoch.
 4. **Take over.** The new owner activates the chat with that epoch. The next turn starts a new provider session that has the conversation so far.
 5. **Clean up.** The old owner keeps a copy that can be read.
 

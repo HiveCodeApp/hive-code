@@ -7,12 +7,14 @@ For a break or a reinstall, [stop the app](#stop-the-app) and keep its data. For
 - [ ] Save drafts, [video results](render-trial.md) and terminal work. Pause or cancel [schedules](schedules.md#manage-upcoming-runs) and remove unwanted wakeups. Review queues separately. Reopening a project can dispatch queued work.
 - [ ] Finish or stop turns and transfers. Confirm [paired tasks](task-hardware.md#send-one-task) have stopped on each worker. Collect outputs and check for partial edits there.
 - [ ] Save `scratch/` and project files. In each repository inspect `git worktree list` and local `hive/review-…` branches. Preserve detached commits, staged and unstaged edits, ignored files and new files in every checkout. A review branch can omit files and original history.
+- [ ] Check for chats whose files exist only here. Hive keeps [checkpoints](computers.md#shared-chats) under `refs/hive/checkpoints/` in each project's repository, and files from other computers under `refs/hive/copies/`. Both stay after Hive is removed. `git for-each-ref refs/hive` lists them, and `git update-ref -d <ref>` removes one.
 - [ ] Use [Preview cleanup](workspaces.md#use-an-isolated-thread). Confirm only for checkouts you can retire permanently. For unresolved worktrees, keep the whole home, including `workspaces/ownership.sqlite`, and the original repository in place. Never delete linked worktrees as ordinary folders.
 
 ## Retire access
 
 - **Phones.** In each project's **Settings → Machines → Connections → Phone access**, disable alerts and **Revoke access** for each phone. [Alerts](companion.md#optional-approval-alerts) in transit may arrive. On the phone choose **Forget device** for each pairing to erase its key. **Remove shortcut** alone leaves the key intact.
 - **Computers.** Withdraw worker offers. For each [sync direction](device-sync.md#visibility-and-controls), choose **Disconnect** on the sender and **Revoke** on the receiver. Use **Disable sync** on retiring machines. Review shared reports, encrypted packets and sync history separately.
+- **Shared chats.** Your other computers keep readable [copies](computers.md#shared-chats) of this one's chats and files. To remove them, choose **Keep on this PC** for each project while both are connected. Never delete `library.sqlite` from a home you keep. It records which chats moved away.
 - **Accounts.** [Disconnecting](windows.md#connect-accounts) leaves CLI data in `profiles/<id>/`. Revoke unwanted sessions with the provider. Git, GitHub CLI and terminal sign-ins can serve other tools.
 - **Voice.** Use [Remove model](voice.md#engines-downloads-and-limits) where offered on each client and **Forget microphone permission** on desktop. Review browser and OS permissions separately.
 

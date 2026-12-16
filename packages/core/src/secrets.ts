@@ -326,6 +326,19 @@ export function envFileName(file: string) {
   return parts.join('/');
 }
 
+const privateName =
+  /^(?:\.env(?!\.(?:example|sample|template|dist)$).*|\.npmrc|[._]netrc|\.pypirc|\.git-credentials|\.secrets?|credentials?(?:\.json|\.ya?ml|\.ini|\.toml|\.txt)?|auth\.json|kubeconfig|id_(?:rsa|ed25519|ecdsa|dsa)(?:_sk)?|.*\.(?:key|p8|p12|pfx|pem|jks|ppk))(?:[~]|\.(?:bak|old|orig|save|swp))?$/i;
+const privateFolder = /^\.(?:ssh|aws|azure|kube|gnupg|docker|codex|claude)$/i;
+
+/**
+ * Env files, key files and sign-ins, by name. Git ignoring them is what usually
+ * keeps them in place. This also covers the ones nobody remembered to ignore.
+ */
+export function keepsKeys(path: string) {
+  const parts = path.split(/[\\/]/);
+  return privateName.test(parts.at(-1)!) || parts.slice(0, -1).some((part) => privateFolder.test(part));
+}
+
 async function ignoredByGit(target: string) {
   let folder = dirname(target);
   for (;;) {

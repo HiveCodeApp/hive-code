@@ -28,7 +28,8 @@ export function privatePhoneFile(
     | 'phone-trust.sqlite'
     | 'phone-alerts.sqlite'
     | 'shared-memory.sqlite'
-    | 'extensions.sqlite' = 'phone-trust.sqlite',
+    | 'extensions.sqlite'
+    | 'library.sqlite' = 'phone-trust.sqlite',
 ) {
   const dir = lstatSync(root);
   const posix = process.platform !== 'win32';

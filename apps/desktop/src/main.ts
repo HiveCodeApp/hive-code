@@ -705,7 +705,7 @@ async function start() {
   });
   ipcMain.handle('hive:project-threads', (event) => {
     if (!trusted(event) || !projects) return { projects: [], threads: [] };
-    return projects.threads(current);
+    return projects.threads(current, service?.copiedThreads());
   });
   ipcMain.handle('hive:move-thread', async (event, thread, destination) => {
     if (!trusted(event) || !projects || !service || switching || quitting || updater?.busy)

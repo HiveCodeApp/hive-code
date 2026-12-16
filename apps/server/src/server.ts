@@ -1,4 +1,5 @@
 import { hostInfo } from './host-info.ts';
+import { openLibrary } from './library.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -24,6 +25,7 @@ import {
   projectRoute,
   type HostProjects,
 } from '../../../packages/contracts/src/host-projects.ts';
+import { libraryPrefix } from '../../../packages/contracts/src/library.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { openDeviceLink } from './device-link.ts';
 import { openDeviceSync } from './device-sync.ts';
@@ -57,6 +59,7 @@ import {
   defaultCoordination,
   isolatesByDefault,
 } from '../../../packages/contracts/src/coordination.ts';
+import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { redact } from '../../../packages/core/src/redact.ts';
 import { chatImage } from './chat-image.ts';
@@ -146,6 +149,8 @@ export async function serve(
     protector?: Parameters<typeof secretService>[0]['protector'];
     /** Runs as an always-on service, which the desktop app can update. */
     service?: boolean;
+    /** Shorter waits for the chat library in offline tests. */
+    library?: { busyMs?: number; settleMs?: number };
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -285,6 +290,33 @@ export async function serve(
     }
     return globalMemory;
   }
+  const info = opts.accountRoot ? hostInfo(opts.accountRoot, !!opts.service) : undefined;
+  // Before any engine, because it knows which chats another computer runs now.
+  const library =
+    info &&
+    openLibrary({
+      root: opts.accountRoot!,
+      host: info.host,
+      open: () =>
+        [...open.values()].map((w) => ({
+          id: w.id,
+          cwd: w.cwd,
+          db: w.project.db,
+          engine: w.engine,
+          folder: (thread) => w.workspaces.view(thread)?.path ?? null,
+        })),
+      changed: () => broadcast(),
+      stop(thread) {
+        for (const { engine } of open.values())
+          if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
+            try {
+              engine.command(randomUUID(), { kind: 'stop', id: thread });
+            } catch {
+              // This project is closing, which stops the turn as well.
+            }
+      },
+      ...opts.library,
+    });
   // Everything that belongs to one project. Limits, accounts, measurements and
   // settings above are shared, so several projects never add up to more work
   // than this machine allows.
@@ -294,6 +326,7 @@ export async function serve(
     const broadcast = () => {
       // The engine can report recovered work before it has finished starting.
       if (main?.id === id) phoneUpdate?.();
+      library?.observe(id);
       for (const r of clients) r.write('data: ' + engine.revision + '\n\n');
     };
     const projectRuntimes = projectCheck(cwd, broadcast, opts.checkProjectRuntime, opts.projectStampRuntime);
@@ -355,6 +388,7 @@ export async function serve(
       autoSettle: () => autoSettle,
       projectOverview,
       permission: () => permission,
+      released: library?.released,
       notify: broadcast,
       blocked: (n) =>
         testing() ? 'Checking machine hardware' : gate.assess(host, liveCount() - engine.liveCount + n),
@@ -408,6 +442,13 @@ export async function serve(
         })());
       },
     };
+    library?.opened({
+      id,
+      cwd,
+      db: project.db,
+      engine,
+      folder: (thread) => workspaces.view(thread)?.path ?? null,
+    });
     return workspace;
   }
   // A single read-only question in an empty folder, outside every thread.
@@ -670,6 +711,8 @@ export async function serve(
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
+    const copies = library?.threads() ?? [];
+    const copied = new Set(copies.map((t) => t.id));
     const threads = running
       .flatMap((w) => {
         const waiting = new Set(
@@ -698,6 +741,9 @@ export async function serve(
           .threads(saved.filter((p) => !open.has(p.id)).map((p) => p.id))
           .map((t) => ({ ...t, activityAt: t.activityAt ?? t.created })),
       )
+      // A chat that moved away shows up once, on the computer that has it now.
+      .filter((t) => !copied.has(t.id))
+      .concat(copies.map((t) => ({ ...t, activityAt: t.activityAt ?? t.created })))
       .sort((a, b) => b.activityAt - a.activityAt);
     return {
       machine: hostname(),
@@ -713,6 +759,7 @@ export async function serve(
           current: id === current,
           working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
           waiting: list.filter((t) => t.status === 'approval').length,
+          ...(library && !library.shared(id) && { shared: false as const }),
         };
       }),
       threads,
@@ -733,7 +780,6 @@ export async function serve(
     !testing();
   const closeWorkspaces = () => Promise.all([...open.values()].map((w) => w.close()));
   const sessions = new Set<string>();
-  const info = opts.accountRoot ? hostInfo(opts.accountRoot, !!opts.service) : undefined;
   const recoveryRequest = z.strictObject({ scope: z.uuid(), keys: z.array(z.uuid()).max(64) });
   const ownerCommand = request.extend({
     scope: z.uuid().optional(),
@@ -847,6 +893,34 @@ export async function serve(
           clearTimeout(uploadDeadline);
           uploading = false;
         }
+      }
+      // Copies and bundles can be large, so these read their own bodies, with their own limits.
+      if (path.startsWith(libraryPrefix)) {
+        if (route) return send(404, 'Not found');
+        if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+        if (!library) return send(404, 'Not found');
+        const type = req.headers['content-type'];
+        if (
+          req.method === 'POST' &&
+          (req.headers.origin !== origin ||
+            !['application/json', 'application/octet-stream'].includes(type ?? ''))
+        )
+          return send(403, 'Invalid request');
+        const left = new AbortController();
+        res.once('close', () => left.abort());
+        const reply = await library.respond(
+          req.method ?? '',
+          path,
+          req.method === 'POST'
+            ? // Reading can stop early, and the refusal still has to reach the other side.
+              { read: req.iterator({ destroyOnReturn: false }), json: type === 'application/json' }
+            : undefined,
+          left.signal,
+        );
+        if (!req.complete) req.resume();
+        res.writeHead(reply.status, Object.fromEntries(reply.headers));
+        await pipeline(reply.body, res).catch(() => res.destroy());
+        return;
       }
       let body: unknown;
       if (req.method === 'POST') {
@@ -1440,6 +1514,8 @@ export async function serve(
       );
     }
   });
+  // A checkpoint of a large project can take longer than Node's five minutes on a slow line.
+  http.requestTimeout = 60 * 60000;
   try {
     await new Promise<void>((resolve, reject) => {
       http.once('error', reject);
@@ -1452,6 +1528,7 @@ export async function serve(
     pool.close();
     await render.close();
     await closeWorkspaces();
+    await library?.close();
     extensions?.close();
     globalMemory?.close();
     throw e;
@@ -1519,6 +1596,10 @@ export async function serve(
     origin,
     createSession,
     threads: () => engine.list,
+    /** Chats on the owner's other computers, as GET /api/host-projects lists them. */
+    copiedThreads: () => library?.threads() ?? [],
+    /** Shared chats: `side` for the sync, and who may run a chat. Absent without a private home. */
+    library,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
       if (!account || draining || testing() || gate.evaluate(host, liveCount()))
@@ -1622,6 +1703,7 @@ export async function serve(
         useMonitor.close(),
         closingDevices,
       ]);
+      await library?.close();
       extensions?.close();
       globalMemory?.close();
       open.clear();
