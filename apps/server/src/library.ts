@@ -42,6 +42,8 @@ import {
   copyRef,
   dropRef,
   exportBundle,
+  fetchCopy,
+  leftOut,
   importBundle,
   knownCommits,
   prune,
@@ -102,6 +104,10 @@ type Options = {
   changed?: () => void;
   /** Stops a turn of a chat that another host now owns. */
   stop?: (thread: string) => void;
+  /** A copy of a chat arrived, after it was stored. */
+  arrived?: (thread: string) => void;
+  /** The mark of one of this host's accounts, for `threadCopy`. */
+  account?: (id: string) => string | undefined;
   now?: () => number;
   /** How often a chat with a turn in progress gets a new copy. Its end is never delayed. */
   busyMs?: number;
@@ -311,6 +317,15 @@ export function openLibrary(options: Options) {
     touch();
   }
 
+  /**
+   * This host is about to take the chat over from `from`, which still owns it. It
+   * stays that way when the copy goes, which happens as soon as `from` lets go.
+   */
+  function expect(thread: string, from: string, epoch: number) {
+    if (epoch < epochOf(thread)) throw Error('A newer computer owns this chat');
+    record(thread, { epoch, released: hostId.parse(from) });
+  }
+
   // ---------------------------------------------------------------------------
   // This host's own chats
 
@@ -379,6 +394,7 @@ export function openLibrary(options: Options) {
       project: { id, name, ...(repo && { repo }) },
       open: !!source.open,
       paths: [source.cwd, root],
+      account: options.account,
     });
   }
   function keyOf(source: Source, family: Outline[]) {
@@ -869,6 +885,7 @@ export function openLibrary(options: Options) {
     if (previous && !same) void clearFiles([previous]);
     rows = undefined;
     options.changed?.();
+    options.arrived?.(next.id);
     return {
       attachments: db
         .prepare('SELECT thread, id FROM files WHERE thread = ? AND data IS NULL LIMIT 1000')
@@ -881,6 +898,43 @@ export function openLibrary(options: Options) {
     const copy = held.get(thread);
     if (copy?.host !== from) throw new Refusal(404, 'No copy here.');
     return copy;
+  }
+
+  /** A stored copy with its files, or why it isn't complete. */
+  function complete(thread: string) {
+    const copy = held.get(thread);
+    if (!copy) return;
+    const data = threadCopy.parse(
+      JSON.parse(String(db.prepare('SELECT data FROM copies WHERE id = ?').get(thread)!.data)),
+    ) as ThreadCopy;
+    const refs = new Map(copyFiles(data).map((file) => [file.id, file]));
+    const files = db
+      .prepare('SELECT id, data FROM files WHERE thread = ? AND data IS NOT NULL')
+      .all(thread)
+      .flatMap((row) => {
+        const ref = refs.get(String(row.id));
+        return ref ? [{ ref, data: row.data as Uint8Array }] : [];
+      });
+    return {
+      host: copy.host,
+      epoch: copy.epoch,
+      hash: copy.hash,
+      checkpoint: copy.checkpoint ?? undefined,
+      copy: data,
+      files,
+      missing: refs.size - files.length,
+    };
+  }
+  /** Puts the copy's files within reach of a project here. Returns what the checkpoint left out. */
+  function bring(thread: string, project: { id: string; cwd: string }, stop: AbortSignal) {
+    return imports(async () => {
+      const copy = held.get(thread);
+      const from = copy && placeOf(copy);
+      if (!copy?.checkpoint || !from) throw Error('No checkpoint');
+      const both = AbortSignal.any([signal, stop]);
+      await fetchCopy(project.cwd, from, copyRef(copy.host, thread), both);
+      return leftOut(project.cwd, copy.checkpoint, both);
+    });
   }
 
   async function storeFile(from: string, thread: string, id: string, body: AsyncIterable<Uint8Array>) {
@@ -1213,6 +1267,17 @@ export function openLibrary(options: Options) {
     claim,
     /** Another host owns this chat, so it must not run here. */
     released: (thread: string) => !!away(thread),
+    /** The other host that owns this chat, if one does. */
+    away,
+    expect,
+    complete,
+    bring,
+    /** The project of one of this host's chats, also while that is closed. */
+    projectOf: async (thread: string) => {
+      await refresh();
+      return chats.get(thread)?.project;
+    },
+    nameOf: (other: string) => hosts.get(other)?.name,
     shared: (project: string) => !kept.has(project),
     checkpoint,
     observe,

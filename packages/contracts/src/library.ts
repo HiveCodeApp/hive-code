@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { attachmentBytes } from './attachments.ts';
 import { hostProjectId } from './host-projects.ts';
-import type { Thread } from './index.ts';
+import type { Provider, Thread, Work } from './index.ts';
 
 // Every Hive host keeps readable copies of the chats on the owner's other hosts.
 // A chat has exactly one owning host, which is the only one that runs it. The
@@ -98,6 +98,47 @@ const message = z.object({
   ),
 });
 const slot = z.int().min(1).max(32);
+/** The same account has the same mark on every computer. It says nothing about whose it is. */
+const mark = detail(z.string().regex(/^[a-f0-9]{16}$/));
+const report = z.object({ slot, text });
+const work = z.object({
+  id,
+  prompt: text,
+  kind: z.enum(['chat', 'plan', 'summary', 'review']),
+  at: time,
+  attachments: files,
+  compute: detail(z.enum(['auto', 'cpu', 'gpu'])),
+  requireAsk: flag,
+  wake: detail(z.string().max(10000)),
+  teamReports: detail(text),
+  prerequisiteReport: detail(z.union([report, z.array(report).max(32)])),
+  progress: detail(z.object({ iteration: z.int(), last: z.string(), repeats: z.int(), unclear: z.int() })),
+  suggestTitle: flag,
+  /** It had begun, and goes on from this message. `ask` keeps its stricter permission. */
+  begun: detail(
+    z.object({ from: z.int().nonnegative(), startedAt: detail(time), ask: flag, decision: flag }),
+  ),
+});
+export type CarriedWork = Work & {
+  begun?: { from: number; startedAt?: number; ask?: true; decision?: true };
+};
+/** What another computer needs to go on with a chat, beyond what the owner reads in the copy. */
+export type CarriedThread = Omit<Thread, 'queue' | 'preparing'> & {
+  queue: CarriedWork[];
+  preparing?: CarriedWork;
+  /** The status on its own computer, when the copy shows another one. */
+  state?: 'waiting';
+  /** The turn that was in progress when the copy was made. */
+  turn?: CarriedWork;
+  /** Marks of the accounts it uses, in the order of `reviewers` for `team`. */
+  account?: string;
+  resultAccount?: string;
+  team?: { provider: Provider; account?: string }[];
+  /** It leaves the owner's personal notes out, and must keep doing so. */
+  skipsPersonal?: true;
+  /** It has a specialist's limits, which only its own computer knows. It can't be continued elsewhere. */
+  specialist?: true;
+};
 
 /**
  * The parts of a chat that travel. Both sides read through this list, so a field
@@ -156,20 +197,18 @@ const copiedThread = z.object({
   waitFor: detail(threadId),
   continueAsk: flag,
   messages: z.array(message).max(1000000),
-  queue: z
-    .array(
-      z.object({
-        id,
-        prompt: text,
-        kind: z.enum(['chat', 'plan', 'summary', 'review']),
-        at: time,
-        attachments: files,
-        compute: detail(z.enum(['auto', 'cpu', 'gpu'])),
-        requireAsk: flag,
-        wake: detail(z.string().max(10000)),
-      }),
-    )
-    .max(1000),
+  queue: z.array(work).max(1000),
+  turn: detail(work),
+  preparing: detail(work),
+  state: detail(z.literal('waiting')),
+  account: mark,
+  resultAccount: mark,
+  team: detail(z.array(z.object({ provider, account: mark })).max(32)),
+  skipsPersonal: flag,
+  specialist: flag,
+  reviewBatch: detail(z.array(threadId).max(1000)),
+  prerequisite: detail(z.union([threadId, z.array(threadId).max(32)])),
+  delegatedBrief: detail(text),
   schedule: detail(
     z.object({
       prompt: text,
@@ -200,7 +239,7 @@ export type ThreadCopy = {
   at: number;
   project: SharedProject;
   /** The lead first, then its agents. */
-  family: Thread[];
+  family: CarriedThread[];
 };
 
 export const threadCopy = z.strictObject({

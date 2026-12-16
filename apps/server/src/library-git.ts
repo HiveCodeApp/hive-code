@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { access, constants, copyFile, lstat, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { setPriority } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { libraryLimits } from '../../../packages/contracts/src/library.ts';
 import { keepsKeys } from '../../../packages/core/src/secrets.ts';
 
@@ -417,3 +417,42 @@ export const dropRef = (cwd: string, ref: string, signal: AbortSignal) =>
 /** Frees what removed copies leave behind. Only for a repository that is Hive's own. */
 export const prune = (bare: string, signal: AbortSignal) =>
   git(bare, ['gc', '--quiet', '--prune=now'], { signal, timeout: 900000 }).catch(() => '');
+
+/** Brings a stored commit from one of this host's repositories into another one. */
+export async function fetchCopy(cwd: string, from: string, ref: string, signal: AbortSignal) {
+  if (resolve(cwd) === resolve(from)) return;
+  await git(
+    cwd,
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--no-auto-maintenance',
+      '--no-recurse-submodules',
+      '--refmap=',
+      '--',
+      from,
+      `+${ref}:${ref}`,
+    ],
+    { signal, timeout: 900000 },
+  );
+}
+
+/** A branch at a copy's files, for a project that can't have a worktree for them. */
+export async function keepBranch(cwd: string, name: string, commit: string, signal: AbortSignal) {
+  await git(cwd, ['branch', '--no-track', '--force', name, commit], { signal });
+}
+
+/** What a checkpoint says it left out, such as `.env (private)`. */
+export async function leftOut(cwd: string, commit: string, signal: AbortSignal): Promise<string[]> {
+  const text = await git(cwd, ['log', '-1', '--no-show-signature', '--format=%B', commit], { signal });
+  const at = text.indexOf('\nLeft out:\n');
+  return at < 0
+    ? []
+    : text
+        .slice(at + '\nLeft out:\n'.length)
+        .trim()
+        .split('\n')
+        .filter(Boolean);
+}

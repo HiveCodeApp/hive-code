@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Attachment } from '../../../packages/contracts/src/attachments.ts';
-import type { Thread } from '../../../packages/contracts/src/index.ts';
-import { threadCopy, type SharedProject, type ThreadCopy } from '../../../packages/contracts/src/library.ts';
+import type { Thread, Work } from '../../../packages/contracts/src/index.ts';
+import {
+  threadCopy,
+  type CarriedWork,
+  type SharedProject,
+  type ThreadCopy,
+} from '../../../packages/contracts/src/library.ts';
 import { redact } from '../../../packages/core/src/redact.ts';
 
 // Turns this host's chats into copies another host can keep. `threadCopy` lists
@@ -69,8 +74,47 @@ function settled(t: Thread, open: boolean): { status: Thread['status']; note?: s
   };
 }
 
-function shared(t: Thread, family: Set<string>, open: boolean, hide: (text: string) => string): unknown {
+/** Marks an account, so the same one can be found on another computer. */
+export const accountMark = ({ provider, email }: { provider: string; email: string }) =>
+  createHash('sha256')
+    .update(provider + '\n' + email.toLowerCase())
+    .digest('hex')
+    .slice(0, 16);
+
+/** A turn or a queued message, with what another computer needs to go on with it. */
+function carried({ continuation, ...work }: Work, from = continuation?.from): CarriedWork {
+  return {
+    ...work,
+    prompt: redact(work.prompt),
+    ...(work.wake && { wake: redact(work.wake) }),
+    ...(work.teamReports && { teamReports: redact(work.teamReports) }),
+    ...(work.progress && { progress: { ...work.progress, last: redact(work.progress.last) } }),
+    ...(work.prerequisiteReport && {
+      prerequisiteReport: [work.prerequisiteReport]
+        .flat()
+        .map((report) => ({ ...report, text: redact(report.text) })),
+    }),
+    ...(from !== undefined && {
+      begun: {
+        from,
+        ...(continuation?.startedAt !== undefined && { startedAt: continuation.startedAt }),
+        ...(continuation?.permission === 'ask' && { ask: true as const }),
+        ...(continuation?.pendingApproval && { decision: true as const }),
+      },
+    }),
+  };
+}
+
+function shared(
+  t: Thread,
+  family: Set<string>,
+  open: boolean,
+  hide: (text: string) => string,
+  account: (id: string | undefined) => string | undefined,
+): unknown {
   const { status, note } = settled(t, open);
+  const { active } = t;
+  const { skip, ...limits } = t.personal ?? {};
   const messages = t.messages.map((m) => ({
     ...m,
     text: clean(m),
@@ -102,11 +146,34 @@ function shared(t: Thread, family: Set<string>, open: boolean, hide: (text: stri
     status,
     reason: note ?? (t.reason && hide(redact(t.reason))),
     messages,
-    queue: t.queue.map((work) => ({
-      ...work,
-      prompt: redact(work.prompt),
-      ...(work.wake && { wake: redact(work.wake) }),
+    queue: t.queue.map((work) => carried(work)),
+    preparing: t.preparing && carried(t.preparing),
+    turn:
+      active &&
+      carried({
+        ...active,
+        continuation: {
+          // The message that started the turn, so what it did so far comes after it.
+          from: Math.max(0, t.messages.findLastIndex((m) => m.at <= active.startedAt) + 1),
+          startedAt: active.startedAt,
+          permission: active.permission,
+          pendingApproval: t.status === 'approval',
+          provider: t.provider,
+        },
+      }),
+    state: t.status === 'waiting' ? t.status : undefined,
+    account: account(t.accountId),
+    resultAccount: account(t.reviewResultAccountId),
+    team: (t.reviewers ?? (t.peer && [{ provider: t.peer, accountId: t.reviewAccountId }]))?.map((r) => ({
+      provider: r.provider,
+      account: account(r.accountId),
     })),
+    skipsPersonal: skip,
+    specialist:
+      Object.keys(limits).length || t.reviewers?.some((r) => r.profile) || t.paired || t.pairedRound
+        ? true
+        : undefined,
+    ...(t.delegatedBrief && { delegatedBrief: redact(t.delegatedBrief) }),
     ...(t.schedule && { schedule: { ...t.schedule, prompt: redact(t.schedule.prompt) } }),
   };
 }
@@ -121,6 +188,8 @@ export function makeCopy(
     open: boolean;
     /** Folders on this computer, which a reason for a failure can name. */
     paths: string[];
+    /** The mark of one of this host's accounts. */
+    account?: (id: string) => string | undefined;
   },
 ): ThreadCopy {
   const ids = new Set(family.map((t) => t.id));
@@ -132,7 +201,7 @@ export function makeCopy(
     epoch: from.epoch,
     at: from.at,
     project: from.project,
-    family: family.map((t) => shared(t, ids, from.open, hide)),
+    family: family.map((t) => shared(t, ids, from.open, hide, (id) => (id ? from.account?.(id) : undefined))),
   });
 }
 
@@ -145,7 +214,7 @@ export function copyHash({ at: _, ...copy }: ThreadCopy) {
 export function copyFiles(copy: Pick<ThreadCopy, 'family'>): Attachment[] {
   const found = new Map<string, Attachment>();
   for (const t of copy.family)
-    for (const item of [...t.messages, ...t.queue, t.schedule])
+    for (const item of [...t.messages, ...t.queue, t.turn, t.preparing, t.schedule])
       for (const file of item?.attachments ?? []) if (!found.has(file.id)) found.set(file.id, file);
   return [...found.values()];
 }

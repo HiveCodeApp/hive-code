@@ -289,6 +289,17 @@ export function workspaceService(
         return book.acquire(id, signal, fromLead, expectedBase);
       });
     },
+    /** A worktree for a chat from another computer. Undefined where this project can't have one. */
+    adopt(id: string, snapshot: string, signal: AbortSignal): Promise<string | undefined> {
+      return enqueue(async () => {
+        signal.throwIfAborted();
+        if (!book || closed || !(await book.supported(signal))) return;
+        return book.adopt(id, snapshot, signal);
+      });
+    },
+    rename(from: string, to: string) {
+      book?.rename(from, to);
+    },
     request(body: unknown, session: string): Promise<WorkspaceState> {
       return enqueue(async () => {
         const cmd = action.parse(body);

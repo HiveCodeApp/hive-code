@@ -234,6 +234,8 @@ export type Work = {
     pendingApproval: boolean;
     accountId?: string;
     provider: Provider;
+    /** It began on another computer. No session and no process came along. */
+    moved?: true;
   };
 };
 export type Thread = {
@@ -276,7 +278,13 @@ export type Thread = {
   id: string;
   title: string;
   contextPending?: true;
-  scratchHistory?: { accountId: string; provider: Provider; count: number };
+  scratchHistory?: {
+    accountId?: string;
+    provider: Provider;
+    count: number;
+    /** It came from another computer, with every message. */
+    computer?: true;
+  };
   provider: Provider;
   model?: string;
   // The reasoning level the owner chose for the lead. Sent to the provider with
