@@ -56,7 +56,7 @@ A checkpoint holds a chat's files at the end of its last turn: its commits and i
 
 ## Choosing a computer
 
-**Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer, and goes to another connected one only when the preferred one can't run the chat or is short of room: no signed-in account for the provider, no copy of the project, all turns in use, or little memory or disk left. The rules are in [placement.ts](../packages/contracts/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
+**Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer. It goes to another connected one only when the preferred one can't take the chat, or would keep it waiting while another one is free. A computer can take a chat when it has the project, or its GitHub repository is known, and the same provider accounts are signed in there. The rules are in [placement.ts](../apps/desktop/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
 
 A project that isn't on the chosen server yet is cloned there from its GitHub repository with the server's own Git sign-in.
 
@@ -78,7 +78,7 @@ Before **Release** a failed move is undone and the chat stays where it was. Afte
 
 **Files.** A chat with its own worktree gets a new one from the checkpoint. A chat in the project folder also gets a worktree, so files the owner has open there don't change.
 
-**What can't move.** Chats with a temporary specialist, a paired round or separate team worktrees stay where they are. The message says why.
+**What can't move.** Chats that use a saved specialist, worked with a paired machine or have separate team worktrees stay where they are. The message says why.
 
 If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, it becomes a separate chat named "… (from here)" with its own worktree. Nothing is thrown away and nothing is merged without the owner.
 

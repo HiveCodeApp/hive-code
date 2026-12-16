@@ -319,13 +319,17 @@ export async function serve(
         for (const { engine } of open.values())
           if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
             // Holding keeps its unfinished turn and queue, so nothing the owner wrote is lost.
-            void engine.hold(thread).catch(() => {
-              try {
-                engine.command(randomUUID(), { kind: 'stop', id: thread });
-              } catch {
-                // This project is closing, which stops the turn as well.
-              }
-            });
+            // Afterwards the library alone keeps the chat from running here.
+            void engine.hold(thread).then(
+              () => engine.letGo(thread),
+              () => {
+                try {
+                  engine.command(randomUUID(), { kind: 'stop', id: thread });
+                } catch {
+                  // This project is closing, which stops the turn as well.
+                }
+              },
+            );
       },
       account(id) {
         const account = profiles.list().find((a) => a.id === id);

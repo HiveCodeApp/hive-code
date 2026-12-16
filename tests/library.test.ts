@@ -163,9 +163,9 @@ test('a copy leaves out accounts, sessions, decisions and private text', async (
     status: 'approval',
     approval: { id: randomUUID(), text: 'Run rm?' },
     secretRequest: { id: randomUUID(), action: { kind: 'command', command: 'deploy' }, keys: [] },
-    active: { id: randomUUID(), prompt: 'Hidden turn', kind: 'chat', at: 12, startedAt: 12 },
+    active: { id: randomUUID(), prompt: 'Go on with ' + key, kind: 'chat', at: 12, startedAt: 12 },
     lastFailed: { id: randomUUID(), prompt: 'Hidden failure', kind: 'chat', at: 11 },
-    delegatedBrief: 'Hidden brief',
+    delegatedBrief: 'Brief with ' + key,
     scratchHistory: { accountId: account, provider: 'codex', count: 1 },
     personal: { skip: true },
     reason: `Can’t read ${project.cwd}/notes`,
@@ -181,7 +181,7 @@ test('a copy leaves out accounts, sessions, decisions and private text', async (
         prompt: 'Then use ' + key,
         kind: 'chat',
         at: 13,
-        teamReports: 'Hidden reports',
+        teamReports: 'Reports with ' + key,
         quotaRetry: { accountId: account, provider: 'codex' },
       },
     ],
@@ -220,7 +220,13 @@ test('a copy leaves out accounts, sessions, decisions and private text', async (
     ],
   );
   assert.equal(copy.family[0].messages[1].provider, 'codex');
-  assert.equal(copy.family[0].queue.length, 1);
+  // What a takeover needs to go on with, redacted like the rest.
+  assert.equal(copy.family[0].turn?.prompt, 'Go on with [redacted]');
+  assert.equal(copy.family[0].delegatedBrief, 'Brief with [redacted]');
+  assert.deepEqual(
+    copy.family[0].queue.map((work) => [work.prompt, work.teamReports]),
+    [['Then use [redacted]', 'Reports with [redacted]']],
+  );
   assert.equal((await pc.copies())[0].title, 'Use [redacted]');
   const stored = readdirSync(pc.home.root)
     .filter((name) => name.startsWith('library.sqlite'))
@@ -477,14 +483,20 @@ test('a host that comes back after a takeover stops its own chat', async (t) => 
   // The server can't run a chat it only has a copy of, until the owner takes it over.
   const library = server.app.library!;
   assert.equal(library.released(id), true);
-  const copy = await held(server, await pc.host(), id);
-  await server.stop();
-  const store = new Store(server.home.project().db);
-  store.write([{ ...copy.family[0], status: 'idle', queue: [], messages: [] }], 'move');
-  store.close();
-  await server.restart();
+  const move = (body: object) =>
+    fetch(server.app.origin + '/api/move', {
+      method: 'POST',
+      headers: {
+        cookie: server.cookie,
+        'content-type': 'application/json',
+        origin: server.app.origin,
+      },
+      body: JSON.stringify({ thread: id, ...body }),
+    }).then((r) => r.status);
+  const names = { project: 'scratch', fromName: 'PC', toName: 'Server' };
+  assert.equal(await move({ kind: 'prepare', from: await pc.host(), ...names }), 200);
   assert.equal((await server.command({ kind: 'send', id, prompt: 'Go', mode: 'queue' })).status, 409);
-  server.app.library!.claim(id, 1);
+  assert.equal(await move({ kind: 'take', epoch: 1 }), 200);
   assert.equal((await server.copies()).length, 0, 'this host owns it now');
   assert.equal(
     (await server.command({ kind: 'send', id, prompt: 'Go on there', mode: 'queue' })).status,
@@ -495,9 +507,10 @@ test('a host that comes back after a takeover stops its own chat', async (t) => 
   await until(() => pc.runs[0].signal.aborted);
   assert.equal(pc.app.library!.epochOf(id), 1);
   await until(async () => (await pc.copies()).some((item) => item.id === id));
-  assert.ok(await pc.thread(id), 'what it had stays');
+  // The copy has everything, so this computer lets go of its own version.
+  await until(async () => !(await pc.thread(id)));
   assert.equal((await pc.sidebar()).threads.filter((item) => item.id === id).length, 1);
-  await until(async () => (await server.thread(id))!.messages[0]?.text === 'Go on there');
+  await until(async () => (await server.thread(id))!.messages.some((m) => m.text === 'Go on there'));
 });
 
 test('requests from another host are checked, whatever it claims', async (t) => {
