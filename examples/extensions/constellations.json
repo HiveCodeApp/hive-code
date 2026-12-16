@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "example.constellations",
+  "name": "Constellations",
+  "version": "1.0.0",
+  "author": "Hive examples",
+  "summary": "Find four pairs in a violet night sky.",
+  "kind": "game",
+  "permissions": [],
+  "game": { "template": "pairs", "pairs": 4, "seed": 72, "palette": "violet" }
+}

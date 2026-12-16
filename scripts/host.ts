@@ -1,0 +1,42 @@
+import { build } from 'esbuild';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
+import { join, resolve } from 'node:path';
+import { createNotices } from './notices.ts';
+
+// Build on a development machine. The destination needs only Node, plus
+// whichever external provider tools the owner chooses to install.
+const directory = resolve('release/Hive-host');
+const result = await build({
+  entryPoints: ['apps/server/src/main.ts'],
+  platform: 'node',
+  target: 'node24',
+  format: 'esm',
+  bundle: true,
+  define: { __HIVE_HEADLESS__: 'true' },
+  minify: true,
+  metafile: true,
+  write: false,
+});
+const notices = createNotices(process.cwd());
+for (const path of Object.keys(result.metafile.inputs)) {
+  if (
+    /^(?:apps\/(?:web|desktop|mobile)\/|apps\/server\/src\/(?:web|extensions)\.ts$|packages\/extensions\/)/.test(
+      path,
+    )
+  )
+    throw Error('Unexpected client module in the host package.');
+  notices.track(path);
+}
+const [output] = Object.values(result.metafile.outputs);
+if (result.outputFiles.length !== 1 || output.imports.some((item) => !isBuiltin(item.path)))
+  throw Error('Hive host must run without installed packages.');
+const { inventory, text } = notices.emit(undefined, 'Hive host');
+rmSync(directory, { recursive: true, force: true });
+mkdirSync(directory, { recursive: true });
+const script = result.outputFiles[0].contents;
+writeFileSync(join(directory, 'host.mjs'), script);
+writeFileSync(join(directory, 'components.json'), inventory);
+writeFileSync(join(directory, 'third-party.txt'), text);
+const bytes = script.length + Buffer.byteLength(inventory) + Buffer.byteLength(text);
+console.log('Built release/Hive-host · ' + bytes + ' bytes including notices');

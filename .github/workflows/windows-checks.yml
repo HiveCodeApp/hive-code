@@ -1,0 +1,71 @@
+name: Windows checks
+# Opens the packaged app on Windows and installs a patch over it. Every release
+# runs this. Pull requests run it when they touch the parts only Windows can test.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - apps/desktop/**
+      - packages/providers/**
+      - packages/contracts/src/console-command.ts
+      - scripts/**
+      - package.json
+      - pnpm-lock.yaml
+      - .github/workflows/windows-checks.yml
+permissions:
+  contents: read
+concurrency:
+  # A release never cancels a pull request's run, or the reverse.
+  group: windows-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  windows:
+    # Keep this from spending the private repository's limited minutes.
+    if: github.repository != 'HiveCodeApp/hive-code-private'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.0
+          package-manager-cache: false
+      - name: Check committed files before installing dependencies
+        run: node scripts/release-source.ts --head
+      - name: Install dependencies
+        run: |
+          npm install --global pnpm@12.16.1
+          pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm smoke
+      - run: pnpm package:win
+      - name: Record the portable app before exercising it
+        run: node scripts/portable-check.ts before
+      - name: Exercise a fresh home, first thread, restart, restore and removal
+        run: pnpm release:pilot
+      - name: Check that background provider helpers share a hidden console
+        run: pnpm exec tsx tests/windows-provider.ts
+      - name: Launch packaged Hive and exercise its interactive PowerShell terminal
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'release/Hive-win32-x64/Hive.exe'
+          $proc = Start-Process -FilePath $exe -ArgumentList '--hive-smoke','--hive-terminal-smoke' -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(75000)) {
+            $proc.Kill($true)
+            throw 'Desktop startup timed out'
+          }
+          if ($proc.ExitCode -ne 0) { throw "Desktop smoke failed with exit $($proc.ExitCode)" }
+      - name: Exercise Windows patch verification, replacement and rollback
+        shell: pwsh
+        run: |
+          $electron = (Get-Content package.json -Raw | ConvertFrom-Json).devDependencies.electron
+          "HIVE_ELECTRON=$electron" >> $env:GITHUB_ENV
+          pnpm exec tsx tests/windows-update.ts
+      - name: Verify the portable files and refuse test leftovers
+        run: node scripts/portable-check.ts after

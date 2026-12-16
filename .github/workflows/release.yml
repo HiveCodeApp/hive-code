@@ -1,0 +1,126 @@
+name: Release
+# Pushing a tag like v1.2.0 builds that version. Publishing waits for a
+# maintainer to approve the release environment.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-checks.yml
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      electron: ${{ steps.version.outputs.electron }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.0
+          package-manager-cache: false
+      - name: Check that the tag is on main and matches package.json
+        id: version
+        run: |
+          version=$(jq -er .version package.json)
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          {
+            echo "version=$version"
+            # Counting commits lets preview and release builds be compared.
+            # Builds from before this repository used numbers below 1000.
+            echo "build=$((1000 + $(git rev-list --count HEAD)))"
+            echo "electron=$(jq -er .devDependencies.electron package.json)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Look for secrets and generated files before installing anything
+        run: node scripts/release-source.ts --head
+      - name: Install dependencies
+        run: |
+          npm install --global pnpm@12.16.1
+          pnpm install --frozen-lockfile
+          sudo apt-get update -q
+          sudo apt-get install -y -q nsis
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm smoke
+      - run: pnpm package:win
+        env:
+          HIVE_BUILD: ${{ steps.version.outputs.build }}
+      - name: Exercise a fresh home, first thread, restart, restore and removal
+        run: pnpm release:pilot
+      - name: Verify the portable files
+        run: node scripts/portable-check.ts before
+      - name: Package the app, its patch and the installer
+        env:
+          BUILD: ${{ steps.version.outputs.build }}
+          ELECTRON: ${{ steps.version.outputs.electron }}
+        run: |
+          mkdir files
+          out="$PWD/files"
+          (cd release/Hive-win32-x64 && zip -qrXD "$out/Hive-Windows-x64.zip" .)
+          patch="$out/Hive-patch-win32-x64-$ELECTRON.zip"
+          zip -qjX "$patch" release/Hive-win32-x64/resources/app.asar
+          # The updater accepts exactly one entry with this name.
+          test "$(unzip -Z1 "$patch")" = app.asar
+          node scripts/installer.ts release/Hive-win32-x64 "$BUILD" "$out/Hive-Setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: files
+          path: files/
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    needs: [windows, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      BUILD: ${{ needs.build.outputs.build }}
+      ELECTRON: ${{ needs.build.outputs.electron }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: files
+          path: files
+      # This job installs no packages, so nothing else can read the signing key.
+      - name: Sign the update
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: node scripts/sign-update.ts "$VERSION" "$BUILD" "$ELECTRON" "files/Hive-patch-win32-x64-$ELECTRON.zip" > files/update.json
+      - name: List the checksums
+        run: cd files && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt" && mv "$RUNNER_TEMP/SHA256SUMS.txt" .
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "**Windows 11:** download and open **Hive-Setup.exe**. It needs no administrator rights."
+            echo
+            echo "Windows may warn that the publisher is unknown, because the installer isn't signed yet. Choose **More info → Run anyway** if you downloaded it from this page. If you already have Hive, use the update arrows in its lower left corner."
+            echo
+          } > "$RUNNER_TEMP/notes.md"
+          # All files go up as a draft first, so nobody sees half a release.
+          gh release create "v$VERSION" --draft --verify-tag --title "Hive $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes files/*
+          gh release edit "v$VERSION" --draft=false --latest

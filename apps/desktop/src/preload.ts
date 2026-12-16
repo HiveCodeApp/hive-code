@@ -1,0 +1,104 @@
+import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+
+// Only forward a real click, keyboard activation or middle click. Keep the
+// renderer without a general-purpose browser launcher and deny all popups.
+function openChatLink(event: MouseEvent) {
+  if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof Element)) return;
+  if (event.button !== (event.type === 'auxclick' ? 1 : 0)) return;
+  const link = event.target.closest('a.chat-link[href]');
+  if (!link) return;
+  event.preventDefault();
+  ipcRenderer.send('hive:chat-link', link.getAttribute('href'));
+}
+document.addEventListener('click', openChatLink);
+document.addEventListener('auxclick', openChatLink);
+
+const windows = process.platform === 'win32' && process.arch === 'x64';
+if (windows) {
+  ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
+  ipcRenderer.on('hive:terminal-layout', (_event, { height, busy, visible }) => {
+    const root = document.documentElement;
+    if (!root) return;
+    root.style.setProperty('--terminal-height', height + 'px');
+    root.toggleAttribute('data-terminal-visible', visible);
+    root.toggleAttribute('data-terminal-running', busy);
+    window.dispatchEvent(new Event('hive-terminal'));
+  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        !e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.code !== 'Backquote' ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      e.preventDefault();
+      if (!e.repeat) ipcRenderer.send('hive:terminal');
+    },
+    true,
+  );
+  document.addEventListener(
+    'beforetoggle',
+    (e) => {
+      if (e.target instanceof HTMLDialogElement && !e.target.open) ipcRenderer.send('hive:hide-terminal');
+    },
+    true,
+  );
+}
+// No paths, credentials, filesystem operations or general IPC in the renderer.
+contextBridge.exposeInMainWorld('hiveDesktop', {
+  arcade: {
+    open: () => ipcRenderer.invoke('hive:arcade-open'),
+    publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
+    close: () => ipcRenderer.send('hive:arcade-close'),
+    onAction: (listener) => {
+      const receive = (_event: IpcRendererEvent, action: unknown) => {
+        if (action === 'ready' || action === 'closed') listener(action);
+        else if (
+          action &&
+          typeof action === 'object' &&
+          'review' in action &&
+          typeof action.review === 'number'
+        )
+          listener({ review: action.review });
+      };
+      ipcRenderer.on('hive:arcade-action', receive);
+      return () => {
+        ipcRenderer.removeListener('hive:arcade-action', receive);
+      };
+    },
+  },
+  ...(windows
+    ? {
+        terminal: () => ipcRenderer.send('hive:terminal'),
+        background: (next?: import('../../../packages/contracts/src/updates.ts').DesktopSettings) =>
+          ipcRenderer.invoke('hive:background', next),
+      }
+    : {}),
+  customTitle: process.platform === 'win32',
+  appearance: (dark: boolean) => ipcRenderer.send('hive:appearance', dark),
+  draftsChanged: (dirty: boolean) => {
+    if (typeof dirty === 'boolean') ipcRenderer.send('hive:drafts-changed', dirty);
+  },
+  projects: (accountId) => ipcRenderer.invoke('hive:projects', accountId),
+  searchFolders: (query) => ipcRenderer.invoke('hive:search-folders', query),
+  suggestProject: (query, account) => ipcRenderer.invoke('hive:suggest-project', query, account),
+  cancelSuggestion: () => ipcRenderer.send('hive:cancel-suggestion'),
+  openProject: (request) => ipcRenderer.invoke('hive:open-project', request),
+  projectThreads: () => ipcRenderer.invoke('hive:project-threads'),
+  moveThread: (thread, project) => ipcRenderer.invoke('hive:move-thread', thread, project),
+  onOpenProject: (listener) => {
+    const open = () => listener();
+    ipcRenderer.on('hive:show-projects', open);
+    return () => {
+      ipcRenderer.removeListener('hive:show-projects', open);
+    };
+  },
+  forgetMicrophone: () => ipcRenderer.invoke('hive:forget-microphone'),
+  update: (action: UpdateAction, expectedBuild?: number, scrollTop?: number) =>
+    ipcRenderer.invoke('hive:update', action, expectedBuild, scrollTop),
+} satisfies DesktopBridge);

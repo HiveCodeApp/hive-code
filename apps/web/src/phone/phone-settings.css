@@ -1,0 +1,150 @@
+.phone-access {
+  container-type: inline-size;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.phone-access fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.phone-access-heading,
+.phone-access-row,
+.phone-access-identity,
+.phone-access label,
+.phone-access-identity code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.phone-access-heading {
+  margin-bottom: 5px;
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 590;
+}
+.phone-access p {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.phone-access button {
+  min-height: 32px;
+  font-size: 12px;
+}
+.phone-access-row > :first-child {
+  margin-right: auto;
+}
+.phone-access-secondary {
+  border: 1px solid var(--line);
+}
+.phone-access code {
+  user-select: all;
+  font: 12px var(--mono);
+  color: var(--accent-text);
+}
+.phone-access textarea {
+  width: 100%;
+  resize: none;
+  font: 13px/1.6 var(--mono);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  padding: 8px 10px;
+}
+.phone-access textarea:focus-visible,
+.phone-access input:focus-visible {
+  outline: 2px solid var(--graph);
+  outline-offset: 2px;
+}
+.phone-access input[type='checkbox'] {
+  appearance: auto;
+  margin: 0;
+  accent-color: var(--graph);
+}
+.phone-access label {
+  cursor: pointer;
+  min-height: 28px;
+  width: fit-content;
+}
+.phone-access-device {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.phone-voice-offer {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-block: 11px 4px;
+}
+.phone-voice-offer .dropdown {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 130px;
+}
+.phone-voice-offer small {
+  color: var(--muted);
+}
+.phone-access-identity {
+  min-width: 0;
+}
+.phone-access-identity bdi {
+  font-size: 13px;
+  font-weight: 590;
+}
+.phone-access-identity span {
+  background: var(--inset);
+  color: var(--muted);
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 550;
+  border-radius: 7px;
+}
+.phone-access-identity code {
+  gap: 5px;
+}
+.phone-access [role='alert'] {
+  padding: 0;
+}
+@container (width < 340px) {
+  .phone-access textarea {
+    height: calc(2lh + 18px);
+  }
+}
+@container (width < 275px) {
+  .phone-access-row {
+    gap: 5px;
+  }
+  .phone-access button {
+    padding-inline: 7px;
+  }
+}
+@media (pointer: coarse) {
+  .phone-access button,
+  .phone-access label {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phone-access button {
+    transition:
+      background-color 160ms ease-out,
+      color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      opacity 160ms ease-out;
+  }
+}
+.phone-access .alert-access {
+  flex-basis: 100%;
+  display: grid;
+  gap: 5px;
+}
+.phone-access .alert-access small {
+  color: var(--muted);
+}

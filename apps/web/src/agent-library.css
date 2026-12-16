@@ -1,0 +1,120 @@
+.agent-library {
+  container: library / inline-size;
+}
+.agent-library p {
+  margin: 0 0 12px;
+}
+.agent-library .workspace-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+.agent-library .workspace-bar small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agent-library .workspace-bar .dropdown {
+  padding: 8px 10px;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.agent-library .workspace-bar .new-role {
+  color: var(--accent-text);
+}
+.role-fields {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.role-fields label {
+  min-width: 0;
+  font-weight: 550;
+}
+.role-input {
+  display: grid;
+  margin-top: 6px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-weight: 400;
+}
+.role-input:focus-within {
+  border-color: var(--graph);
+}
+.role-input input,
+.role-input > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: 9px 11px;
+  line-height: 18px;
+  border-radius: inherit;
+}
+.role-input > span {
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  opacity: 0;
+}
+.agent-library .context-actions {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+.agent-library .context-actions small {
+  flex: 1;
+  margin: 0;
+}
+.agent-library .context-actions button:not(.gold) {
+  min-width: 118px;
+  color: var(--muted);
+}
+.agent-library .context-actions button[data-danger='true'] {
+  color: #a6392a;
+}
+[data-theme='dark'] .agent-library .context-actions button[data-danger='true'] {
+  color: #ffab98;
+}
+@container library (width < 500px) {
+  .role-fields {
+    grid-template-columns: 1fr;
+  }
+  .agent-library .context-actions {
+    flex-wrap: wrap;
+  }
+  .agent-library .context-actions small {
+    flex-basis: 100%;
+    min-height: 3em;
+  }
+}
+@container library (width < 340px) {
+  .agent-library .workspace-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px;
+  }
+  .agent-library .workspace-bar .dropdown {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-library button,
+  .role-input {
+    transition:
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      opacity 180ms ease;
+  }
+  .role-input > span {
+    animation: role-switch 180ms ease-in reverse both;
+  }
+  .role-input > span + input {
+    animation: role-switch 180ms ease-out both;
+  }
+}
+@keyframes role-switch {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

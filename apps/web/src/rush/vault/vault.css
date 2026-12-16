@@ -1,0 +1,730 @@
+.vault-tanks {
+  --aqua: #7ff7ef;
+  --gold: #ffd24e;
+  --ocean: #032637;
+  container-type: size;
+  background: radial-gradient(ellipse, #10516a 0%, #082438 78%, #071c2b);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+/* The inline arcade lives in the chat header, which truncates its labels. */
+.vault-tanks :is(span, b) {
+  white-space: normal;
+  overflow: visible;
+}
+.vt-pilots b {
+  font-weight: 750;
+}
+.vt-pilots > div {
+  min-width: 0;
+}
+.vt-select .runtime-copy,
+.vt-hud .runtime-copy {
+  white-space: nowrap;
+}
+.vault-tanks [data-show='false'],
+.vt-guide [data-show='false'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.vt-menu,
+.vt-game,
+.vt-overlay,
+.vt-notices {
+  position: absolute;
+  inset: 0;
+}
+.vt-menu {
+  background: #022333 url('./cover.webp') center / 100% 100% no-repeat;
+  display: flex;
+  align-items: center;
+}
+.vt-intro {
+  margin-left: 3.1cqw;
+  width: 37cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: min(2.6cqh, 1.5cqw, 18px);
+}
+.vt-logo {
+  display: block;
+  width: min(37cqw, 65cqh, 540px);
+  filter: drop-shadow(0 7px 8px #0005);
+}
+.vault-tanks :is(.vt-primary, .vt-secondary) {
+  --deep: #b56007;
+  min-height: 2.84em;
+  padding: 0.7em 1.25em;
+  border-radius: 0.72em;
+  font-weight: 820;
+  font-size: clamp(13px, min(2.1cqw, 3.85cqh), 24px);
+  letter-spacing: -0.02em;
+  gap: 0.56em;
+  border: 1.5px solid #fffbb2;
+  background: linear-gradient(#ffea80, #ffca35 55%, #ffb01e);
+  color: #402405;
+  box-shadow:
+    inset 0 -2px 0 #ffca2f,
+    0 0.21em 0 var(--deep),
+    0 0.4em 0.8em #0315258c;
+  white-space: nowrap;
+}
+.vault-tanks .vt-secondary {
+  --deep: #001321;
+  background: linear-gradient(#14516a, #053349);
+  box-shadow:
+    inset 0 -2px 0 #012635ad,
+    0 0.21em 0 var(--deep),
+    0 0.4em 0.8em #0315258c;
+  color: #efffff;
+  border-color: #469cb2;
+}
+.vt-intro :is(.vt-primary, .vt-secondary) {
+  width: min(25cqw, 45cqh, 365px);
+}
+.vault-tanks :is(.vt-primary, .vt-secondary) svg {
+  width: 1.05em;
+  height: 1.05em;
+  stroke-width: 2.6;
+}
+.rush-dialog .vault-tanks .vt-primary:hover:not(:disabled) {
+  background: linear-gradient(#fff5a3, #ffd847 55%, #ffbd13);
+  transform: translateY(-2px);
+}
+.rush-dialog .vault-tanks .vt-secondary:hover:not(:disabled) {
+  background: linear-gradient(#176681, #07435b);
+  transform: translateY(-2px);
+}
+.rush-dialog .vault-tanks :is(.vt-primary, .vt-secondary):active:not(:disabled) {
+  transform: translateY(2px);
+}
+.vt-select {
+  display: grid;
+  margin: -1.4cqh 0 1.4cqh;
+  text-align: center;
+  color: #baf2f3;
+  font-weight: 700;
+  font-size: clamp(11px, min(1.65cqw, 3cqh), 20px);
+  align-items: center;
+}
+.vt-select > span {
+  font-size: 0.82em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.vt-select > * {
+  grid-area: 1 / 1;
+}
+.vt-select > div {
+  display: flex;
+  width: min(32cqw, 50cqh, 400px);
+  justify-content: space-between;
+  align-items: center;
+}
+.vt-select button {
+  color: var(--gold);
+  padding: 0.4em;
+}
+.vt-select svg {
+  width: 1.55em;
+  height: 1.55em;
+}
+.vt-game {
+  display: grid;
+  grid-template-rows: clamp(42px, 9.4cqh, 72px) minmax(0, 1fr) auto;
+  padding: 0 6px 6px;
+}
+.vt-table {
+  display: grid;
+  place-items: center;
+  container: board / size;
+}
+.vt-table canvas {
+  display: block;
+  width: min(100cqw, 191.603cqh);
+  aspect-ratio: 1004 / 524;
+  cursor: none;
+  touch-action: none;
+  outline: none;
+}
+@container board (aspect-ratio < 1) {
+  .vt-table canvas {
+    width: min(100cqw, 52.191cqh);
+    aspect-ratio: 524 / 1004;
+  }
+}
+.vt-hud,
+.vt-hud > div,
+.vt-hud b,
+.vt-coins,
+.vt-stock,
+.vt-stock > div {
+  display: flex;
+  align-items: center;
+}
+.vt-hud {
+  justify-content: space-between;
+  padding: 0 1.65cqw;
+  color: #f4fffe;
+  font-size: clamp(14px, min(1.92cqw, 4cqh), 25px);
+}
+.vt-hud > div {
+  width: 36%;
+  gap: min(2.2cqw, 1.15em);
+}
+.vt-hud > div:last-child {
+  justify-content: flex-end;
+}
+.vt-hud b {
+  gap: 0.38em;
+  font-weight: 820;
+}
+.vt-hud svg {
+  width: 1.1em;
+  height: 1.1em;
+  stroke-width: 2.6;
+}
+.vt-heart {
+  color: #ff606e;
+}
+.vt-target {
+  color: #ff9681;
+}
+.vt-total svg {
+  color: var(--gold);
+}
+.vt-coins,
+.vt-stock > div {
+  gap: 0.22em;
+}
+.vt-coins svg {
+  padding: 1.4px;
+  color: #aac3ce73;
+  background-color: #0116238c;
+  border: 1px solid #96c8e053;
+  border-radius: 50%;
+}
+.vt-coins svg[data-full='true'] {
+  color: #8e4109;
+  background-color: var(--gold);
+  border-color: #fff4a1;
+  box-shadow: 0 2px #af590b;
+}
+.vt-stock {
+  gap: 0.86em;
+  color: #b4d7e3;
+  font-size: 0.86em;
+}
+.vt-kit {
+  display: grid;
+}
+.vt-kit > div {
+  grid-area: 1/1;
+}
+.vt-versus {
+  display: flex;
+  gap: 1em;
+  font-size: 0.83em;
+  color: #74e6ff;
+}
+.vt-versus b:last-child {
+  color: #dfbaff;
+}
+.vt-versus b[data-out='true'] {
+  opacity: 0.45;
+}
+.vt-stock i {
+  width: 0.42em;
+  height: 0.85em;
+  border-radius: 4px 4px 2px 2px;
+  background-color: #011a2b;
+  box-shadow: inset 0 0 0 1px #83ecff48;
+}
+.vt-stock i[data-full='true'] {
+  background-color: var(--aqua);
+}
+.vt-hud strong {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  white-space: nowrap;
+  gap: 0.05em;
+  text-align: center;
+  letter-spacing: -0.025em;
+  font-size: 1em;
+  font-weight: 800;
+}
+.vt-hud strong > span:first-child {
+  color: var(--aqua);
+  font-size: 0.59em;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.vt-pad {
+  display: none;
+}
+.vt-notices {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.vt-notices > div {
+  grid-area: 1 / 1;
+  border: 2px solid #efca65;
+  box-shadow:
+    0 5px 0 #764113,
+    0 12px 45px #130c2744;
+  padding: 1.2em 2.1em;
+  border-radius: 1.4em;
+  background: linear-gradient(#0b3c50f5, #032033f7);
+  text-align: center;
+  font-size: clamp(12px, min(1.68cqw, 3.4cqh), 21px);
+  max-width: 90%;
+}
+.vt-notices strong {
+  display: block;
+  font-size: 2.12em;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: var(--gold);
+}
+.vt-notices span {
+  display: block;
+  font-weight: 600;
+  margin-top: 0.32em;
+}
+.vt-notices small,
+.vt-panel small {
+  display: block;
+  font-size: 0.78em;
+  color: var(--aqua);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 0.3em;
+}
+.vt-overlay {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  background: #031526bf;
+  backdrop-filter: blur(5px);
+  padding: 12px;
+}
+.vt-panel {
+  max-width: min(560px, 97cqw);
+  max-height: 100%;
+  overflow: auto;
+  text-align: center;
+  border: 1px solid #65d3de8a;
+  border-radius: 24px;
+  padding: clamp(15px, 4.25cqh, 35px) clamp(16px, 4cqw, 36px);
+  color: #f1fcff;
+  font-size: clamp(13px, min(1.6cqw, 2.85cqh), 17px);
+  background: linear-gradient(#0a3b50, #032234);
+  box-shadow:
+    0 8px 0 #041728,
+    0 20px 50px #00152470;
+}
+.vt-panel h2 {
+  font-size: 2.25em;
+  letter-spacing: -0.045em;
+  font-weight: 900;
+  margin: 0;
+  color: var(--gold);
+}
+.vt-panel p {
+  margin: 0.9em 0;
+  line-height: 1.48;
+}
+.vt-touch-hint {
+  display: none;
+}
+.vt-controller-hint {
+  font-size: 0.92em;
+  color: #bfe1ec;
+}
+.vt-pilots,
+.vt-stats,
+.vt-actions {
+  display: flex;
+  justify-content: center;
+  gap: 1em;
+}
+.vt-pilots,
+.vt-stats {
+  text-align: left;
+  padding: 1em 0;
+  border-block: 1px solid #91edf92e;
+  font-size: 0.93em;
+  line-height: 1.45;
+}
+.vt-pilots > div {
+  flex: 1;
+}
+.vt-pilots b {
+  display: block;
+  margin-bottom: 0.25em;
+  color: #83ebff;
+}
+.vault-tanks[data-duo='true'] .vt-pilots > div:last-child b,
+.vault-tanks[data-phase='title'] .vt-pilots > div:last-child b {
+  color: #dfc2ff;
+}
+.vt-actions {
+  margin: 1.45em 0 0.35em;
+}
+.vt-actions :is(.vt-primary, .vt-secondary) {
+  font-size: 1.05em;
+  min-height: 2.7em;
+}
+.vt-actions .vt-secondary[data-show='false'] {
+  display: none;
+}
+.vt-result > svg {
+  color: var(--gold);
+  margin-bottom: 1em;
+}
+.vt-stats {
+  text-align: center;
+  margin: 1.3em 0;
+  font-weight: 650;
+  color: #a8d1de;
+}
+.vt-stats > span {
+  min-width: 6.9em;
+}
+.vt-stats b {
+  display: block;
+  font-size: 1.85em;
+  font-weight: 850;
+  color: white;
+}
+.vt-guide {
+  display: grid;
+  margin-left: 7px;
+  margin-right: 0;
+  font-size: 12px;
+}
+.rush-dialog .vt-guide:disabled:hover {
+  background: transparent;
+}
+.vt-keys .rush-volume {
+  margin-left: auto;
+}
+.vt-guide > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  grid-area: 1 / 1;
+}
+.vt-keys {
+  white-space: nowrap;
+}
+.vt-keys kbd:not(:first-child) {
+  margin-left: 8px;
+}
+.vt-keys [data-duo] {
+  color: #e1bbff;
+  margin-left: 10px;
+}
+.vt-keys [data-duo='false'] {
+  opacity: 0;
+}
+@media (max-width: 870px) {
+  .vt-keys [data-duo] {
+    display: none;
+  }
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  .tool-dialog.rush-dialog:not(.rush-window):has(.vault-tanks) {
+    --arena: calc(100dvh - 122px);
+  }
+  .desktop-frame .tool-dialog.rush-dialog:not(.rush-window):has(.vault-tanks) {
+    --arena: calc(100dvh - 174px);
+  }
+}
+@container (width < 740px) {
+  .vt-kit {
+    display: none;
+  }
+}
+@container (width < 530px) {
+  .vt-hud {
+    font-size: 13px;
+  }
+  .vt-hud > div {
+    width: auto;
+  }
+  .vt-hud strong > span:first-child {
+    font-size: 9px;
+  }
+  .vt-hud b {
+    gap: 3px;
+  }
+  .vt-hud strong {
+    font-size: 12px;
+  }
+  .vt-total svg {
+    display: none;
+  }
+  .vt-total {
+    color: var(--gold);
+  }
+  .vt-stats > span {
+    min-width: 5em;
+  }
+  .vt-panel .vt-actions button {
+    padding: 0.7em 0.9em;
+  }
+}
+@container (aspect-ratio < 1.44) {
+  .vt-menu {
+    background-size: cover;
+    background-position: 58% center;
+  }
+  .vt-intro {
+    width: 42cqw;
+    margin-left: 2.3cqw;
+  }
+  .vt-logo {
+    width: 42cqw;
+  }
+  .vt-intro button:is(.vt-primary, .vt-secondary) {
+    width: 34cqw;
+  }
+  .vt-select > div {
+    width: 44cqw;
+  }
+}
+@container (aspect-ratio > 2.1) {
+  .vt-menu {
+    background-size: cover;
+    background-position: center 54%;
+  }
+  .vt-intro {
+    gap: 3.3cqh;
+  }
+  .vt-select {
+    margin: -1.4cqh 0 0;
+  }
+}
+@container (aspect-ratio < 1.05) {
+  .vt-menu {
+    flex-direction: column;
+    justify-content: flex-end;
+    background:
+      linear-gradient(transparent 30%, #032333 56%),
+      url('./cover.webp') 89% 0 / auto 55% no-repeat,
+      #032333;
+  }
+  .vt-intro {
+    width: 100%;
+    height: 61cqh;
+    justify-content: center;
+    margin: 0;
+    gap: min(2.2cqh, 16px);
+    padding-bottom: 1.8cqh;
+  }
+  .vt-logo {
+    width: min(73cqw, 42cqh);
+  }
+  .vt-select {
+    margin: -1cqh 0 0;
+    font-size: clamp(12px, 2.1cqh, 16px);
+  }
+  .vt-select > div {
+    width: min(84cqw, 300px);
+  }
+  .vt-intro button:is(.vt-primary, .vt-secondary) {
+    width: min(72cqw, 270px);
+    font-size: clamp(14px, 2.6cqh, 20px);
+  }
+  .vt-notices > div {
+    padding: 1.2em;
+  }
+  .vt-pilots {
+    flex-direction: column;
+  }
+}
+@media (pointer: coarse) {
+  .vt-touch-hint {
+    display: block;
+  }
+  .vt-controller-hint {
+    display: none;
+  }
+  .vt-guide kbd {
+    display: none;
+  }
+  .vault-tanks:not([data-duo='true']) .vt-pilots {
+    display: none;
+  }
+  .vt-pad {
+    padding: 4px 6cqw 1px;
+    height: clamp(56px, 14cqh, 100px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #cfefff;
+  }
+  .vt-pad > div {
+    position: relative;
+    height: 100%;
+    aspect-ratio: 1;
+    background: #010e1e80;
+    border: 1px solid #7de6ff5c;
+    border-radius: 50%;
+    touch-action: none;
+  }
+  .vt-pad i {
+    display: block;
+    position: absolute;
+    width: auto;
+    height: auto;
+    inset: 25%;
+    border-radius: 50%;
+    background: linear-gradient(#58edff, #08a5d4);
+    box-shadow: 0 2px 0 #004879;
+    transform: translate(var(--x, 0px), var(--y, 0px));
+    pointer-events: none;
+  }
+  .rush-dialog .vt-pad button {
+    border: 1px solid #ffcc66ba;
+    border-radius: 50%;
+    height: 86%;
+    aspect-ratio: 1;
+    flex-direction: column;
+    gap: 0.1em;
+    color: var(--gold);
+    background: #0a1529;
+    font-size: 11px;
+    touch-action: manipulation;
+  }
+  .rush-dialog .vt-pad button:active {
+    background: #635521;
+  }
+  @container (aspect-ratio > 1.65) {
+    .vt-pad {
+      position: absolute;
+      inset: auto 0 8px;
+      padding: 0 5px;
+      pointer-events: none;
+    }
+    .vt-pad > div,
+    .vt-pad button {
+      pointer-events: auto;
+    }
+    .vt-pad > span {
+      display: none;
+    }
+    .vt-game {
+      padding-inline: clamp(58px, 14cqh, 102px);
+    }
+    .vt-hud {
+      margin-inline: calc(-1 * clamp(58px, 14cqh, 102px));
+    }
+  }
+}
+@container (height < 430px) {
+  .vt-panel {
+    padding: 13px 22px;
+    font-size: 13px;
+    max-width: min(640px, 98%);
+  }
+  .vt-panel h2 {
+    font-size: 1.8em;
+  }
+  .vt-panel p {
+    margin: 0.5em 0;
+    line-height: 1.38;
+  }
+  .vt-pilots,
+  .vt-stats {
+    padding: 0.65em 0;
+  }
+  .vt-actions {
+    margin-top: 0.75em;
+  }
+  .vt-result > svg {
+    display: none;
+  }
+}
+@container (height < 340px) {
+  .vt-panel {
+    padding: 10px 16px;
+  }
+  .vt-overlay {
+    padding: 6px;
+  }
+  .vt-panel small,
+  .vt-controller-hint {
+    display: none;
+  }
+  .vt-panel h2 {
+    font-size: 1.5em;
+  }
+  .vt-panel .vt-actions button {
+    font-size: 13px;
+    min-height: 2.5em;
+    padding-block: 0.5em;
+  }
+  .vt-notices > div {
+    padding: 0.75em 1.2em;
+  }
+  .vt-notices strong {
+    font-size: 1.65em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vault-tanks [data-show],
+  .vt-guide > span,
+  .vt-keys [data-duo] {
+    transition:
+      opacity 180ms ease,
+      visibility 180ms,
+      transform 210ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .vt-menu[data-show='false'] {
+    transform: scale(1.025);
+  }
+  .vt-game[data-show='false'] {
+    transform: scale(0.98);
+  }
+  .vt-notices > div[data-show='false'] {
+    transform: translateY(7px) scale(0.97);
+  }
+  .vt-notices > div:nth-child(n + 2)[data-show='true'] {
+    transition-delay: 260ms;
+  }
+  .vt-panel {
+    transition: transform 210ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .vt-overlay[data-show='false'] .vt-panel {
+    transform: translateY(8px) scale(0.97);
+  }
+  .vt-stock i,
+  .vt-coins svg {
+    transition:
+      background-color 160ms,
+      color 160ms,
+      border-color 160ms,
+      box-shadow 160ms;
+  }
+  .vt-versus b {
+    transition: opacity 180ms;
+  }
+  .vault-tanks button {
+    transition:
+      transform 130ms,
+      background-color 150ms,
+      opacity 160ms;
+  }
+  .vt-pad i {
+    transition: transform 70ms ease-out;
+  }
+}

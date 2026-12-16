@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Hive terminal</title>
+    <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="terminal.css" />
+    <script defer src="terminal.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="shell" d="m4 6 6 6-6 6m9 0h7" />
+        <path class="login" d="M12 3 4 6v6q0 6 8 9 8-3 8-9V6Zm-3 9 2 2 4-4" />
+      </svg>
+      <strong id="title">Terminal</strong>
+      <span id="result" role="status"></span>
+      <button id="clear" title="Clear terminal" aria-label="Clear terminal">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m3 14 11-11a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3L11 20H7l-4-4a2 2 0 0 1 0-2Zm5-5 8 8m-5 3h10" />
+        </svg>
+      </button>
+      <button
+        id="hide"
+        title="Hide terminal (Ctrl+`)"
+        aria-label="Hide terminal"
+        aria-keyshortcuts="Control+`"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 9 7 7 7-7" />
+        </svg>
+      </button>
+      <button id="end" title="End terminal" aria-label="End terminal">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="live" d="M3 6h18m-12 0V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7" />
+          <path class="exited" d="m6 6 12 12M18 6 6 18" />
+        </svg>
+      </button>
+      <div id="confirm" role="group" aria-labelledby="warning" inert>
+        <span id="warning">This paste could run commands immediately.</span>
+        <button id="cancel">Cancel</button>
+        <button id="paste">Paste anyway</button>
+      </div>
+    </header>
+    <main id="terminal" aria-label="Terminal"></main>
+  </body>
+</html>

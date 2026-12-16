@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "example.local-builds",
+  "name": "Build capacity",
+  "version": "1.0.0",
+  "author": "Hive examples",
+  "summary": "Estimate room for local builds that each need two cores and 2 GiB of memory.",
+  "kind": "workload",
+  "permissions": ["hardware"],
+  "workload": { "template": "parallel", "cores": 2, "memoryMiB": 2048, "diskMiB": 512, "limit": 4 }
+}

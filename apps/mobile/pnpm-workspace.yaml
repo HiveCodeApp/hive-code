@@ -1,0 +1,5 @@
+packages:
+  - .
+networkConcurrency: 3
+childConcurrency: 2
+nodeLinker: hoisted

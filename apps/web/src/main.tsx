@@ -1,0 +1,3174 @@
+import { alignTeam } from './teamAccounts';
+import { accountLabel } from './accountLabel';
+import { DraftTextarea } from './DraftField';
+import { Mark } from './Mark';
+import { watchSnapshots } from './snapshotStream';
+import { historyHeaders, type HistorySnapshot } from '../../../packages/contracts/src/thread-history.ts';
+import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
+import {
+  draftSlot,
+  openDrafts,
+  openingDraft,
+  type DraftBook,
+  type DraftReview,
+  type DraftMode,
+  type DraftModel,
+  type DraftProfile,
+} from './draftRecovery';
+import { TaskContext, type ContextChoice } from './TaskContext';
+import { useCustomizations } from './personal';
+import { RuntimeText } from './RuntimeCheck';
+import { ReadAloud } from './ReadAloud';
+import { restrictedAccess, spellDraft } from '../../../packages/contracts/src/personal.ts';
+import { suggestModel, taskKindLabels } from '../../../packages/contracts/src/task-preferences.ts';
+import { quotaReset } from '../../../packages/contracts/src/quota-reset.ts';
+import { scheduleChoice } from './SchedulePanel';
+import { placeTask } from '../../../packages/contracts/src/task-placement.ts';
+import { pairedTask } from './PairedTask';
+import { RoutePreview, TaskHardware } from './TaskHardware';
+import { needsHardwareCheck, type ComputeChoice } from '../../../packages/contracts/src/compute.ts';
+import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
+import { useSidebarProjects } from './sidebarProjects';
+import { Dropdown } from './Dropdown';
+import { scratchProject, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
+import { RenameThread, ThreadTitle } from './ThreadTitle';
+import { ProjectPicker } from './ProjectPicker';
+import { TimeDialog, type Schedule } from './TimeDialog';
+import { QueueStatus, ThreadStatus } from './ThreadStatus';
+import { ContextMeter, CompactionNotice } from './ContextMeter';
+import { ChatAlerts, ChatNotice, ConnectionNotice } from './ChatNotice';
+import {
+  busy,
+  placeThread,
+  threadGroups,
+  sidebarRows,
+  type SidebarThread,
+  type ThreadDrop,
+  type ThreadOrder,
+} from './threadOrder';
+import { ThreadNav, useThreadOrder } from './ThreadNav';
+import { latestReviews, threadAgents } from './threadAgents';
+import { AgentButton, AgentChat, AgentRow } from './AgentActivity';
+import { AgentReplies } from './AgentReplies';
+import { ToolActivity } from './ToolActivity';
+import { groupAgentSpawns, groupToolActivity, type ToolGroup } from './groupToolActivity';
+import { WorkspaceChoice } from './Workspaces';
+import {
+  memo,
+  addTransitionType,
+  type ReactNode,
+  startTransition,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  ViewTransition,
+} from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  AttachButton,
+  AttachmentTray,
+  AttachedText,
+  useAttachments,
+  encodeFiles,
+  type DraftFile,
+} from './Attachments';
+import { AttachmentEditor, type MessageField } from './AttachmentEditor';
+import { ChatMarkdown } from './ChatMarkdown';
+import { loadingArt } from '../../shared/updateArt';
+import {
+  Sun,
+  SquareTerminal,
+  Pin,
+  Sparkles,
+  Settings,
+  ArrowUp,
+  ArrowDown,
+  Check,
+  ChevronRight,
+  Clock3,
+  CornerDownRight,
+  FolderOpen,
+  FileCode2,
+  Folder,
+  GitBranch,
+  GitFork,
+  Menu,
+  Mic,
+  Monitor,
+  Moon,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Square,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { Accounts, AgentIcon, names } from './Accounts';
+import { DecisionBody, TeamDecisions } from './TeamDecisions';
+import { SwarmSetup, SwarmBoard, defaultSwarm } from './Swarm';
+import { Picker, rememberedEffort, selectedModel, useModelCatalogs } from './Picker';
+import { modelNamesVersion, subscribeModelNames, modelName } from './modelName';
+import { ModeIcon, ModePicker, threadMode } from './ChatMode';
+import { readDefaultModel } from './DefaultModel';
+import { chatTextStyle, readChatText } from './ChatTextSetting';
+import { SettingsModal } from './Settings';
+import { Modal, useModal } from './Tools';
+import { UsageButton } from './Usage';
+import { UpdateButton } from './UpdateButton';
+import type { DesktopBridge } from '../../../packages/contracts/src/updates.ts';
+import type {
+  Command,
+  ChatMode,
+  Provider,
+  Snapshot,
+  Thread,
+  Work,
+  Account,
+  Reviewer,
+} from '../../../packages/contracts/src/index.ts';
+import { Machine, MachineList, MachineControl } from './Machine';
+import { Changes } from './Changes';
+import { Arcade, type ArcadeHandle } from './rush/Arcade';
+import { useDictation } from './Dictation';
+import '@fontsource-variable/inter/index.css';
+import '@fontsource-variable/jetbrains-mono/index.css';
+import './style.css';
+import './workspace.css';
+import './theme.css';
+import './tools.css';
+import { installTooltips } from './tooltips';
+
+installTooltips();
+const root = document.documentElement;
+// A desktop update carries only the thread ID and, for readers in scrollback,
+// a one-time offset. Keep normal navigation and reloads on plain thread URLs.
+const [threadHash, openingOffset] = location.hash.slice(1).split('@');
+const openingThread = openingDraft(threadHash);
+if (openingOffset !== undefined) history.replaceState(null, '', '#' + openingThread);
+if (window.hiveDesktop?.customTitle) root.classList.add('desktop-frame');
+function subscribeTerminal(listener: () => void) {
+  window.addEventListener('hive-terminal', listener);
+  return () => window.removeEventListener('hive-terminal', listener);
+}
+function TerminalButton() {
+  const shown = useSyncExternalStore(subscribeTerminal, () => root.hasAttribute('data-terminal-visible'));
+  if (!window.hiveDesktop?.terminal) return null;
+  return (
+    <button
+      className="terminal-button"
+      data-tip={(shown ? 'Hide' : 'Show') + ' terminal · Ctrl+`'}
+      aria-pressed={shown}
+      aria-label="Terminal"
+      aria-keyshortcuts="Control+`"
+      onClick={() => window.hiveDesktop?.terminal?.()}
+    >
+      <SquareTerminal size={16} />
+    </button>
+  );
+}
+const applyTheme = (dark: boolean) => {
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.style.removeProperty('background');
+  window.hiveDesktop?.appearance?.(dark);
+};
+applyTheme(localStorage.getItem('hive.theme') !== 'light');
+const loading = (
+  <main className="hive-loading" role="status" aria-label="Loading Hive">
+    <svg viewBox="0 0 340 160" aria-hidden dangerouslySetInnerHTML={{ __html: loadingArt }} />
+  </main>
+);
+
+function ThemeSwitch({ dark, change }: { dark: boolean; change: (dark: boolean) => void }) {
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  return (
+    <button className="theme-switch" data-tip={label} aria-label={label} onClick={() => change(!dark)}>
+      {dark ? <Sun size={16} /> : <Moon size={16} />}
+    </button>
+  );
+}
+function SetupBar({ theme }: { theme: React.ReactNode }) {
+  return (
+    <div className="setup-bar">
+      <span>
+        <Mark /> Hive
+      </span>
+      <TerminalButton />
+      {theme}
+    </div>
+  );
+}
+
+const providers: Record<Provider, string> = { demo: 'Local demo', codex: 'Codex', claude: 'Claude Code' };
+declare global {
+  interface Window {
+    hiveDesktop?: DesktopBridge;
+  }
+}
+const time = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+}).format;
+// Reused history keeps message identity across queue updates and heartbeats.
+// Typing should not reformat every date or re-render collapsed activity.
+const HistoryRow = memo(function HistoryRow({
+  item: m,
+  thread,
+  provider,
+  parent,
+  streaming,
+  speak,
+  dictating,
+}: {
+  item: Thread['messages'][number] | ToolGroup;
+  thread: string;
+  provider: Provider;
+  parent: boolean;
+  streaming: boolean;
+  speak: boolean;
+  dictating: boolean;
+  modelRevision?: number;
+}) {
+  return 'events' in m ? (
+    <ToolActivity group={m} />
+  ) : m.role === 'system' ? (
+    <div className="event">{m.text}</div>
+  ) : (
+    <article className={m.role} data-streaming={streaming || undefined}>
+      <div className="by">
+        {m.role === 'assistant' ? (
+          <>
+            {(m.provider ?? provider) === 'demo' ? <Mark /> : <AgentIcon provider={m.provider ?? provider} />}
+            {m.verdict && 'Review · '}
+            {(parent ? names : providers)[m.provider ?? provider]}
+            {parent && !m.verdict && <small>Parent</small>}
+          </>
+        ) : (
+          'You'
+        )}
+        <small>{time(m.at)}</small>
+        {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
+        {streaming && <small>Writing…</small>}
+      </div>
+      {m.attachments?.length ? (
+        <AttachedText text={m.text} files={m.attachments} />
+      ) : (
+        <ChatMarkdown thread={thread} text={m.text} streaming={streaming} />
+      )}
+    </article>
+  );
+});
+
+class RequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+async function call(path: string, data?: unknown, signal?: AbortSignal, headers?: Record<string, string>) {
+  const r = await fetch(
+    '/api/' + path,
+    data === undefined
+      ? { signal, headers }
+      : {
+          signal,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        },
+  );
+  const body = await r.json();
+  if (!r.ok) throw new RequestError(r.status, body);
+  return body;
+}
+// Crossfade the chat only when entering or leaving the draft. Keep streaming updates live.
+function ChatWorkspace({ children }: { children: ReactNode }) {
+  return (
+    <ViewTransition update={{ default: 'none', draft: 'chat-change' }}>
+      <main className="workspace">{children}</main>
+    </ViewTransition>
+  );
+}
+function Intro({
+  choose,
+  demo,
+  project,
+  switchProject,
+  dictating,
+}: {
+  choose: (s: string) => void;
+  demo: boolean;
+  project: string;
+  switchProject?: () => void;
+  dictating: boolean;
+}) {
+  const ideas = demo
+    ? ([
+        [Check, 'Try an approval', '/approval'],
+        [Clock3, 'Simulate a limit', '/quota'],
+        [Zap, 'See a streamed reply', 'Hello Hive'],
+      ] as const)
+    : ([
+        [
+          Search,
+          'Explore code',
+          'Explain the structure of this project and where to start. Do not edit anything.',
+        ],
+        [
+          GitBranch,
+          'Review changes',
+          'Review current changes for correctness and testing gaps. Do not make edits.',
+        ],
+        [FileCode2, 'Plan a feature', 'Help me make a plan for '],
+      ] as const);
+  return (
+    <section className="intro">
+      <div className="flight">
+        <svg viewBox="0 0 400 96" aria-hidden>
+          <path
+            d="M10 68 Q65 18 96 48 C133 87 147 24 114 38 Q80 53 152 64 M248 44 Q304 84 333 40 T391 34"
+            stroke="#c4ae7b"
+            strokeWidth="1.5"
+            strokeDasharray="3 6"
+            fill="none"
+          />
+          <circle cx="10" cy="68" r="4" fill="#f4b73b" />
+          <circle cx="391" cy="34" r="4" fill="#f4b73b" />
+        </svg>
+        <Mark hero />
+      </div>
+      <h1 aria-label={`What are we building in ${project}?`}>
+        What are we building in{' '}
+        {switchProject ? (
+          <button
+            disabled={dictating}
+            data-tip={dictating ? 'Finish dictation before switching projects' : 'Switch project'}
+            aria-haspopup="dialog"
+            onClick={switchProject}
+          >
+            {project}
+          </button>
+        ) : (
+          <span>{project}</span>
+        )}
+        ?
+      </h1>
+      <div className="suggestions">
+        {ideas.map(([Icon, label, value]) => (
+          <button key={label} onClick={() => choose(value)}>
+            <Icon size={15} />
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+// Keep a real scrollbar, but don't let the animated height introduce one.
+function threadListOverflow(el: HTMLDivElement) {
+  return el.scrollHeight > el.clientHeight ? getComputedStyle(el).overflowY : 'hidden';
+}
+function ThreadGroup({
+  title,
+  count,
+  searching,
+  revealId,
+  children,
+}: {
+  title: 'Working' | 'Settled' | 'Snoozed';
+  count: number;
+  searching: boolean;
+  revealId?: string;
+  children: React.ReactNode;
+}) {
+  const group = title.toLowerCase();
+  const key = `hive.${group}.expanded`;
+  const [open, setOpen] = useState(
+    () => searching || (localStorage.getItem(key) ?? String(title !== 'Snoozed')) === 'true',
+  );
+  const expanded = open || !!revealId;
+  const list = useRef<HTMLDivElement>(null);
+  const beforeToggle = useRef<Keyframe | null>(null);
+  const toggle = () => {
+    const el = list.current;
+    if (el && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      // Sample the current frame so a second click reverses without a jump.
+      beforeToggle.current = {
+        flexBasis: `${el.getBoundingClientRect().height}px`,
+        opacity: getComputedStyle(el).opacity,
+        overflowY: threadListOverflow(el),
+      };
+    }
+    setOpen(!expanded);
+    if (!searching) localStorage.setItem(key, String(!expanded));
+  };
+  useLayoutEffect(() => {
+    const from = beforeToggle.current;
+    beforeToggle.current = null;
+    const el = list.current;
+    if (!el || !from) return;
+    // Let flexbox resolve the target from both groups and the available space.
+    // Animate only manual toggles. Restores already have a shared row transition.
+    const to = { flexBasis: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
+    const overflowY = expanded ? threadListOverflow(el) : from.overflowY;
+    const animation = el.animate(
+      [from, to].map((frame) => ({ ...frame, flexGrow: 0, flexShrink: 0, visibility: 'visible', overflowY })),
+      { duration: 340, easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)' },
+    );
+    return () => animation.cancel();
+  }, [expanded]);
+  useLayoutEffect(() => {
+    if (!revealId || !list.current) return;
+    setOpen(true);
+    // A drop deep in a scrolling group should stay where the pointer left it.
+    list.current
+      .querySelector(`[data-thread-id="${CSS.escape(revealId)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [revealId]);
+  return (
+    <>
+      <ViewTransition default="thread-heading">
+        <h2 className={`${group}-label`} data-thread-group={group}>
+          <button
+            className="label"
+            aria-expanded={expanded}
+            aria-controls={`${group}-threads`}
+            onClick={toggle}
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+            {title}
+            <span>{count}</span>
+          </button>
+        </h2>
+      </ViewTransition>
+      <div
+        ref={list}
+        className="thread-list"
+        data-thread-group={group}
+        id={`${group}-threads`}
+        inert={!expanded}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
+function DraftNotice({ reason, done, team }: { reason?: DraftReview; done: () => void; team?: boolean }) {
+  const messages = {
+    files: 'Attachments were removed on reload. Check the destination and reattach any files before sending.',
+    paired: 'This task may already be running. Check both machines before sending again.',
+    sent: 'The earlier message was delivered. Check the thread before sending this version as a new message.',
+    target: team
+      ? 'Team settings changed. Check the recipients before sending.'
+      : 'Settings changed. Check the account, workspace and permissions before sending.',
+  };
+  return (
+    <ChatNotice>
+      {reason && (
+        <div role="status">
+          <RuntimeText text={messages[reason]} />
+          <button type="button" onClick={done}>
+            Review complete
+          </button>
+        </div>
+      )}
+    </ChatNotice>
+  );
+}
+
+function App() {
+  // A model list that loads can give an alias its version: draw every model name again.
+  const modelRevision = useSyncExternalStore(subscribeModelNames, modelNamesVersion);
+  const [keepHere, setKeepHere] = useState(false);
+  const [separateDraft, setSeparateDraft] = useState(false);
+  const [worktreeChoice, setWorktreeChoice] = useState<boolean>();
+  const [version, setVersion] = useState<string>();
+  const [settings, showSettings] = useState<boolean | 'library' | 'extensions'>(false);
+  const arcade = useRef<ArcadeHandle>(null);
+  const [contextChoice, setContextChoice] = useState<ContextChoice>();
+  const [profileRef, setProfileRef] = useState<DraftProfile>();
+  const book = useRef<DraftBook>(undefined);
+  const [reviews, setReviews] = useState<Record<string, DraftReview>>({});
+  const [dark, setDark] = useState(root.dataset.theme === 'dark');
+  const [chatText, setChatText] = useState(readChatText);
+  const terminalRunning = useSyncExternalStore(subscribeTerminal, () =>
+    root.hasAttribute('data-terminal-running'),
+  );
+  const changeTheme = (value: boolean) => {
+    setDark(value);
+    applyTheme(value);
+    localStorage.setItem('hive.theme', value ? 'dark' : 'light');
+  };
+  const theme = <ThemeSwitch dark={dark} change={changeTheme} />;
+  const focus = useRef(openingThread);
+  const stream = useRef<ReturnType<typeof watchSnapshots>>(undefined);
+  const [state, setState] = useState<HistorySnapshot>(),
+    [locked, lock] = useState(false),
+    [online, setOnline] = useState(false),
+    [error, fail] = useState('');
+  const [selected, pick] = useState(openingThread),
+    [automatic, setAutomatic] = useState<{ provider: Provider; accountId: string } | null>({
+      provider: 'demo',
+      accountId: '',
+    }),
+    [modes, setModes] = useState<Record<string, DraftMode>>({}),
+    [manageAccounts, manage] = useState(false),
+    [entered, enter] = useState(false),
+    [retrying, retry] = useState('');
+  const [defaultModel, setDefaultModel] = useState(readDefaultModel),
+    [override, setOverride] = useState<DraftModel>(),
+    [drafts, setDrafts] = useState<Record<string, string>>({}),
+    [menu, showMenu] = useState(false),
+    [details, showDetails] = useState('');
+  const [changes, review] = useState(false);
+  const [agentChat, showAgent] = useState<string>();
+  const [revealReplies, revealAll] = useState(0);
+  const [schedule, setSchedule] = useState<Schedule>(),
+    [timeOpen, showTime] = useState(false),
+    [managing, setManaging] = useState<Thread['schedule']>(),
+    [savingPermission, setSavingPermission] = useState(false),
+    [search, filter] = useState('');
+  const [pending, wait] = useState(false);
+  // The command response and the sidebar snapshot can arrive in either order.
+  const [moving, setMoving] = useState<{
+    id: string;
+    settled: boolean;
+    order?: ThreadOrder;
+    previousActivity?: number;
+  }>();
+  const movingThread = moving && state?.threads.find((x) => x.id === moving.id);
+  const arrived = !!movingThread && !!movingThread.settled === moving?.settled;
+  useEffect(() => {
+    // An immediate auto-settle can finish a follow-up before this window
+    // ever sees its Working snapshot. Release the controls in that case too.
+    const progressed =
+      moving?.previousActivity !== undefined && movingThread?.activityAt !== moving.previousActivity;
+    if (arrived || !movingThread || progressed) setMoving(undefined);
+  }, [arrived, movingThread, moving]);
+  const { order, save: saveOrder } = useThreadOrder(
+    state?.project,
+    state?.threads,
+    arrived ? moving?.order : undefined,
+  );
+  const sidebar = useSidebarProjects();
+  const context = useThreadMenu();
+  const [renaming, renameRow] = useState<string>();
+  const [writing, setWriting] = useState<string[]>([]);
+  const [snoozeTarget, setSnoozeTarget] = useState<SidebarThread>();
+  const snoozeModal = useModal(() => {
+    setSnoozeTarget(undefined);
+    fail('');
+  });
+  const [sidebarError, setSidebarError] = useState('');
+  const reportSidebar = (reason: string) => startTransition(() => setSidebarError(reason));
+  const restoreRow = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (renaming || !restoreRow.current) return;
+    document
+      .querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(restoreRow.current)}"] .thread-link`)
+      ?.focus({ preventScroll: true });
+    restoreRow.current = undefined;
+  }, [renaming]);
+  const sidebarGroups = useEffectEvent((threads: Thread[]) => threadGroups(threads, order));
+  const [projectsOpen, showProjects] = useState<'open' | 'projects'>();
+  const settingsModal = useModal(() => showSettings(false));
+  // A detached game can request review while the owner is editing a draft.
+  // Keep the existing editor mounted and bind the foreground prompt to one
+  // exact question. A replacement question needs its own user gesture.
+  const [reviewRequest, requestReview] = useState<Thread>();
+  const [arcadeRoute, routeFromArcade] = useState<string>();
+  const reviewModal = useModal(() => requestReview(undefined));
+  const reviewing =
+    reviewRequest &&
+    state?.threads.some(
+      (row) => row.id === reviewRequest.id && row.approval?.id === reviewRequest.approval?.id,
+    );
+  useLayoutEffect(() => {
+    if (reviewRequest && !reviewing) {
+      if (reviewModal.dialog.current?.open) void reviewModal.dismiss();
+      else requestReview(undefined);
+    }
+  }, [reviewRequest, reviewing]);
+  const timeModal = useModal(() => {
+    fail('');
+    showTime(false);
+    setManaging(undefined);
+  });
+  const [showJump, setShowJump] = useState(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const box = useRef<MessageField>(null),
+    log = useRef<HTMLDivElement>(null),
+    scrollingFrom = useRef<number | null>(null),
+    follow = useRef(true);
+  const followToEnd = useCallback((el: HTMLDivElement) => {
+    el.scrollTop = el.scrollHeight;
+    // The scroll event is asynchronous. Content can grow again before
+    // ResizeObserver runs, making our own jump look like a scroll back.
+    scrollingFrom.current = el.scrollTop;
+  }, []);
+  const measureDock = useCallback(
+    (footer: HTMLDivElement | null) => {
+      const el = log.current;
+      const conversation = el?.parentElement;
+      if (!footer || !el || !conversation) return;
+      // Reflow can change the message height even when the composer stays the same size.
+      const syncLayout = () => {
+        conversation.style.setProperty('--composer-height', `${footer.getBoundingClientRect().height}px`);
+        if (follow.current) followToEnd(el);
+        else if (el.scrollHeight - el.scrollTop - el.clientHeight < 100) {
+          follow.current = true;
+          setShowJump(false);
+        }
+      };
+      const observer = new ResizeObserver(syncLayout);
+      observer.observe(footer, { box: 'border-box' });
+      // In narrower chats the notification shares vertical space with the log.
+      observer.observe(el, { box: 'border-box' });
+      // Resize runs before pending scroll events can mistake reflow for scrolling up.
+      window.addEventListener('resize', syncLayout);
+      const detachTerminal = subscribeTerminal(syncLayout);
+      return () => {
+        window.removeEventListener('resize', syncLayout);
+        detachTerminal();
+        observer.disconnect();
+      };
+    },
+    [followToEnd],
+  );
+  const initial = useRef(false);
+  const observeTimeline = useCallback(
+    (timeline: HTMLElement | null) => {
+      if (!timeline) return;
+      let previous: Element | null = null;
+      const motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
+      // Follow visible paragraphs, including the final one, instead of scrolling
+      // for every server revision while a paragraph is still being written.
+      const observer = new ResizeObserver(() => {
+        const el = log.current;
+        const live = timeline.querySelector('[data-streaming]');
+        const growing = previous?.isConnected && (live === previous || !live);
+        previous = live;
+        if (!el || !follow.current) return;
+        if (growing && motion.matches && el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+          scrollingFrom.current = el.scrollTop;
+          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        } else followToEnd(el);
+      });
+      observer.observe(timeline);
+      return () => observer.disconnect();
+    },
+    [followToEnd],
+  );
+  const [choices, setChoices] = useState<Record<string, ComputeChoice>>({});
+  const compute = choices[selected];
+  const chooseHardware = (choice: ComputeChoice) => setChoices((prev) => ({ ...prev, [selected]: choice }));
+  // Bind keystrokes and pasted files to the destination immediately, even while
+  // the browser is capturing the outgoing chat for a view transition.
+  const [editorThread, editThread] = useState(openingThread);
+  const editorDraft = drafts[editorThread] ?? '';
+  const draft = drafts[selected] ?? '';
+  const hasDraft = !!draft.trim();
+  const reviewRequired = reviews[selected];
+  const reviewComplete = (slot: string) => {
+    if (state) book.current?.reviewed(slot, state);
+    setReviews((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+  };
+  const attachments = useAttachments(
+    editorThread,
+    editorDraft,
+    box,
+    (v) => setDrafts((prev) => ({ ...prev, [editorThread]: v })),
+    fail,
+  );
+  const write = (v: string) => attachments.change(v);
+  const latestDraft = useRef({ drafts, selected: editorThread, files: attachments.drafts });
+  useLayoutEffect(() => {
+    latestDraft.current = { drafts, selected: editorThread, files: attachments.drafts };
+  });
+  const unchanged = () =>
+    latestDraft.current.drafts[selected] === draft &&
+    latestDraft.current.files[selected] === attachments.drafts[selected];
+  const queueLayout = useEffectEvent((next: Snapshot) => {
+    const thread = next.threads.find((x) => x.id === selected);
+    const head = thread?.status === 'queued' && thread.queue[0];
+    return head && [head.id, head.priority, thread.reason];
+  });
+  // Another snapshot can arrive after a move is scheduled but before React
+  // commits it. Keep both in the same transition so the newer one can't
+  // replace the moving cards with their final positions mid-animation.
+  const layoutPending = useRef(false);
+  useLayoutEffect(() => {
+    layoutPending.current = false;
+  }, [state]);
+  useEffect(() => {
+    if (locked) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    let previousLayout: string | undefined;
+    let prepared: DraftBook | undefined;
+    const subscription = watchSnapshots(
+      async (signal, cursor) => {
+        const next = await call('state', undefined, signal, historyHeaders(cursor, focus.current));
+        const scope = next.workspaceScope;
+        if (scope && book.current && book.current.scope !== scope) {
+          // The desktop can replace the host on the same port. Never apply a
+          // new project's data to the previous project's composer or receipts.
+          location.reload();
+          throw Error('Project changed');
+        }
+        if (scope && !book.current && prepared?.scope !== scope)
+          prepared = await openDrafts(
+            scope,
+            (scope, keys) => call('recovery', { scope, keys }, signal),
+            fail,
+          );
+        return next;
+      },
+      (next) => {
+        // A focused read includes the selected thread even in a large project.
+        // Let the reader back into the restored chat while CLI checks run, but
+        // never select a default account from an incomplete list.
+        const restoring =
+          !initial.current &&
+          !!window.hiveDesktop &&
+          !!openingThread &&
+          next.threads.some((x) => x.id === openingThread);
+        if (restoring) enter(true);
+        if (!next.checkingAccounts && !initial.current) {
+          initial.current = true;
+          const saved = localStorage.getItem('hive.account');
+          // A saved profile can be disconnected or removed while Hive is
+          // closed. A different subscription must still be an explicit choice.
+          const first = next.accounts.find((a) => a.connected && !a.mismatch && (!saved || a.id === saved));
+          if (first) setAutomatic({ provider: first.provider, accountId: first.id });
+          else if (saved && saved !== 'demo') setAutomatic(null);
+          if (next.accounts.some((a) => a.connected) || saved === 'demo') enter(true);
+        }
+        if (
+          prepared &&
+          !book.current &&
+          prepared.scope === next.workspaceScope &&
+          (!next.checkingAccounts || restoring)
+        ) {
+          book.current = prepared;
+          const saved = prepared.restore(next);
+          setDrafts(saved.drafts);
+          setModes(saved.modes);
+          setChoices(saved.choices);
+          if (saved.options) {
+            setOverride(saved.options.model);
+            setProfileRef(saved.options.profile);
+            setContextChoice(saved.options.context);
+            setSchedule(saved.options.schedule);
+            setWorktreeChoice(saved.options.worktree);
+            setSeparateDraft(saved.options.separate);
+            // A recovered prompt must never acquire a new automatic destination.
+            setKeepHere(true);
+          }
+          setReviews(saved.reviews);
+          if (saved.unconfirmed)
+            fail(
+              'Delivery unconfirmed. Check the thread before retrying. The same message will reuse its receipt.',
+            );
+          if (!openingThread && saved.confirmed) {
+            editThread(saved.confirmed);
+            pick(saved.confirmed);
+            history.replaceState(null, '', '#' + saved.confirmed);
+          }
+        } else if (book.current && !next.checkingAccounts) {
+          const changed = book.current.changed(next);
+          if (changed.includes('')) setKeepHere(true);
+          if (changed.length)
+            setReviews((current) => {
+              if (changed.every((slot) => current[slot])) return current;
+              const next = { ...current };
+              for (const slot of changed) next[slot] ??= 'target';
+              return next;
+            });
+        }
+        // Animate sidebar moves and changes to waits without freezing streaming text or elapsed time.
+        const { working, settled, snoozed } = sidebarGroups(next.threads);
+        const layout = JSON.stringify([
+          working.map((x) => [x.id, x.waitFor, x.pinned, x.title]),
+          snoozed.map((x) => [x.id, x.snoozedUntil, x.pinned, x.title]),
+          settled.map((x) => [x.id, x.waitFor, x.status, x.goalPaused, x.title]),
+          next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
+          queueLayout(next),
+          next.handoff?.uncertain?.map((r) => r.transfer),
+          next.handoff?.state && [next.handoff.state.run, next.handoff.state.phase],
+          next.machines
+            .filter((m) => m.activity?.taskGrant)
+            .map((m) => [m.id, m.activity!.taskGrant!.expiresAt]),
+          next.threads
+            .filter((t) => t.paired && !t.paired.delivered)
+            .map((t) => [t.id, !!t.paired?.digest, !!t.paired?.recovered, !!t.paired?.reconciled]),
+          next.checkingAccounts,
+          next.sharedTurns,
+          next.heavy,
+          next.coordination?.isolate,
+          next.coordination?.isolation,
+        ]);
+        // A queue update can remove the row that owns the open hardware dialog.
+        // Check before committing, while the dialog still shields the workspace.
+        if (
+          motion.matches &&
+          previousLayout &&
+          (previousLayout !== layout || layoutPending.current) &&
+          !next.checkingAccounts &&
+          !document.querySelector('dialog[open]')
+        ) {
+          layoutPending.current = true;
+          startTransition(() => setState(next));
+        } else setState(next.checkingAccounts && !restoring ? undefined : next);
+        previousLayout = next.checkingAccounts && !restoring ? undefined : layout;
+      },
+      (connected) => {
+        // Re-enable commands with the recovered snapshot in the same render.
+        if (!connected) previousLayout = undefined;
+        setOnline(connected);
+      },
+      () => {
+        setState(undefined);
+        lock(true);
+      },
+    );
+    stream.current = subscription;
+    return () => {
+      stream.current = undefined;
+      subscription();
+    };
+  }, [locked]);
+  useLayoutEffect(() => {
+    if (focus.current === selected) return;
+    focus.current = selected;
+    // A click can race an earlier read, even when switching right back to
+    // the same thread. Cancel the in-flight response on each focus change.
+    if (state?.history?.focus !== undefined) stream.current?.refresh();
+  }, [selected, state?.history?.focus]);
+  const t = state?.threads.find((x) => x.id === selected);
+  const loadingHistory =
+    !!t && (t.historyDeferred || (state?.history?.focus !== undefined && state.history.focus !== selected));
+  const timeline = useMemo(
+    () => groupToolActivity(t?.messages ?? [], t?.active?.id),
+    [t?.messages, t?.active?.id],
+  );
+  const groupedTimeline = useMemo(() => groupAgentSpawns(timeline), [timeline]);
+  // A create receipt can arrive before the snapshot. Never treat a selected
+  // thread that hasn't loaded (or an old bookmark) as a new draft.
+  const missingThread = selected && !t ? selected : '';
+  const [unavailable, setUnavailable] = useState('');
+  useEffect(() => {
+    setUnavailable('');
+    if (!missingThread || !online) return;
+    const timer = window.setTimeout(() => startTransition(() => setUnavailable(missingThread)), 1500);
+    return () => window.clearTimeout(timer);
+  }, [missingThread, online]);
+  const activeThread = t && busy(t) ? t : undefined;
+  const stopThread = hasDraft ? undefined : activeThread;
+  const stopLabel = stopThread?.peer && stopThread.chatMode !== 'review' ? 'Stop swarm' : 'Stop';
+  const lockedMode =
+    !!t &&
+    (!!activeThread ||
+      !!t.schedule ||
+      !!t.queue.length ||
+      !!t.lastFailed ||
+      !['idle', 'stopped', 'sleeping'].includes(t.status));
+  const draftMode = lockedMode ? undefined : modes[selected];
+  const mode = draftMode?.mode ?? threadMode(t);
+  const delegate = (mode === 'swarm' || mode === 'zerg') && !!(draftMode ? draftMode.delegate : t?.delegate);
+  const selectedTeam = draftMode ? draftMode.team : t?.reviewers;
+  const preference = override ?? defaultModel;
+  const { provider, accountId } = preference ?? automatic ?? { provider: 'demo', accountId: '' };
+  const leadProvider = t?.provider ?? provider;
+  const leadId = t ? t.accountId : accountId;
+  const claudeIds =
+    mode === 'review' && !selectedTeam && leadProvider !== 'demo'
+      ? (state?.accounts
+          .filter(
+            (a) =>
+              a.provider === 'claude' &&
+              a.connected &&
+              !a.mismatch &&
+              (leadProvider === 'claude' ? a.id === leadId : a.billing !== 'api'),
+          )
+          .map((a) => a.id) ?? [])
+      : [];
+  const { rules, dictionary } = useCustomizations(state, online);
+  const profiles = state?.personal?.context ? state.personal.profiles : [];
+  const selectedProfile =
+    !t && profileRef && profileRef.account === accountId && profileRef.project === state?.project
+      ? profiles.find((p) => p.id === profileRef.id && p.revision === profileRef.revision)
+      : undefined;
+  const chosen = state?.accounts.find(
+    (a) =>
+      a.connected &&
+      (t ? a.id === t.accountId : a.id === accountId && a.provider === provider && !a.mismatch),
+  );
+  const catalogs = useModelCatalogs(
+    state?.checkingAccounts ? '' : [...new Set([...claudeIds, ...(chosen ? [chosen.id] : [])])].join(','),
+  );
+  const currentList = chosen && catalogs[chosen.id];
+  const suggestion =
+    !t &&
+    !profileRef &&
+    !preference &&
+    mode === 'normal' &&
+    !schedule &&
+    chosen &&
+    !state?.checkingAccounts &&
+    currentList &&
+    rules
+      ? suggestModel(
+          draft,
+          provider,
+          currentList.map((m) => m.id),
+          rules,
+        )
+      : undefined;
+  // A specialist's model belongs to that selection only. Keep the manual
+  // choice and its effort intact underneath, even if the profile goes stale.
+  const profileModel = profileRef?.manual ? undefined : selectedProfile?.preference?.model;
+  const model = profileModel ?? preference?.model ?? suggestion?.model ?? '';
+  const draftEffort =
+    !t && chosen
+      ? ((profileModel ? profileRef?.effort : override?.effort) ??
+        rememberedEffort(chosen, selectedModel(currentList, model)))
+      : undefined;
+  const opus = claudeIds.flatMap((id) => {
+    const match = catalogs[id]?.find(
+      (m) => m.id && /(?:^|[^a-z0-9])opus[ ._-]*5[ ._-]5(?:$|[^a-z0-9])/i.test(m.name + ' ' + m.id),
+    );
+    return match ? [{ provider: 'claude' as const, accountId: id, model: match.id }] : [];
+  })[0];
+  const sending = useRef(false);
+  const captureDrafts = useEffectEvent(() => {
+    if (!state || !book.current || state.workspaceScope !== book.current.scope) return;
+    const pref = override ?? defaultModel ?? (automatic ? { ...automatic, model: '' } : undefined);
+    // Preserve exactly the choice visible at send time, including a
+    // rule suggestion, remembered reasoning effort and the automatic reviewer.
+    const selection =
+      pref && !profileModel ? { ...pref, model: suggestion?.model ?? pref.model, effort: draftEffort } : pref;
+    const draftMode = modes[selected];
+    const reviewer =
+      draftMode?.mode === 'review' && !draftMode.team && opus
+        ? { ...opus, focus: 'Correctness and verification' }
+        : undefined;
+    void book.current.capture({
+      state,
+      selected,
+      drafts,
+      sending: sending.current,
+      choices,
+      modes: reviewer ? { ...modes, [selected]: { ...draftMode!, team: [reviewer] } } : modes,
+      reviews,
+      files: attachments.drafts,
+      options: {
+        model: selection,
+        profile: profileModel && profileRef ? { ...profileRef, effort: draftEffort } : profileRef,
+        context: contextChoice,
+        schedule,
+        worktree: worktreeChoice,
+        isolated: !!state.coordination?.isolation && (worktreeChoice ?? !!state.coordination.isolate),
+        separate: separateDraft,
+      },
+    });
+  });
+  // Checkpoint edits, not the host heartbeat or each streamed token.
+  useLayoutEffect(() => {
+    captureDrafts();
+  }, [
+    state?.workspaceScope,
+    drafts,
+    choices,
+    modes,
+    reviews,
+    attachments.drafts,
+    override,
+    defaultModel,
+    selected,
+    automatic,
+    profileRef,
+    contextChoice,
+    schedule,
+    worktreeChoice,
+    separateDraft,
+    profileModel,
+    suggestion?.model,
+    draftEffort,
+    opus?.accountId,
+    opus?.model,
+  ]);
+  function setTeam(team?: Reviewer[], next = mode, decide = delegate) {
+    setModes((old) => ({ ...old, [selected]: { mode: next, team, delegate: !!team && decide } }));
+  }
+  // Background activity can arrive while the lead is still writing.
+  const last = t?.messages.findLast((m) => !m.agent);
+  const lastAssistant = t?.messages.findLast((m) => !m.agent && m.role === 'assistant');
+  const streamingMessage =
+    t?.active && t.status === 'running' && last?.role === 'assistant' ? last : undefined;
+  const showAccounts = manageAccounts || (!entered && !state?.accounts.some((a) => a.connected));
+  const {
+    busy: dictating,
+    controls,
+    message: voiceMessage,
+    dismissMessage: dismissVoice,
+    destination,
+  } = useDictation({
+    chatNotices: true,
+    draftId: selected,
+    hasDraft,
+    disabled: !state || showAccounts || !!t?.retired || pending,
+    locked,
+    onText: (id, text) =>
+      setDrafts((d) => ({
+        ...d,
+        [id]: [d[id], spellDraft(text, dictionary?.entries ?? [])].filter(Boolean).join(' '),
+      })),
+  });
+  const unsent = Object.values(drafts).some((text) => text.trim());
+  const dirty = unsent || pending || dictating;
+  // Retain the last signal while locked, offline, or restoring the editor.
+  // A renderer reload must not silently clear the native quit safeguard.
+  useLayoutEffect(() => {
+    if (state?.workspaceScope && book.current?.scope === state.workspaceScope)
+      window.hiveDesktop?.draftsChanged?.(dirty);
+  }, [state?.workspaceScope, dirty]);
+  const pickerReady = !!state && !state.checkingAccounts && !locked && !showAccounts && !dictating;
+  useLayoutEffect(
+    () =>
+      window.hiveDesktop?.onOpenProject?.(() => {
+        if (pickerReady && !document.querySelector('dialog[open]')) showProjects('open');
+      }),
+    [pickerReady, showProjects],
+  );
+  const voiceTarget = dictating && destination !== selected && (
+    <div className="voice-target" role="status">
+      Dictating to {state?.threads.find((thread) => thread.id === destination)?.title ?? 'New thread'}
+    </div>
+  );
+  const floatingVoice = dictating && (
+    <div className="voice-overlay">
+      {voiceTarget}
+      {controls}
+    </div>
+  );
+  const navigate = (id = '') => {
+    showAgent(undefined);
+    editThread(id);
+    if (!!id !== !!selected && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      startTransition(() => {
+        addTransitionType('draft');
+        pick(id);
+      });
+    } else pick(id);
+    if (!id && !editorThread) box.current?.focus();
+    history.replaceState(null, '', id ? '#' + id : location.pathname);
+    showMenu(false);
+    showDetails('');
+    fail('');
+    showTime(false);
+    setManaging(undefined);
+    retry('');
+    follow.current = true;
+    setShowJump(false);
+  };
+  const restorePosition = useRef<string | undefined>(openingOffset);
+  // A pop-out click can arrive over Settings or a schedule editor. Keep the
+  // draft intact and open the requested thread when the owner dialog closes.
+  useLayoutEffect(() => {
+    if (!arcadeRoute || document.querySelector('dialog[open]')) return;
+    routeFromArcade(undefined);
+    if (!state?.threads.some((row) => row.id === arcadeRoute)) return;
+    navigate(arcadeRoute);
+    if (arcadeRoute === selected && log.current) {
+      const request = log.current.parentElement?.querySelector<HTMLDetailsElement>('details.approval');
+      if (request) request.open = true;
+      followToEnd(log.current);
+    }
+  });
+  useLayoutEffect(() => {
+    if (!editorThread && document.activeElement !== box.current) box.current?.focus();
+  }, [editorThread, selected]);
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el || loadingHistory) return;
+    const offset = restorePosition.current;
+    restorePosition.current = undefined;
+    if (selected === openingThread && offset && /^\d+$/.test(offset)) {
+      el.scrollTop = Number(offset);
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+      setShowJump(!follow.current);
+    }
+    if (follow.current) followToEnd(el);
+  }, [selected, t?.id, loadingHistory, followToEnd]);
+  // A response may disappear after SQLite committed the command. Retry the
+  // same receipt only for transport errors, never a rejected user decision.
+  const uncertain = useRef(new Map<string, string>());
+  const send = async (command: Command, files?: DraftFile[], dropOrder?: ThreadOrder) => {
+    if (!online || !state || state.checkingAccounts || sending.current) return;
+    const slot = draftSlot(command);
+    if (slot !== undefined && (reviews[slot] || loadingHistory)) return;
+    let move: typeof moving;
+    if (command.kind === 'settle') move = { ...command, order: dropOrder };
+    else if (
+      command.kind === 'pin' &&
+      command.pinned &&
+      state.threads.some((t) => t.id === command.id && t.settled)
+    )
+      move = { id: command.id, settled: false };
+    else if (command.kind === 'send' || command.kind === 'retry' || command.kind === 'resume') {
+      const thread = state?.threads.find((x) => x.id === command.id);
+      if (thread?.settled) move = { id: command.id, settled: false, previousActivity: thread.activityAt };
+    }
+    if (move) setMoving(move);
+    sending.current = true;
+    wait(true);
+    fail('');
+    const signature = JSON.stringify([command, files?.map((f) => f.id)]);
+    let accepted = false;
+    try {
+      let payload = command;
+      if (files?.length && (command.kind === 'create' || command.kind === 'send')) {
+        try {
+          payload = { ...command, attachments: await encodeFiles(files) };
+        } catch {
+          fail('Could not read the attachment. Remove it and attach the file again.');
+          return;
+        }
+      }
+      const recovery = book.current;
+      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
+      let key: string;
+      try {
+        key = recovery
+          ? await recovery.begin(
+              signature,
+              slot,
+              slot === undefined ? undefined : drafts[slot],
+              slot === undefined ? undefined : attachments.drafts[slot],
+            )
+          : (uncertain.current.get(signature) ?? crypto.randomUUID());
+      } catch (error) {
+        fail(error instanceof Error ? error.message : 'Could not prepare this message. Try again.');
+        return;
+      }
+      const target =
+        slot === undefined
+          ? undefined
+          : draftTarget(
+              'id' in command ? state.threads.find((thread) => thread.id === command.id) : undefined,
+              state.permission,
+            );
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const id = (await call(
+            'command',
+            { key, command: payload, scope: state.workspaceScope, target },
+            AbortSignal.timeout(45_000),
+          )) as string;
+          accepted = true;
+          void recovery?.finish(key, true);
+          uncertain.current.delete(signature);
+          return { id };
+        } catch (e) {
+          if (!(
+            e instanceof TypeError ||
+            e instanceof SyntaxError ||
+            (e instanceof DOMException && e.name === 'TimeoutError')
+          )) {
+            // Authentication failures happen before receipt lookup. A server
+            // failure can also leave delivery unknown. Keep the same key.
+            if (e instanceof RequestError && (e.status === 409 || e.status === 400 || e.status === 413)) {
+              // A malformed changed retry can fail validation before the host
+              // even looks up the original receipt. Keep it until a lookup.
+              if (e.status === 409 || slot === undefined || !previouslyUnconfirmed) {
+                void recovery?.finish(key, false);
+                uncertain.current.delete(signature);
+              }
+              if (slot !== undefined && e.status === 409 && e.message === 'Request ID already used') {
+                // The host recorded a different version of this same message.
+                // Require review instead of silently enabling a fresh receipt.
+                setReviews((current) => ({ ...current, [slot]: 'sent' }));
+                return;
+              }
+            } else if (!recovery) uncertain.current.set(signature, key);
+            if (e instanceof RequestError && e.status === 401) {
+              setOnline(false);
+              setState(undefined);
+              lock(true);
+            }
+            fail((e as Error).message);
+            return;
+          }
+          if (!recovery) uncertain.current.set(signature, key);
+        }
+      }
+      fail(
+        'Delivery unconfirmed. Check the thread before retrying. Sending the same command again here will reuse its receipt.',
+      );
+    } finally {
+      if (move && !accepted) setMoving(undefined);
+      sending.current = false;
+      wait(false);
+    }
+  };
+  if (locked)
+    return (
+      <main className="lock">
+        <SetupBar theme={theme} />
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await call('unlock', new FormData(e.currentTarget).get('access'));
+              lock(false);
+              fail('');
+            } catch {
+              fail('Could not unlock. Check your access key.');
+            }
+          }}
+        >
+          <Mark />
+          <h2>Unlock Hive</h2>
+          <p>Enter the access key from your host’s private Hive directory.</p>
+          <input autoFocus name="access" type="password" aria-label="Access key" required />
+          <button className="gold">
+            Unlock workspace <ChevronRight size={16} />
+          </button>
+          <small>{error}</small>
+        </form>
+      </main>
+    );
+  if (!state) return loading;
+  const accounts = state.accounts.filter((a) => a.connected);
+  const newThread = () => {
+    // Returning to an unsent draft should preserve its account, manual model,
+    // and an explicit choice to ignore model suggestions.
+    if (drafts['']?.trim() || profileRef || contextChoice || attachments.preview(drafts[''])?.trim()) {
+      navigate();
+      return;
+    }
+    setOverride(undefined);
+    if (defaultModel && provider === 'demo')
+      setModes((old) => ({ ...old, '': { mode: old['']?.mode ?? 'normal' } }));
+    navigate();
+  };
+  const live = t ? t.provider !== 'demo' : provider !== 'demo';
+  const summarizing = !!t?.separateWorkers && t.active?.teamReports !== undefined;
+  const active = live && !summarizing && (!t?.parent || t.swarmWorker) ? t?.active : undefined;
+  const restriction = t ? restrictedAccess(t.personal) : selectedProfile?.access;
+  const restricted = restriction === 'ask' || restriction === 'read-only';
+  const showPermission =
+    live &&
+    !summarizing &&
+    (!t?.parent || t.swarmWorker) &&
+    (restricted || (active?.permission ?? state.permission) === 'ask');
+  const savePermission = (mode: Snapshot['permission']) =>
+    call('permission', t && active && !restricted ? { mode, thread: t.id, turn: active.id } : mode);
+  const changePermission = async () => {
+    if (savingPermission || !online || restricted) return;
+    setSavingPermission(true);
+    fail('');
+    try {
+      await savePermission('auto');
+    } catch (error) {
+      fail((error as Error).message);
+    } finally {
+      setSavingPermission(false);
+    }
+  };
+  const needsAccount = (live && !chosen) || (!t && !preference && !automatic);
+  const teamMode = mode === 'swarm' || mode === 'zerg';
+  const legacyTeam = t?.peer && !t.chatMode && !draftMode;
+  const showTeam = !t?.parent && !legacyTeam && (teamMode || mode === 'review') && !lockedMode;
+  const lead = {
+    provider: t?.provider ?? provider,
+    accountId: chosen?.id,
+    model: t ? t.model : model || undefined,
+  };
+  const autoReview = mode === 'review' && !selectedTeam && live;
+  const reviewIssue =
+    autoReview && !opus
+      ? claudeIds.some((id) => !catalogs[id])
+        ? 'Looking for Opus 5.5…'
+        : 'Opus 5.5 unavailable. Choose a reviewer.'
+      : '';
+  const reviewers: Reviewer[] = selectedTeam
+    ? alignTeam(selectedTeam, lead, profiles)
+    : mode === 'review'
+      ? [
+          {
+            ...(live ? (opus ?? { provider: 'claude' as const }) : lead),
+            focus: 'Correctness and verification',
+          },
+        ]
+      : defaultSwarm(lead, state.limit);
+  const changeMode = (next: ChatMode) => {
+    if (t && lockedMode) {
+      void send({ kind: 'boost', id: t.id, enabled: next === 'zerg' });
+      return;
+    }
+    fail('');
+    if (!t && next !== 'swarm' && next !== 'zerg') setSeparateDraft(false);
+    setTeam(teamMode && (next === 'zerg' || next === 'swarm') ? reviewers : undefined, next);
+  };
+  const chooseAccount = async (a?: Account, m = '', effort?: string) => {
+    if (t) {
+      if (a)
+        return !!(await send({
+          kind: 'configure',
+          scheduleRevision:
+            t.schedule && (t.accountId !== a.id || t.model !== (m || undefined))
+              ? (t.schedule.revision ?? null)
+              : undefined,
+          id: t.id,
+          provider: a.provider,
+          accountId: a.id,
+          model: m || undefined,
+          effort,
+        }));
+      return;
+    }
+    if (profileRef && profileModel && profileModel === m && a?.id === accountId) {
+      setProfileRef({ ...profileRef, effort });
+      return;
+    }
+    if (profileRef) setProfileRef({ ...profileRef, manual: true, effort: undefined });
+    const choice = { provider: a?.provider ?? 'demo', accountId: a?.id ?? '' } as const;
+    localStorage.setItem('hive.account', a?.id ?? 'demo');
+    setAutomatic(choice);
+    setOverride({ ...choice, model: m, effort });
+    if (a && live && selectedTeam) {
+      setTeam(alignTeam(reviewers, choice, profiles));
+    }
+    if (!!a !== live) {
+      setTeam(undefined);
+      setSeparateDraft(false);
+    }
+  };
+  const openAccounts = () => {
+    manage(true);
+    showMenu(false);
+  };
+  const hold =
+    pending || !online
+      ? 'Waiting for Hive to reconnect or finish saving…'
+      : terminalRunning
+        ? 'End the terminal session to restart. Open it with Ctrl+`.'
+        : settings
+          ? 'Close settings to restart.'
+          : dictating
+            ? 'Finish dictation to restart.'
+            : unsent
+              ? 'Send or clear unsent drafts to restart.'
+              : '';
+  if (showAccounts)
+    return (
+      <>
+        <SetupBar theme={theme} />
+        {floatingVoice}
+        <Accounts
+          state={state}
+          first={!entered}
+          done={(a) => {
+            manage(false);
+            enter(true);
+            if (a) {
+              localStorage.setItem('hive.account', a.id);
+              setAutomatic({ provider: a.provider, accountId: a.id });
+              setOverride(undefined);
+              if (provider === 'demo') setTeam(undefined);
+            } else if (!accounts.length) {
+              if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
+              setAutomatic({ provider: 'demo', accountId: '' });
+              setTeam(undefined);
+              setOverride(undefined);
+            }
+          }}
+        />
+        <div className="setup-update">
+          <UpdateButton hold="Return to the workspace to finish updating." />
+        </div>
+      </>
+    );
+
+  const supportsWorktrees = !!state.coordination?.isolation;
+  const isolated = supportsWorktrees && (worktreeChoice ?? !!state.coordination?.isolate);
+  const separate = teamMode && (t ? !!t.separateWorkers : live && separateDraft);
+  // A per-draft omission must never be silently lost to a handoff, a different
+  // mode or a schedule. Keep it with the draft until sent or explicitly reset.
+  const localContext = !t && live && !state.scratchWorkspace ? contextChoice : undefined;
+  const leadPolicy = selectedProfile ?? t?.personal?.profile;
+  const pref = selectedProfile?.preference;
+  const specialistIssue =
+    !t && profileRef && (!selectedProfile || !live)
+      ? 'This specialist changed. Select it again.'
+      : !t && profileRef && schedule
+        ? 'Specialists need an unscheduled chat.'
+        : pref &&
+            (pref.accountId !== chosen?.id ||
+              (pref.model && (model !== pref.model || !currentList?.some((m) => m.id === model))))
+          ? 'Choose the specialist’s account and model.'
+          : showTeam &&
+              leadPolicy &&
+              reviewers.length > (leadPolicy.access === 'read-only' ? 0 : leadPolicy.maxAgents)
+            ? 'Reduce the team to this specialist’s delegation limit.'
+            : showTeam &&
+                (draftMode || !t) &&
+                reviewers.some(
+                  (r) =>
+                    r.profile &&
+                    (!live ||
+                      (!t && schedule) ||
+                      !profiles.some(
+                        (p) =>
+                          p.id === r.profile?.id &&
+                          p.revision === r.profile.revision &&
+                          (!p.preference ||
+                            (p.preference.accountId === r.accountId &&
+                              (!p.preference.model || p.preference.model === r.model))),
+                      )),
+                )
+              ? 'Check the team’s specialists and accounts. Specialists cannot run on a schedule.'
+              : '';
+  const contextConflict = !!specialistIssue || (!!localContext && (mode !== 'normal' || !!schedule));
+  const selectedLabel =
+    selectedProfile?.name ??
+    profiles.find((p) => p.id === t?.personal?.profile?.id && p.revision === t.personal.profile.revision)
+      ?.name;
+  const resetContext = () => {
+    setContextChoice(undefined);
+    setProfileRef(undefined);
+  };
+  // The machine default applies to local creates. Only an explicit worktree choice pins a draft here.
+  const pinnedWorkspace = supportsWorktrees && worktreeChoice !== undefined;
+  const handoff = state.handoff?.state;
+  const handoffBusy = !!handoff && handoff.phase !== 'done' && handoff.phase !== 'failed';
+  const routableDraft =
+    editorThread === selected &&
+    !missingThread &&
+    !reviewRequired &&
+    !book.current?.hasPending('', draft) &&
+    !handoffBusy &&
+    !contextChoice &&
+    !profileRef &&
+    !attachments.files.length &&
+    !t &&
+    mode === 'normal' &&
+    !schedule &&
+    !needsAccount;
+  const canTransfer = routableDraft && !pinnedWorkspace;
+  const resetAt =
+    t && !needsAccount && chosen?.connected && !chosen.mismatch
+      ? quotaReset(t, state.usage, Date.now())
+      : undefined;
+  const waitingFor = t?.waitFor && state.threads.find((other) => other.id === t.waitFor);
+  const teamLead =
+    t?.swarmWorker && t.parent ? state.threads.find((lead) => lead.id === t.parent) : undefined;
+  const pastAssignment =
+    t?.swarmWorker && !(teamLead?.status === 'waiting' && teamLead.reviewBatch?.includes(t.id));
+  const routing = state.handoff?.placement;
+  // Calculate eligibility separately from consent. A saved or explicitly
+  // selected model pins this draft until its owner chooses the provider default.
+  const availableRoute =
+    routableDraft && hasDraft && state.hardware && state.handoff && routing?.allowed.length
+      ? placeTask({
+          local: state.hardware.local,
+          machines: state.machines.filter(
+            (m) =>
+              routing.allowed.includes(m.id) && !state.handoff?.uncertain?.some((r) => r.worker === m.id),
+          ),
+          deviceId: state.handoff.deviceId,
+          provider,
+          prompt: draft,
+          compute: compute ?? 'auto',
+          scopes: routing.scopes,
+          costs: routing.costs,
+          durations: routing.durations,
+          separatePython: routing.separatePython,
+          preferFaster: state.hardware.control?.limits.preferFaster,
+          now: state.render?.now ?? Date.now(),
+        })
+      : undefined;
+  const decision = pinnedWorkspace || keepHere || model ? undefined : availableRoute;
+  const pinnedModel = !!model && !!availableRoute?.peer;
+  const destinationMachine = decision?.peer ? state.machines.find((m) => m.id === decision.peer) : undefined;
+  const transfer = async (peer: string, code: string, automatic?: true) => {
+    if (sending.current || !online || !canTransfer) throw Error('Check the current task before sending.');
+    sending.current = true;
+    wait(true);
+    fail('');
+    try {
+      await book.current?.handoff(draft);
+      const id = await pairedTask(
+        {
+          kind: 'send',
+          provider,
+          accountId: chosen?.id,
+          peer,
+          code,
+          compute: compute ?? 'auto',
+          prompt: draft,
+          automatic,
+        },
+        state.workspaceScope,
+      );
+      void book.current?.handoff(draft, 'delivered');
+      if (!unchanged()) return;
+      setDrafts((prev) => (prev[''] === draft ? { ...prev, '': '' } : prev));
+      setChoices((prev) => ({ ...prev, '': 'auto' }));
+      setKeepHere(false);
+      setOverride(undefined);
+      setWorktreeChoice(undefined);
+      resetContext();
+      setSeparateDraft(false);
+      if (latestDraft.current.selected === '') navigate(id);
+    } catch (error) {
+      if (
+        error instanceof TypeError ||
+        error instanceof SyntaxError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')
+      ) {
+        if (unchanged()) setReviews((prev) => ({ ...prev, '': 'paired' }));
+        throw new TypeError('Delivery unconfirmed. Check both machines before retrying.');
+      }
+      void book.current?.handoff(draft, 'rejected');
+      throw error;
+    } finally {
+      sending.current = false;
+      wait(false);
+    }
+  };
+  const submit = async () => {
+    if (
+      editorThread !== selected ||
+      missingThread ||
+      loadingHistory ||
+      t?.retired ||
+      contextConflict ||
+      reviewRequired
+    )
+      return;
+    if (needsAccount) return openAccounts();
+    if (dictating || !hasDraft || pending || savingPermission || !online) return;
+    if (showTeam) {
+      if (reviewIssue) return fail(reviewIssue);
+      if (
+        reviewers.some(
+          (r) =>
+            !r.focus.trim() || r.focus.trim().length > 160 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(r.focus),
+        )
+      )
+        return fail('Keep each assignment on one line, up to 160 characters.');
+      if (
+        reviewers.some((r) =>
+          live
+            ? !accounts.some((a) => !a.mismatch && a.id === r.accountId && a.provider === r.provider)
+            : r.provider !== 'demo',
+        )
+      )
+        return fail('Choose a connected account for each agent.');
+    }
+    if (!t && separate && !isolated)
+      return fail('Separate agents need Git worktrees. Check the project before sending.');
+    if (!t && schedule && schedule.at <= Date.now()) {
+      fail('Choose a time in the future.');
+      return showTime(true);
+    }
+    if (destinationMachine && decision?.code) {
+      try {
+        await transfer(destinationMachine.id, decision.code, true);
+      } catch (e) {
+        fail(
+          e instanceof TypeError || e instanceof SyntaxError
+            ? 'Delivery unconfirmed. Check both machines before retrying.'
+            : (e as Error).message,
+        );
+      }
+      return;
+    }
+    const settings = {
+      chatMode: mode,
+      delegate: (showTeam && delegate) || undefined,
+      reviewers: showTeam ? reviewers : undefined,
+    };
+    const result = await send(
+      t
+        ? {
+            kind: 'send',
+            id: t.id,
+            prompt: draft,
+            compute,
+            mode: 'queue',
+            ...(draftMode || (showTeam && teamMode && !t.workingSwarm) ? settings : {}),
+          }
+        : {
+            kind: 'create',
+            contextChoice: localContext,
+            profile: selectedProfile && { id: selectedProfile.id, revision: selectedProfile.revision },
+            compute,
+            isolated: supportsWorktrees ? isolated : undefined,
+            separateWorkers: separate || undefined,
+            prompt: draft,
+            provider,
+            model: model.trim() || undefined,
+            effort: draftEffort,
+            accountId: chosen?.id,
+            ...settings,
+            ...schedule,
+          },
+      attachments.files,
+    );
+    if (result && unchanged()) {
+      setModes((old) => {
+        const next = { ...old };
+        delete next[selected];
+        return next;
+      });
+      attachments.sent();
+      setChoices((prev) => {
+        const next = { ...prev };
+        delete next[selected];
+        return next;
+      });
+      // A streamed queue update can arrive before the send response. Preserve
+      // anything the user has already started typing for the next message.
+      setDrafts((prev) => (prev[selected] === draft ? { ...prev, [selected]: '' } : prev));
+      // A follow-up can be queued while reading an earlier reply.
+      if (!activeThread) follow.current = true;
+      if (!t) {
+        setOverride(undefined);
+        setKeepHere(false);
+        setWorktreeChoice(undefined);
+        resetContext();
+        setSeparateDraft(false);
+        setSchedule(undefined);
+        if (latestDraft.current.selected === '') navigate(result.id);
+      }
+    }
+  };
+  const query = search.toLowerCase();
+  const preview = attachments.preview(drafts[''])?.trim();
+  const includeLocal = !sidebar.filter || sidebar.projects.some((p) => p.current && p.id === sidebar.filter);
+  const showDraft = includeLocal && !!preview && preview.toLowerCase().includes(query);
+  const orphanDrafts = (includeLocal ? Object.keys(drafts) : []).filter(
+    (id) =>
+      id &&
+      !id.startsWith('team:') &&
+      drafts[id].trim() &&
+      !state.threads.some((row) => row.id === id) &&
+      drafts[id].toLowerCase().includes(query),
+  );
+  const rows = sidebarRows(state.threads, sidebar.catalog, sidebar.filter, query, Date.now());
+  const { working, settled, snoozed } = threadGroups(rows, order);
+  const moveThread = (id: string, drop: ThreadDrop) => {
+    const next = placeThread(state.threads, order, id, drop);
+    if (!next) return;
+    const settled = drop.group === 'settled';
+    if (!!state.threads.find((thread) => thread.id === id)?.settled !== settled) {
+      // Apply the destination order with the confirming snapshot, never on a failed command.
+      void send({ kind: 'settle', id, settled }, undefined, next);
+    } else if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      startTransition(() => saveOrder(next));
+    } else saveOrder(next);
+  };
+  const running = state.threads.filter(busy);
+  const openMachine = (id: string) => {
+    showMenu(false);
+    showDetails(id);
+  };
+  const projectName = state.project.split(/[\\/]/).at(-1);
+  const threadProject =
+    sidebar.projects.find((p) => p.current)?.name ??
+    (window.hiveDesktop && projectName === 'scratch' ? undefined : projectName);
+  const projectLabel = projectName === 'scratch' ? 'Scratch' : projectName || 'Project';
+  const agents = threadAgents(state.threads);
+  // Show an interrupted turn once, with its controls on the resume notice.
+  const resume =
+    t?.status === 'queued' && !t.handoff && !t.retired && t.queue[0]?.continuation ? t.queue[0] : undefined;
+  const queued = t && resume ? t.queue.slice(1) : (t?.queue ?? []);
+  const queuedHardware = (thread: Thread, item: Work) =>
+    (item.kind === 'chat' || item.kind === 'plan') && (
+      <TaskHardware
+        provider={thread.provider}
+        queued
+        state={state}
+        thread={thread}
+        prompt={item.prompt}
+        displayIntent={item.displayIntent}
+        choice={item.compute}
+        disabled={!online || pending}
+        change={(compute) => void send({ kind: 'setCompute', id: thread.id, item: item.id, compute })}
+      />
+    );
+  const removeQueued = (thread: Thread, item: Work) => (
+    <button
+      className="queue-remove"
+      aria-label="Remove queued message"
+      data-tip="Remove queued message"
+      disabled={!online || pending}
+      onClick={() => send({ kind: 'deleteQueued', id: thread.id, item: item.id })}
+    >
+      {item === resume ? <Trash2 size={14} /> : <X size={14} />}
+    </button>
+  );
+  const isWorker = (m: (typeof timeline)[number]): m is ToolGroup => 'events' in m && !!m.worker;
+  const localWorkers = timeline.filter(isWorker);
+  const focusedAgent = localWorkers.find((g) => g.id === agentChat);
+  const canCompose = !t?.handoff && !t?.pairedRound && !t?.retired;
+  const failedTurn = canCompose && !activeThread && t?.lastFailed && t.status !== 'stopped' ? t : undefined;
+  // A reviewer has its own thread. Keep the lead and siblings available there
+  // unless the reviewer is itself the parent of native agents.
+  const parent = (t?.parent && !localWorkers.length && state.threads.find((x) => x.id === t.parent)) || t;
+  const workers =
+    parent && parent !== t
+      ? groupToolActivity(parent.messages, parent.active?.id).filter(isWorker)
+      : localWorkers;
+  const reviewIds = parent?.children.length ? latestReviews(parent) : [];
+  const reviewThreads = state.threads.filter(
+    (child) => reviewIds.includes(child.id) || (child === t && t !== parent),
+  );
+  const hasAgents = workers.length > 0 || reviewThreads.length > 0;
+  // Keep the latest Swarm board at dispatch when reports and the lead's
+  // summary arrive. Older transcripts may not have a dispatch message.
+  const reviewAnchor = t?.children.length
+    ? t.messages.findLast(
+        (m) =>
+          m.role === 'system' &&
+          /^(?:Requested (one|\d+) read-only reviews?|Started \d+ swarm agents?)\.$/.test(m.text),
+      )
+    : undefined;
+  // Review mode also records a copy of the verdict directly after dispatch.
+  // Only omit that copy when the board displays the same report.
+  const afterDispatch = reviewAnchor && t?.messages[t.messages.indexOf(reviewAnchor) + 1];
+  const groupedVerdict =
+    afterDispatch?.verdict &&
+    reviewThreads.length === 1 &&
+    afterDispatch.text === reviewThreads[0].reviewResult
+      ? afterDispatch
+      : undefined;
+  const board = t && !t.historyDeferred && !!t.children.length && (
+    <SwarmBoard
+      state={state}
+      key={t.id}
+      reveal={revealReplies}
+      thread={t}
+      threads={state.threads}
+      navigate={navigate}
+      send={send}
+      pending={pending || !online || loadingHistory}
+      reviewDraft={!!reviews['team:' + t.id]}
+      draft={drafts['team:' + t.id] ?? ''}
+      write={(text) => setDrafts((prev) => ({ ...prev, ['team:' + t.id]: text }))}
+    />
+  );
+  const confirmProject = () =>
+    !!window.hiveDesktop?.draftsChanged ||
+    !unsent ||
+    confirm('Switching projects will discard unsent drafts. Continue?');
+  const openOther = async (x: ProjectThread) => {
+    if (dictating || !confirmProject()) return;
+    try {
+      const reason = await window.hiveDesktop!.openProject(
+        x.project === scratchProject
+          ? { kind: 'scratch', thread: x.id }
+          : { kind: 'saved', id: x.project, thread: x.id },
+      );
+      if (typeof reason === 'string') reportSidebar(reason);
+    } catch (e) {
+      reportSidebar((e as Error).message);
+    }
+  };
+  const relocate = async (id: string, project: string) => {
+    reportSidebar('');
+    try {
+      const reason = await window.hiveDesktop!.moveThread!(id, project);
+      if (reason) return reportSidebar(reason);
+      if (focus.current === id) navigate();
+      await sidebar.refresh();
+    } catch (e) {
+      reportSidebar((e as Error).message);
+    }
+  };
+  const generate = async (id: string) => {
+    reportSidebar('');
+    startTransition(() => setWriting((ids) => [...ids, id]));
+    try {
+      await call('regenerate-title', { id });
+    } catch (e) {
+      reportSidebar((e as Error).message);
+    } finally {
+      startTransition(() => setWriting((ids) => ids.filter((x) => x !== id)));
+    }
+  };
+  const target = context.target;
+  const menuThread = target && rows.find((t) => t.id === target.id);
+  const threadRow = (x: SidebarThread) => {
+    const remote = 'project' in x;
+    const name = remote ? sidebar.projects.find((p) => p.id === x.project)?.name : threadProject;
+    const tip = remote ? name : state.project;
+    const compact = !!(x.settled || x.snoozedUntil);
+    const draggable = !remote && !x.snoozedUntil;
+    const chosen = !remote && x.id === selected;
+    const changing = renaming === x.id && !remote;
+    const generating = writing.includes(x.id);
+    const editing = !remote && !!(drafts[x.id]?.trim() || drafts['team:' + x.id]?.trim());
+    const action = x.settled ? 'Move to Working' : 'Settle thread';
+    return (
+      <ViewTransition key={x.id} name={`thread-${x.id}`} default="thread-move" share="thread-transfer">
+        <div
+          className="thread-row"
+          data-thread-id={x.id}
+          data-remote={remote || undefined}
+          data-pinned={x.pinned}
+          {...(changing ? {} : context.events(x.id))}
+          data-status={x.snoozedUntil ? 'snoozed' : x.settled ? 'settled' : 'working'}
+        >
+          {changing && (
+            <RenameThread
+              initial={x.title}
+              disabled={pending || !online}
+              close={() => {
+                restoreRow.current = x.id;
+                startTransition(() => renameRow(undefined));
+              }}
+              rename={(title) => send({ kind: 'rename', id: x.id, title })}
+            />
+          )}
+          <button
+            inert={changing}
+            draggable={draggable}
+            aria-keyshortcuts={draggable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+            aria-haspopup="menu"
+            className={chosen ? 'thread-link chosen' : 'thread-link'}
+            data-tip={compact && name ? tip : undefined}
+            aria-current={chosen ? 'page' : undefined}
+            onClick={() => (remote ? openOther(x) : navigate(x.id))}
+            disabled={remote && dictating}
+          >
+            {!compact && name && (
+              <span className="thread-project" data-tip={tip}>
+                <Folder size={13} />
+                <span>{name}</span>
+              </span>
+            )}
+            <span className="thread-summary" data-tip={x.title}>
+              {generating ? (
+                <Sparkles
+                  size={14}
+                  role="status"
+                  aria-label="Writing a new title"
+                  className="writing-title"
+                />
+              ) : x.pinned ? (
+                <Pin size={14} role="img" aria-label="Pinned" />
+              ) : remote ? null : x.parent ? (
+                <CornerDownRight size={15} />
+              ) : (
+                <ModeIcon
+                  key={modes[x.id]?.mode ?? threadMode(x)}
+                  mode={chosen ? mode : (modes[x.id]?.mode ?? threadMode(x))}
+                />
+              )}
+              <span>{x.title}</span>
+            </span>
+            {!remote && !x.snoozedUntil && <ThreadStatus thread={x} />}
+            {!remote && !compact && (
+              <span className="thread-footer">
+                <span className="thread-machine" data-tip={state.machine}>
+                  <Monitor size={13} />
+                  <span>{state.machine}</span>
+                </span>
+                {!x.parent && x.provider !== 'demo' && (
+                  <span className="thread-lead" data-tip={'Lead · ' + names[x.provider]}>
+                    <AgentIcon provider={x.provider} />
+                  </span>
+                )}
+                {agents.get(x.id)?.map(({ provider, count }) => {
+                  const label = `${count} ${names[provider]} subagent${count === 1 ? '' : 's'}`;
+                  return (
+                    <span
+                      key={provider}
+                      className="thread-agent"
+                      role="img"
+                      aria-label={label}
+                      data-tip={label}
+                    >
+                      <AgentIcon provider={provider} />
+                      {count}
+                    </span>
+                  );
+                })}
+              </span>
+            )}
+            {compact ? (
+              <span className="settled-draft" aria-hidden={!editing} data-tip="Unsent draft">
+                <Pencil size={13} role="img" aria-label="Unsent draft" />
+              </span>
+            ) : (
+              editing && (
+                <span className="draft-label">
+                  <Pencil size={12} />
+                  Editing
+                </span>
+              )
+            )}
+            {compact && name && (
+              <span className="thread-project" data-tip={tip}>
+                {name}
+              </span>
+            )}
+            {x.snoozedUntil && (
+              <time dateTime={new Date(x.snoozedUntil).toISOString()}>{returnTime(x.snoozedUntil)}</time>
+            )}
+          </button>
+          {draggable && !changing && (
+            <button
+              className="thread-settle"
+              aria-label={action}
+              data-tip={x.settled ? action : undefined}
+              hidden={moving?.id === x.id && !arrived}
+              disabled={pending || !online || (!!moving && !arrived)}
+              onClick={() => void send({ kind: 'settle', id: x.id, settled: !x.settled })}
+            >
+              {x.settled ? <RotateCcw size={15} /> : <Check size={17} />}
+              {!remote && !compact && (
+                <span className="hive-tip" role="tooltip">
+                  {action}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+      </ViewTransition>
+    );
+  };
+  return (
+    <div className="app" style={chatTextStyle(chatText)}>
+      {target && menuThread && (
+        <ThreadMenu
+          key={target.opened}
+          target={target}
+          thread={menuThread}
+          projects={sidebar.projects}
+          close={context.close}
+          disabled={'project' in menuThread ? dictating : pending || !online}
+          send={send}
+          rename={() => startTransition(() => renameRow(target.id))}
+          generating={writing.includes(target.id)}
+          generate={() => generate(target.id)}
+          pick={() => {
+            fail('');
+            setSnoozeTarget(menuThread);
+          }}
+          move={(project) => relocate(target.id, project)}
+          open={() => {
+            if ('project' in menuThread) void openOther(menuThread);
+          }}
+        />
+      )}
+      {snoozeTarget && (
+        <TimeDialog
+          sleep
+          snooze
+          modal={snoozeModal}
+          pending={pending}
+          error={error}
+          schedule={snoozeTarget.snoozedUntil ? { at: snoozeTarget.snoozedUntil } : undefined}
+          save={async (choice) => {
+            if (choice && (await send({ kind: 'snooze', id: snoozeTarget.id, until: choice.at })))
+              await snoozeModal.dismiss();
+          }}
+        />
+      )}
+      {projectsOpen && window.hiveDesktop && (
+        <ProjectPicker
+          desktop={window.hiveDesktop}
+          accounts={accounts}
+          selected={chosen?.id}
+          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          confirmSwitch={confirmProject}
+          close={() => showProjects(undefined)}
+        />
+      )}
+      {menu && <button className="shade" aria-label="Close navigation" onClick={() => showMenu(false)} />}
+      <aside className={menu ? 'open' : ''} inert={state.checkingAccounts}>
+        <div className="brand">
+          <Mark />
+          Hive
+        </div>
+        <div className="thread-tools">
+          <label className="search">
+            <Search size={15} />
+            <input
+              aria-label="Find a thread"
+              value={search}
+              placeholder="Find a thread"
+              onChange={(e) => filter(e.target.value)}
+            />
+          </label>
+          {window.hiveDesktop && (
+            <button
+              aria-label="Projects"
+              aria-haspopup="dialog"
+              data-tip={dictating ? 'Finish dictation before switching projects' : 'Projects'}
+              disabled={dictating}
+              onClick={() => showProjects('projects')}
+            >
+              <Folder size={17} />
+            </button>
+          )}
+          <button aria-label="New thread" data-tip="New thread" onClick={newThread}>
+            <Pencil size={16} />
+          </button>
+        </div>
+        {sidebar.projects.length > 1 && (
+          <ViewTransition default="thread-heading">
+            <Dropdown
+              aria-label="Filter by project"
+              className={'project-filter' + (sidebar.filter ? ' filtered' : '')}
+              value={sidebar.filter}
+              onChange={sidebar.choose}
+              options={[
+                { value: '', label: 'All projects' },
+                ...sidebar.projects.map((p) => ({ value: p.id, label: p.name })),
+              ]}
+            />
+          </ViewTransition>
+        )}
+        {sidebarError && (
+          <ViewTransition default="thread-heading">
+            <div className="sidebar-error" role="alert">
+              {sidebarError}
+              <button aria-label="Dismiss sidebar error" onClick={() => reportSidebar('')}>
+                <X size={14} />
+              </button>
+            </div>
+          </ViewTransition>
+        )}
+        {/* Open search results independently of the saved sidebar preferences. */}
+        <ThreadNav
+          key={search ? 'search' : 'all'}
+          emptySettled={!settled.length}
+          disabled={pending || !online || !!moving}
+          move={moveThread}
+        >
+          <ThreadGroup
+            title="Working"
+            count={working.length + Number(showDraft) + orphanDrafts.length}
+            searching={!!search}
+            revealId={arrived && !moving?.settled ? moving?.id : undefined}
+          >
+            {showDraft && (
+              <button
+                className={selected ? 'thread-link thread-draft' : 'thread-link thread-draft chosen'}
+                aria-current={!selected ? 'page' : undefined}
+                onClick={() => navigate()}
+              >
+                <span className="draft-label">
+                  <Pencil size={12} />
+                  Editing
+                </span>
+                <span className="thread-summary">
+                  <ModeIcon mode={modes['']?.mode ?? 'normal'} />
+                  <span>{preview.slice(0, 120)}</span>
+                </span>
+              </button>
+            )}
+            {orphanDrafts.map((id) => (
+              <ViewTransition key={id} default="thread-move">
+                <button
+                  className={'thread-link thread-draft' + (selected === id ? ' chosen' : '')}
+                  aria-current={selected === id ? 'page' : undefined}
+                  onClick={() => navigate(id)}
+                >
+                  <span className="draft-label">Unavailable thread</span>
+                  <span className="thread-summary">
+                    <Pencil size={12} />
+                    <span>{drafts[id].slice(0, 120)}</span>
+                  </span>
+                </button>
+              </ViewTransition>
+            ))}
+            {working.map(threadRow)}
+          </ThreadGroup>
+          {!!rows.length && (
+            <div className="working-drop" aria-hidden="true" data-thread-group="working">
+              <span>
+                <RotateCcw size={15} /> Move to Working
+              </span>
+            </div>
+          )}
+          {!!snoozed.length && (
+            <ThreadGroup title="Snoozed" count={snoozed.length} searching={!!search}>
+              {snoozed.map(threadRow)}
+            </ThreadGroup>
+          )}
+          {!!settled.length && (
+            <ThreadGroup
+              title="Settled"
+              count={settled.length}
+              searching={!!search}
+              revealId={arrived && moving?.settled && moving.order ? moving.id : undefined}
+            >
+              {settled.map(threadRow)}
+            </ThreadGroup>
+          )}
+          {!rows.length && !showDraft && !orphanDrafts.length && (
+            <p>{search ? 'No matching threads.' : 'New conversations will appear here.'}</p>
+          )}
+        </ThreadNav>
+        <div className="sidebar-tools">
+          <MachineControl state={state} online={online} open={openMachine} />
+          <UsageButton
+            accounts={accounts}
+            chosen={chosen}
+            usage={state.usage}
+            manage={openAccounts}
+            project={projectName}
+          />
+          <UpdateButton
+            onVersion={setVersion}
+            hold={hold}
+            active={state.threads.some((thread) => !!thread.active)}
+            readingPosition={() => {
+              const el = log.current;
+              if (el && !follow.current) return Math.round(el.scrollTop);
+            }}
+          />
+          <button
+            className="utility"
+            aria-label="Settings"
+            data-tip="Settings"
+            onClick={() => showSettings(true)}
+          >
+            <Settings size={17} />
+          </button>
+        </div>
+      </aside>
+      <ChatWorkspace>
+        <header inert={state.checkingAccounts}>
+          <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
+            <Menu size={19} />
+          </button>
+          {window.hiveDesktop ? (
+            <button
+              className="project-picker"
+              aria-label="Open project"
+              disabled={dictating}
+              data-tip={
+                dictating ? 'Finish dictation before switching projects' : 'Open project · ' + state.project
+              }
+              onClick={() => showProjects('open')}
+            >
+              <FolderOpen size={16} />
+              <b>{projectName === 'scratch' ? 'Open project' : projectName}</b>
+            </button>
+          ) : (
+            <>
+              <Folder size={16} />
+              <b data-tip={state.project}>{projectName}</b>
+            </>
+          )}
+          <ChevronRight size={14} />
+          {t ? (
+            <ThreadTitle
+              key={`title:${t.id}`}
+              thread={t}
+              disabled={pending || !online}
+              rename={(title) => send({ kind: 'rename', id: t.id, title })}
+            />
+          ) : (
+            <span>New thread</span>
+          )}
+          {t && !t.historyDeferred && parent && hasAgents && (
+            <AgentButton
+              key={`agents:${parent.id}`}
+              parent={parent}
+              current={focusedAgent?.id ?? t.id}
+              workers={workers}
+              reviewers={reviewThreads}
+              replies={() => {
+                if (t !== parent) navigate(parent.id);
+                else showAgent(undefined);
+                revealAll((n) => n + 1);
+                requestAnimationFrame(() => {
+                  const el = log.current;
+                  if (!el) return;
+                  const groups = el.querySelectorAll<HTMLButtonElement>('.agent-disclosure');
+                  const target = groups[groups.length - 1];
+                  if (!target) return;
+                  target.focus({ preventScroll: true });
+                  if (el.scrollHeight <= el.clientHeight) return;
+                  scrollingFrom.current = null;
+                  follow.current = false;
+                  target.scrollIntoView({
+                    block: 'start',
+                    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                  });
+                });
+              }}
+              open={(id) => {
+                if (t !== parent) navigate(parent.id);
+                showAgent(id);
+              }}
+              navigate={(id) => (id === t.id ? showAgent(undefined) : navigate(id))}
+            />
+          )}
+          <button
+            style={{ marginLeft: hasAgents ? 0 : 'auto' }}
+            disabled={t?.retired || !!t?.pairedRound}
+            aria-label="Project changes"
+            data-tip={t?.pairedRound ? 'Open files on the paired worker' : 'Project changes'}
+            onClick={() => review(true)}
+          >
+            <GitBranch size={16} />
+          </button>
+          <TerminalButton />
+          {t && !activeThread && !t.retired && !t.handoff && !t.pairedRound && t.status !== 'sleeping' && (
+            <button
+              data-tip="Sleep"
+              aria-label="Sleep"
+              aria-haspopup="dialog"
+              onClick={() => {
+                fail('');
+                showTime(true);
+              }}
+            >
+              <Moon size={15} />
+            </button>
+          )}
+          <Arcade
+            ref={arcade}
+            draftSong={
+              pending || dictating || schedule || reviews[''] || drafts[''] || attachments.drafts['']?.length
+                ? undefined
+                : (text) => {
+                    // The owner opens an editable, local draft. The game cannot
+                    // choose an account, submit work or replace an unsent prompt.
+                    if (latestDraft.current.drafts[''] || latestDraft.current.files['']?.length) return;
+                    setKeepHere(true);
+                    setDrafts((old) => (old[''] ? old : { ...old, '': text }));
+                    navigate();
+                  }
+            }
+            manage={() => showSettings('extensions')}
+            state={state}
+            thread={t}
+            online={online}
+            navigate={(id) => {
+              const target = state.threads.find((row) => row.id === id);
+              if (!target) return;
+              if (target.approval && !reviewRequest && document.querySelector('dialog[open]')) {
+                fail('');
+                requestReview(target);
+              }
+              routeFromArcade(id);
+            }}
+          />
+          {theme}
+        </header>
+        <div
+          className={focusedAgent ? 'conversation viewing-agent' : 'conversation'}
+          aria-busy={loadingHistory}
+        >
+          <div className="chat-notices">
+            <QueueStatus
+              thread={t?.handoff || t?.retired ? undefined : t}
+              resume={
+                t && resume
+                  ? { hardware: queuedHardware(t, resume), remove: removeQueued(t, resume) }
+                  : undefined
+              }
+              checkingAccounts={state.checkingAccounts}
+              disabled={!online || pending || state.checkingAccounts}
+              start={(item, override) =>
+                t &&
+                void send({
+                  kind: 'startNow',
+                  id: t.id,
+                  item,
+                  skipRecovery: override === 'recovery' || undefined,
+                  overrideCpu: override === 'cpu' || undefined,
+                })
+              }
+            />
+            <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
+              <ConnectionNotice online={online} />
+              <CompactionNotice key={t?.id} thread={t} />
+              <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                {error && !timeOpen && !snoozeTarget && !reviewRequest && (
+                  <div role="alert">
+                    <RuntimeText text={error} />
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice>
+                {online && missingThread && unavailable === missingThread && (
+                  <div role="alert">
+                    This thread is unavailable. Choose another thread or start a new one.
+                  </div>
+                )}
+              </ChatNotice>
+              <DraftNotice
+                reason={canCompose ? reviewRequired : undefined}
+                done={() => reviewComplete(selected)}
+              />
+              <DraftNotice
+                reason={canCompose && t ? reviews['team:' + selected] : undefined}
+                team
+                done={() => reviewComplete('team:' + selected)}
+              />
+              <ChatNotice timerKey={t?.reason && t.id + t.reason} dismissLabel="Dismiss thread notice">
+                {canCompose && t?.reason && t.status !== 'queued' && !waitingFor && (
+                  <div role="status">
+                    <RuntimeText text={t.reason} />
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice timerKey={t?.id} dismissLabel="Dismiss model notice">
+                {canCompose &&
+                  t?.status === 'failed' &&
+                  /model is not supported/i.test(t.messages.at(-1)?.text || '') && (
+                    <div role="status">Choose another account or model before retrying.</div>
+                  )}
+              </ChatNotice>
+              <ChatNotice>
+                {failedTurn && pastAssignment && ['failed', 'interrupted'].includes(failedTurn.status) && (
+                  <div role="status">
+                    <span>Team finished. Send the lead a follow-up.</span>
+                    <button
+                      disabled={!online || pending}
+                      onClick={() => void send({ kind: 'stop', id: failedTurn.id })}
+                    >
+                      {failedTurn.queue.length ? 'Stop and clear queue' : 'Close failed turn'}
+                    </button>
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice>
+                {failedTurn && !pastAssignment && retrying === failedTurn.id && (
+                  <div role="status">
+                    <span>Check for partial changes before running this message again.</span>
+                    <button
+                      autoFocus
+                      onClick={() => {
+                        retry('');
+                        retryButton.current?.focus();
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      className="gold"
+                      disabled={!online || pending || needsAccount}
+                      onClick={() => {
+                        retry('');
+                        void send({ kind: 'retry', id: failedTurn.id });
+                      }}
+                    >
+                      Retry turn
+                    </button>
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice>
+                {canCompose && contextConflict && (
+                  <div role="status">
+                    <RuntimeText
+                      text={specialistIssue || 'This context choice needs an unscheduled Normal chat.'}
+                    />
+                    {!selectedLabel && !t && (profileRef || localContext) && (
+                      <button type="button" onClick={resetContext}>
+                        Use project settings
+                      </button>
+                    )}
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice icon={Sparkles}>
+                {suggestion && (
+                  <div role="status">
+                    <RuntimeText
+                      text={taskKindLabels[suggestion.kind] + ' · ' + modelName(suggestion.model)}
+                    />
+                    <button type="button" onClick={() => setOverride({ provider, accountId, model: '' })}>
+                      Use provider default
+                    </button>
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice
+                icon={Mic}
+                timerKey={dismissVoice && 'voice'}
+                dismiss={dismissVoice}
+                dismissLabel="Close voice input"
+              >
+                {canCompose && voiceMessage}
+              </ChatNotice>
+            </ChatAlerts>
+          </div>
+          <div
+            className="log"
+            data-queued={!!queued.length || undefined}
+            // Keep the current paragraph in place when changing fonts in scrollback.
+            style={settings && showJump ? { overflowAnchor: 'auto' } : undefined}
+            ref={log}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              // Intermediate frames of a smooth scroll are still following.
+              // Scrolling back up should immediately return control to the reader.
+              if (scrollingFrom.current !== null && el.scrollTop >= scrollingFrom.current) {
+                scrollingFrom.current = el.scrollTop;
+                return;
+              }
+              scrollingFrom.current = null;
+              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+              setShowJump(!follow.current);
+            }}
+            onScrollEnd={() => {
+              scrollingFrom.current = null;
+            }}
+          >
+            <div className="team-collapse" hidden={!loadingHistory}>
+              <p role="status" className="muted">
+                Loading conversation…
+              </p>
+            </div>
+            {!t ? (
+              <Intro
+                demo={provider === 'demo'}
+                project={projectLabel}
+                switchProject={window.hiveDesktop ? () => showProjects('open') : undefined}
+                dictating={dictating}
+                choose={(v) => {
+                  write(v);
+                  box.current?.focus();
+                }}
+              />
+            ) : (
+              <section className="timeline" ref={observeTimeline}>
+                {t.parent && <button onClick={() => navigate(t.parent)}>← Parent thread</button>}
+                {groupedTimeline.map((m) =>
+                  Array.isArray(m) ? (
+                    <AgentReplies
+                      thread={t.id}
+                      key={m[0].id}
+                      agents={m}
+                      reveal={revealReplies}
+                      open={showAgent}
+                    />
+                  ) : m === groupedVerdict ? null : m === reviewAnchor ? (
+                    board
+                  ) : 'events' in m && m.worker ? (
+                    <AgentRow key={m.id} group={m} open={() => showAgent(m.id)} />
+                  ) : (
+                    <HistoryRow
+                      key={m.id}
+                      item={m}
+                      thread={t.id}
+                      provider={t.provider}
+                      parent={hasAgents && t === parent}
+                      streaming={m === streamingMessage}
+                      speak={m === lastAssistant && m !== streamingMessage}
+                      dictating={m === lastAssistant && dictating}
+                      modelRevision={'events' in m ? modelRevision : undefined}
+                    />
+                  ),
+                )}
+                {!reviewAnchor && board}
+                {queued.map((q) => (
+                  <ViewTransition key={q.id} default="thread-move">
+                    <div className="queued-message">
+                      <div className="queued-actions" inert={state.checkingAccounts}>
+                        <Clock3 size={13} aria-hidden />{' '}
+                        {q.continuation
+                          ? 'Resuming after update'
+                          : q.progress
+                            ? 'Goal iteration ' + q.progress.iteration
+                            : 'Queued'}
+                        {queuedHardware(t, q)}
+                        {t.active &&
+                          !q.attachments?.length &&
+                          (!q.requireAsk || t.active.permission === 'ask') &&
+                          t.canSteer &&
+                          ['running', 'approval'].includes(t.status) &&
+                          (q.kind === 'review' ||
+                            (q.kind === 'chat' &&
+                              !needsHardwareCheck(q, t.lastCompute?.intent, q.displayIntent))) && (
+                            <button
+                              disabled={!online || pending}
+                              data-tip="Send this message to the current turn now"
+                              onClick={() =>
+                                send({ kind: 'steerQueued', id: t.id, item: q.id, turn: t.active!.id })
+                              }
+                            >
+                              <CornerDownRight size={14} /> Steer
+                            </button>
+                          )}
+                        {removeQueued(t, q)}
+                      </div>
+                      {/* The interrupted request is already in the conversation. */}
+                      {!q.continuation && (
+                        <div className="queued-text">
+                          {q.attachments?.length ? (
+                            <AttachedText text={q.prompt} files={q.attachments} />
+                          ) : (
+                            q.prompt
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </ViewTransition>
+                ))}
+              </section>
+            )}
+          </div>
+          {focusedAgent && (
+            <AgentChat
+              thread={t?.id}
+              key={focusedAgent.id}
+              group={focusedAgent}
+              back={() => showAgent(undefined)}
+            />
+          )}
+          <div className="bottom" ref={measureDock} inert={state.checkingAccounts || loadingHistory}>
+            {t?.approval && (
+              <details className="approval" key={t.approval.id} open>
+                <summary>
+                  <ShieldCheck size={15} /> Decision needed <ChevronRight size={14} />
+                </summary>
+                <DecisionBody thread={t} pending={!online || pending} send={send} />
+              </details>
+            )}
+            {t && (
+              <TeamDecisions
+                key={t.id}
+                lead={t}
+                workers={reviewThreads}
+                accounts={state.accounts}
+                pending={pending || !online}
+                send={send}
+              />
+            )}
+            {t?.handoff ? (
+              <div className="strip">
+                {state.handoff?.state?.thread === t.id
+                  ? state.handoff.state.message
+                  : 'Paired task in progress'}
+                <button disabled={!online || pending} onClick={() => void send({ kind: 'stop', id: t.id })}>
+                  Stop task
+                </button>
+              </div>
+            ) : t?.pairedRound ? (
+              <div className="strip">
+                {t.paired?.delivered
+                  ? 'Report received · Files stay on the paired worker'
+                  : 'Paired assignment ended without a verified report'}
+                {t.parent && <button onClick={() => navigate(t.parent!)}>Return to lead</button>}
+              </div>
+            ) : t?.retired ? (
+              <div className="strip">
+                {floatingVoice}
+                Workspace retired · History only
+                <button onClick={newThread}>New thread</button>
+                {draft && (
+                  <button
+                    disabled={dictating && destination === selected}
+                    onClick={() => {
+                      if (!attachments.moveToNew()) return;
+                      if (reviewRequired) {
+                        setReviews((current) => {
+                          const next: Record<string, DraftReview> = { ...current, '': reviewRequired };
+                          delete next[selected];
+                          return next;
+                        });
+                      }
+                      setDrafts((d) => ({
+                        ...d,
+                        '': [d[''], d[selected]].filter(Boolean).join('\n\n'),
+                        [selected]: '',
+                      }));
+                      newThread();
+                    }}
+                  >
+                    Move unsent draft to new thread
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ViewTransition default="thread-move">
+                <div hidden={!showTeam} inert={!showTeam} className="team-collapse">
+                  <SwarmSetup
+                    profiles={
+                      (t ? !t.schedule : !schedule) && !t?.personal?.skip && !t?.transferId ? profiles : []
+                    }
+                    manageRoles={state.scratchWorkspace ? undefined : () => showSettings('library')}
+                    separate={separate}
+                    onSeparate={
+                      !t && live && teamMode && isolated
+                        ? (value) => {
+                            if (value) setWorktreeChoice(true);
+                            setSeparateDraft(value);
+                          }
+                        : undefined
+                    }
+                    delegate={delegate}
+                    onDelegate={(value) => setTeam(reviewers, mode, value)}
+                    key={selected + (teamMode ? 'swarm' : mode)}
+                    live={live}
+                    accounts={accounts}
+                    lead={lead}
+                    reviewers={reviewers}
+                    change={(team) => {
+                      fail('');
+                      setTeam(team);
+                    }}
+                    single={mode === 'review'}
+                    reviewIssue={reviewIssue}
+                    autoReviewer={autoReview && !!opus}
+                  />
+                </div>
+                <div
+                  className="composer"
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    if (e.dataTransfer.files.length) {
+                      e.preventDefault();
+                      attachments.insert(e.dataTransfer.files);
+                    }
+                  }}
+                >
+                  <AttachmentTray files={attachments.files} remove={attachments.remove} />
+                  <div
+                    className="message-field"
+                    onPaste={(e) => {
+                      if (e.clipboardData.files.length) {
+                        e.preventDefault();
+                        attachments.insert(e.clipboardData.files);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      attachments.erase(e);
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        void submit();
+                      }
+                    }}
+                  >
+                    {attachments.files.length ? (
+                      <AttachmentEditor box={box} draft={editorDraft} attachments={attachments} />
+                    ) : (
+                      <DraftTextarea
+                        ref={(el) => {
+                          box.current = el;
+                        }}
+                        rows={2}
+                        placeholder={
+                          activeThread ? 'Send a follow-up…' : 'Describe a task, ask a question, or dictate…'
+                        }
+                        aria-label="Message"
+                        maxLength={32000}
+                        value={editorDraft}
+                        onValue={write}
+                      />
+                    )}
+                  </div>
+                  <RoutePreview
+                    name={dictating ? undefined : destinationMachine?.name}
+                    faster={decision?.faster}
+                    provider={providers[provider] + (live ? ' on worker' : '')}
+                    disabled={pending}
+                    keep={() => setKeepHere(true)}
+                  />
+                  {voiceTarget}
+                  <div className="team-collapse" hidden={!selectedLabel} inert={!selectedLabel}>
+                    <div className="context-conflict" role="status">
+                      <RuntimeText text={selectedLabel ? 'Specialist · ' + selectedLabel : ''} />
+                      {!t && (profileRef || localContext) && (
+                        <button type="button" onClick={resetContext}>
+                          Use project settings
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="tools">
+                    {t?.provider === 'demo' ? (
+                      <b>Local demo</b>
+                    ) : (
+                      <Picker
+                        key={selected}
+                        current={chosen}
+                        checkingAccounts={state.checkingAccounts}
+                        list={currentList}
+                        draftEffort={draftEffort}
+                        needsAccount={needsAccount}
+                        model={t ? t.model || '' : model}
+                        thread={t}
+                        accounts={accounts}
+                        choose={chooseAccount}
+                        manage={openAccounts}
+                      />
+                    )}
+                    {summarizing && <span className="muted">Read-only summary</span>}
+                    <div className="permission-slot" hidden={!showPermission} inert={!showPermission}>
+                      <button
+                        className="permission"
+                        data-tip={
+                          restricted
+                            ? 'Tool access limited by this specialist'
+                            : `Switch to Auto for ${active ? 'this turn and ' : ''}future turns on this machine. Choose the default in Settings → General.`
+                        }
+                        disabled={restricted || !online || savingPermission || pending}
+                        onClick={changePermission}
+                      >
+                        <ShieldCheck size={15} />
+                        <RuntimeText text={restriction === 'read-only' ? 'Read-only' : 'Ask'} />
+                      </button>
+                    </div>
+                    {!t?.parent && !dictating && hasDraft && (
+                      <TaskHardware
+                        provider={t?.provider ?? provider}
+                        key={'hardware:' + selected}
+                        state={state}
+                        thread={t}
+                        prompt={draft}
+                        choice={compute}
+                        disabled={!online || pending}
+                        sendTo={canTransfer ? transfer : undefined}
+                        placementReason={
+                          handoffBusy && !t
+                            ? 'This task stays here until the current handoff finishes or you withdraw the offer.'
+                            : routableDraft && pinnedWorkspace
+                              ? 'Your workspace choice keeps this task here. Restore the default workspace to allow routing.'
+                              : !canTransfer
+                                ? undefined
+                                : pinnedModel
+                                  ? 'Send stays local with this model. Use the provider default to allow automatic routing without changing your saved model.'
+                                  : keepHere
+                                    ? 'This task will stay here.'
+                                    : availableRoute?.reason
+                        }
+                        selectedPeer={destinationMachine?.id}
+                        pinnedModel={pinnedModel}
+                        pinnedWorkspace={pinnedWorkspace}
+                        usePool={
+                          routableDraft && pinnedWorkspace && (availableRoute?.peer || state.machines.length)
+                            ? () => setWorktreeChoice(undefined)
+                            : canTransfer && (keepHere || pinnedModel)
+                              ? () => {
+                                  if (pinnedModel) setOverride({ provider, accountId, model: '' });
+                                  setKeepHere(false);
+                                }
+                              : undefined
+                        }
+                        change={chooseHardware}
+                      />
+                    )}
+                    {!t?.parent && (
+                      <ModePicker
+                        key={'mode:' + selected}
+                        mode={mode}
+                        change={changeMode}
+                        locked={lockedMode}
+                        disabled={
+                          !online || pending || !!t?.handoff || (lockedMode && !t?.chatMode && !!t?.peer)
+                        }
+                      />
+                    )}
+                    {!t && (
+                      <>
+                        {live &&
+                          !state.scratchWorkspace &&
+                          (((mode === 'normal' || !!profiles.length) && !schedule) ||
+                            !!localContext ||
+                            !!profileRef) && (
+                            <TaskContext
+                              value={localContext}
+                              profiles={schedule ? [] : profiles}
+                              profile={selectedProfile}
+                              accountId={chosen?.id}
+                              models={currentList}
+                              team={mode !== 'normal'}
+                              select={(p) => {
+                                setProfileRef(
+                                  p
+                                    ? {
+                                        id: p.id,
+                                        revision: p.revision,
+                                        account: accountId,
+                                        project: state.project,
+                                      }
+                                    : undefined,
+                                );
+                              }}
+                              change={setContextChoice}
+                              disabled={pending || !online}
+                              conflict={contextConflict}
+                            />
+                          )}
+                        <WorkspaceChoice
+                          available={supportsWorktrees}
+                          isolated={isolated}
+                          change={(value) => {
+                            setWorktreeChoice(value);
+                            if (!value) setSeparateDraft(false);
+                          }}
+                        />
+                        <button
+                          data-tip="Schedule"
+                          aria-label="Schedule"
+                          className={schedule ? 'lit' : ''}
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            fail('');
+                            showTime(true);
+                          }}
+                        >
+                          <Clock3 size={16} />
+                          {schedule && time(schedule.at)}
+                        </button>
+                      </>
+                    )}
+                    {t && (
+                      <ViewTransition default="thread-move">
+                        <div className="thread-controls">
+                          {t.isolated && (
+                            <span
+                              className="thread-worktree"
+                              data-tip="This thread edits its own Git worktree. Its changes stay separate from the project folder until you integrate them."
+                            >
+                              <GitFork size={14} /> Own worktree
+                            </span>
+                          )}
+                          {waitingFor && (
+                            <span className="thread-wait" role="status">
+                              Waiting for{' '}
+                              <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
+                                {waitingFor.title}
+                              </button>
+                            </span>
+                          )}
+                          {t.status === 'sleeping' && !t.waitFor && (
+                            <span>{t.wakeAt ? 'Until ' + time(t.wakeAt) : 'Sleeping'}</span>
+                          )}
+                          {t.schedule && (
+                            <button
+                              aria-label="Manage schedule"
+                              aria-haspopup="dialog"
+                              onClick={() => {
+                                fail('');
+                                setManaging(t.schedule);
+                                showTime(true);
+                              }}
+                            >
+                              <Clock3 size={14} />
+                              {t.schedule.paused ? 'Schedule paused' : time(t.schedule.at)}
+                            </button>
+                          )}
+                          {!activeThread && (
+                            <>
+                              {failedTurn && !pastAssignment && (
+                                <button
+                                  ref={retryButton}
+                                  data-tip="Retry"
+                                  aria-label="Retry"
+                                  aria-expanded={retrying === t.id}
+                                  disabled={needsAccount || !online || pending}
+                                  onClick={() => retry(retrying === t.id ? '' : t.id)}
+                                >
+                                  <RefreshCw size={14} />
+                                </button>
+                              )}
+                              {t.status !== 'idle' && t.status !== 'stopped' && !t.lastFailed && (
+                                <button
+                                  disabled={!online || pending || needsAccount}
+                                  onClick={() => send({ kind: 'resume', id: t.id })}
+                                >
+                                  {t.waitFor ? 'Continue now' : 'Resume'}
+                                </button>
+                              )}
+                              {resetAt && (
+                                <button
+                                  disabled={!online || pending}
+                                  onClick={() =>
+                                    send({
+                                      kind: 'sleepUntilReset',
+                                      id: t.id,
+                                      item: t.queue[0].id,
+                                      at: resetAt,
+                                    })
+                                  }
+                                >
+                                  Sleep until reset · {time(resetAt)}
+                                </button>
+                              )}
+                              {t.status === 'blocked' &&
+                                !t.parent &&
+                                !t.peer &&
+                                t.provider !== 'demo' &&
+                                !t.queue.some((q) => q.continuation) &&
+                                accounts
+                                  .filter((a) => a.id !== t.accountId)
+                                  .map((a) => (
+                                    <button
+                                      key={a.id}
+                                      onClick={() => {
+                                        if (
+                                          confirm(
+                                            (t.schedule
+                                              ? 'Send queued and future scheduled prompts and attachments to '
+                                              : 'Send queued prompts to ') +
+                                              accountLabel(a) +
+                                              ' in a new session using its default model?',
+                                          )
+                                        )
+                                          void send({
+                                            kind: 'resume',
+                                            scheduleRevision: t.schedule
+                                              ? (t.schedule.revision ?? null)
+                                              : undefined,
+                                            id: t.id,
+                                            provider: a.provider,
+                                            accountId: a.id,
+                                          });
+                                      }}
+                                    >
+                                      Switch to {accountLabel(a)}
+                                    </button>
+                                  ))}
+                            </>
+                          )}
+                        </div>
+                      </ViewTransition>
+                    )}
+                    {showJump && (
+                      <button
+                        className="scroll-to-end"
+                        data-tip="Scroll to end"
+                        aria-label="Scroll to end"
+                        onClick={() => {
+                          follow.current = true;
+                          if (log.current) followToEnd(log.current);
+                          setShowJump(false);
+                        }}
+                      >
+                        <ArrowDown size={16} />
+                      </button>
+                    )}
+                    {/* Where the message will run, beside the button that sends it. The slot takes the
+                        row's spare room, so the name shortens before anything wraps. */}
+                    <div className="composer-project-slot">
+                      {window.hiveDesktop ? (
+                        <button
+                          className="composer-project"
+                          aria-label={'Project · ' + projectLabel}
+                          disabled={dictating}
+                          data-tip={
+                            dictating
+                              ? 'Finish dictation before switching projects'
+                              : 'Working in ' + state.project
+                          }
+                          onClick={() => showProjects('open')}
+                        >
+                          <Folder size={15} />
+                          <span>{projectLabel}</span>
+                        </button>
+                      ) : (
+                        <span className="composer-project" data-tip={'Working in ' + state.project}>
+                          <Folder size={15} />
+                          <span>{projectLabel}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="end">
+                      <ContextMeter thread={t} hidden={dictating} />
+                      {t && activeThread && mode === 'persistent' && hasDraft && (
+                        <button
+                          aria-label="Stop goal"
+                          data-tip="Stop goal"
+                          onClick={() => void send({ kind: 'stop', id: t.id })}
+                        >
+                          <Square size={14} />
+                        </button>
+                      )}
+                      {!dictating && <AttachButton insert={attachments.insert} />}
+                      {controls}
+                      {!dictating && (
+                        <button
+                          key={stopThread ? 'stop' : 'send'}
+                          className="submit"
+                          aria-label={stopThread ? stopLabel : 'Send'}
+                          data-tip={
+                            !online
+                              ? 'Disconnected · commands paused'
+                              : stopThread
+                                ? stopLabel
+                                : destinationMachine
+                                  ? 'Send to ' + destinationMachine.name
+                                  : activeThread
+                                    ? 'Queue follow-up'
+                                    : 'Send'
+                          }
+                          disabled={
+                            editorThread !== selected ||
+                            !!missingThread ||
+                            loadingHistory ||
+                            contextConflict ||
+                            (showTeam && !!reviewIssue) ||
+                            pending ||
+                            !online ||
+                            (!stopThread &&
+                              (needsAccount || savingPermission || !hasDraft || !!reviewRequired))
+                          }
+                          onClick={stopThread ? () => send({ kind: 'stop', id: stopThread.id }) : submit}
+                        >
+                          {stopThread ? (
+                            <Square size={15} fill="currentColor" rx={3} />
+                          ) : (
+                            <ArrowUp size={19} />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </ViewTransition>
+            )}
+          </div>
+        </div>
+      </ChatWorkspace>
+      {timeOpen && (
+        <TimeDialog
+          sleep={!!t && !managing}
+          schedule={managing ? scheduleChoice(managing) : t ? undefined : schedule}
+          manager={
+            t && managing
+              ? {
+                  current: managing,
+                  target: chosen ? accountLabel(chosen) : providers[t.provider],
+                  ready: t.status === 'idle' && !t.goalPaused && !needsAccount,
+                  change: async (action) => {
+                    if (await send({ kind: 'changeSchedule', id: t.id, revision: managing.revision, action }))
+                      await timeModal.dismiss();
+                  },
+                }
+              : undefined
+          }
+          pending={pending || !online}
+          error={online ? error : 'Disconnected'}
+          modal={timeModal}
+          save={async (choice) => {
+            if (t && managing) {
+              if (
+                !choice ||
+                !(await send({
+                  kind: 'changeSchedule',
+                  id: t.id,
+                  revision: managing.revision,
+                  action: 'edit',
+                  ...choice,
+                }))
+              )
+                return;
+            } else if (t && !(await send({ kind: 'sleep', id: t.id, at: choice?.at }))) return;
+            await timeModal.dismiss(() => {
+              if (!t) setSchedule(choice);
+            });
+          }}
+        />
+      )}
+      {settings && (
+        <SettingsModal
+          version={version}
+          library={settings === 'library'}
+          extensions={settings === 'extensions'}
+          playGame={(id) => void settingsModal.dismiss(() => arcade.current?.play(id))}
+          online={online}
+          defaultModel={defaultModel}
+          setDefaultModel={setDefaultModel}
+          machines={
+            <MachineList
+              state={state}
+              online={online}
+              open={(id) => void settingsModal.dismiss(() => openMachine(id))}
+            />
+          }
+          state={state}
+          chosen={chosen}
+          modal={settingsModal}
+          manage={openAccounts}
+          dark={dark}
+          theme={changeTheme}
+          chatText={chatText}
+          setChatText={setChatText}
+          turnMode={restricted ? undefined : active?.permission}
+          permission={savePermission}
+          autoTitles={(enabled) => call('auto-titles', enabled)}
+          saveAutoSettle={(value) => call('auto-settle', value)}
+          saveDefaults={(values) => call('coordination', values)}
+        />
+      )}
+      {reviewRequest && (
+        <Modal title="Decision needed" modal={reviewModal}>
+          <div className="approval">
+            <b>{reviewRequest.title}</b>
+            <DecisionBody
+              thread={reviewRequest}
+              pending={!reviewing || !online || pending || state.checkingAccounts}
+              send={send}
+            />
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </Modal>
+      )}
+      {changes && (
+        <Changes
+          key={selected}
+          threads={state.threads}
+          thread={t?.parent || t?.id}
+          navigate={navigate}
+          workspace={t?.isolated ? (t.separateWorkers ? t.id : t.parent || t.id) : undefined}
+          close={() => review(false)}
+        />
+      )}
+      {details && (
+        <Machine
+          id={details}
+          online={online}
+          testEncoders={() => void call('encoder', {}).catch((e) => fail(e.message))}
+          refresh={() =>
+            void call('inventory', {}).catch(() =>
+              fail('Could not refresh hardware. Reconnect and try again.'),
+            )
+          }
+          state={state}
+          running={running}
+          saveConcurrency={(limit, shared) => call('concurrency', { limit, shared })}
+          close={() => showDetails('')}
+          open={navigate}
+          stop={() => {
+            if (confirm('Stop all active work and cancel schedules?')) void send({ kind: 'stopAll' });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

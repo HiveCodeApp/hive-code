@@ -1,0 +1,248 @@
+.attachment-editor {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  cursor: text;
+}
+.inline-file,
+.attached-text .attachment-label {
+  font-family: var(--sans);
+}
+.inline-file {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 1px 1px 3px;
+  padding: 2px 9px 2px 26px;
+  max-width: min(200px, 70%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid #dcdde0;
+  border-radius: 7px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' stroke='%23313740' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z M14 2v6h6 M8 13h8 M8 17h6'/%3E%3C/svg%3E")
+    no-repeat 7px center;
+  color: #24272c;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  box-shadow: 0 1px 2px #0001;
+  cursor: default;
+}
+.inline-image {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' stroke='%23313740' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-4-4a2 2 0 0 0-3 0L5 20'/%3E%3C/svg%3E");
+}
+.attachment-tray {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.attachment-tray[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.attachment-tray > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.attachment-strip {
+  position: relative;
+  display: flex;
+  gap: 7px;
+  height: 66px;
+  padding: 2px 4px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.attachment-chip,
+.attachment-preview,
+.attachment-label {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-radius: 10px;
+  background: var(--inset);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.attachment-chip {
+  border: 1px solid var(--line);
+  padding-right: 4px;
+}
+.attachment-chip > button:last-child {
+  color: var(--muted);
+  padding: 6px;
+}
+.attachment-preview,
+.attachment-label {
+  padding: 5px 9px 5px 5px;
+  gap: 9px;
+}
+.attachment-preview img {
+  width: 52px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.attachment-label svg {
+  margin-left: 6px;
+  color: var(--accent-text);
+}
+.attachment-label span {
+  max-width: min(180px, 38vw);
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.attached-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.attached-text .attachment-label,
+.attached-text button.attachment-preview {
+  height: 30px;
+  margin-block: 3px;
+}
+.attached-text .attachment-label {
+  border: 1px solid #dcdde0;
+  color: #24272c;
+  background: #fff;
+}
+.attached-text .attachment-label svg {
+  color: #52565d;
+}
+.attached-text button.attachment-preview,
+.attached-text button.attachment-preview:hover:not(:disabled) {
+  padding: 0;
+  background: transparent;
+  width: 60px;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+.attached-text .attachment-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.tool-dialog:has(.attachment-full) {
+  width: fit-content;
+  max-width: 94vw;
+}
+.attachment-full {
+  margin: 0;
+  text-align: center;
+  overflow: auto;
+}
+.attachment-full img {
+  max-width: 100%;
+  max-height: 70dvh;
+  object-fit: contain;
+}
+.attachment-full figcaption {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+@container composer (width < 490px) {
+  .tools .attach-files {
+    width: 30px;
+    padding-inline: 0;
+  }
+  .tools:has(.permission-slot:not([hidden])):has(.workspace-choice) .model-trigger {
+    max-width: max(70px, calc(100cqw - 270px));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-tray {
+    transition:
+      grid-template-rows 200ms ease,
+      opacity 160ms ease;
+  }
+  .attachment-chip {
+    transition:
+      opacity 180ms ease,
+      translate 180ms ease;
+    @starting-style {
+      opacity: 0;
+      translate: 0 5px;
+    }
+  }
+}
+
+.timeline .chat-image {
+  display: inline-grid;
+  vertical-align: middle;
+  max-width: 100%;
+  margin-block: 4px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--inset);
+}
+.timeline .chat-image:enabled:hover {
+  border-color: var(--accent-text);
+}
+.chat-image-label,
+.chat-image-frame {
+  grid-area: 1 / 1;
+}
+.chat-image-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  text-align: left;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.chat-image-label small {
+  color: var(--accent-text);
+}
+.chat-image-frame {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.chat-image-frame > span {
+  overflow: hidden;
+}
+.chat-image img {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: min(40dvh, 380px);
+  object-fit: contain;
+}
+.chat-image[data-ready='true'] {
+  cursor: zoom-in;
+}
+.chat-image[data-ready='true'] .chat-image-frame {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.chat-image[data-ready='true'] .chat-image-label {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-image-frame {
+    transition:
+      grid-template-rows 220ms ease,
+      opacity 180ms ease;
+  }
+  .chat-image-label {
+    transition: opacity 160ms ease;
+  }
+  .timeline .chat-image {
+    transition:
+      opacity 180ms ease,
+      border-color 160ms ease;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}

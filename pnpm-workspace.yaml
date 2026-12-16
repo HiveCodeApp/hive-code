@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  # The optional native client pins Expo's React runtime separately.
+  - '!apps/mobile'
+  - packages/*
+allowBuilds:
+  esbuild: true
+  electron: false
+  node-pty: false
+  sharp: false
+  onnxruntime-node: false
+  protobufjs: false
+networkConcurrency: 3
+childConcurrency: 2

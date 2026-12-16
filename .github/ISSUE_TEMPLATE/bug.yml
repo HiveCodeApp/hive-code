@@ -1,0 +1,24 @@
+name: Something is broken
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out prompts from real work, access keys, tokens and account emails. Report security problems [privately](https://github.com/HiveCodeApp/hive-code/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+  - type: input
+    id: version
+    attributes:
+      label: Hive version and operating system
+      description: Hover over the update arrows in the lower left to see the version.
+    validations:
+      required: true

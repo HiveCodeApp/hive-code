@@ -1,0 +1,118 @@
+.task-preferences {
+  container: task-preferences / inline-size;
+}
+.task-preferences .workspace-auto {
+  font-weight: 590;
+}
+.task-preferences .workspace-auto input {
+  flex: none;
+}
+.task-preferences p {
+  margin: 4px 0 15px;
+}
+.task-preference-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.6fr;
+  gap: 12px;
+}
+.task-preference-fields label {
+  min-width: 0;
+  font-weight: 550;
+}
+.task-preference-fields .dropdown {
+  display: flex;
+  width: 100%;
+  padding: 9px 10px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  font-weight: 450;
+}
+.task-preferences .context-notes small {
+  font-weight: 450;
+}
+.task-preferences .context-notes .task-words {
+  display: block;
+  position: relative;
+}
+.task-preferences .task-words > span {
+  display: block;
+  position: absolute;
+  inset: 1px;
+  padding: 9px 11px;
+  overflow: hidden;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  pointer-events: none;
+  opacity: 0;
+}
+.task-preferences .context-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.task-preferences .context-actions small {
+  flex: 1;
+  margin: 0;
+  min-height: 3em;
+  display: grid;
+  align-items: center;
+}
+.task-preferences .context-actions button:not(.gold) {
+  min-width: 118px;
+  color: var(--muted);
+}
+.task-preferences .context-actions button[data-danger='true'] {
+  color: #a6392a;
+}
+[data-theme='dark'] .task-preferences .context-actions button[data-danger='true'] {
+  color: #ffab98;
+}
+@container task-preferences (width < 520px) {
+  .task-preference-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .task-preference-fields label:last-child {
+    grid-column: 1 / -1;
+  }
+  .task-preferences .context-actions small {
+    flex-basis: 100%;
+  }
+}
+@container task-preferences (width < 275px) {
+  .task-preference-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-preferences .context-actions button {
+    width: 100%;
+  }
+  .task-preferences .context-actions small {
+    min-height: 4.5em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-preferences button,
+  .task-preferences textarea {
+    transition:
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      opacity 180ms ease;
+  }
+  .task-words > span {
+    animation: task-words-fade 160ms ease-in reverse both;
+  }
+  .task-words > span + textarea {
+    animation: task-words-fade 180ms ease-out both;
+  }
+}
+@keyframes task-words-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

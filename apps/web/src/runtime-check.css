@@ -1,0 +1,94 @@
+.machine-panel .resource .runtime-copy,
+.machine-panel .resource .runtime-copy > span {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.runtime-copy {
+  display: grid;
+  text-align: inherit;
+}
+.runtime-copy > span {
+  grid-area: 1 / 1;
+}
+.runtime-copy > [aria-hidden] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.settings-item :is(.native-check, .device-check) button {
+  border: 1px solid var(--line);
+  font-size: 13px;
+  padding: 7px 10px;
+  min-width: 150px;
+  justify-content: center;
+}
+.runtime-card,
+.routing-setting .worker-rule {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@media (width > 860px) {
+  .settings-item .routing-setting .setting .segments {
+    grid-row: 1;
+  }
+  .routing-setting .setting {
+    align-items: center;
+  }
+}
+.project-confirm {
+  padding: 12px 14px;
+  margin-top: 12px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.project-confirm button {
+  margin-top: 10px;
+}
+.runtime-card strong {
+  font-weight: 550;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .runtime-copy > span {
+    animation: runtime-in 200ms ease-out both;
+  }
+  .runtime-copy > [aria-hidden] {
+    animation: runtime-out 140ms ease-out both;
+  }
+  .runtime-copy > [aria-hidden] + span {
+    animation: runtime-in 145ms 70ms ease-in both;
+  }
+}
+@keyframes runtime-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes runtime-out {
+  from {
+    opacity: 1;
+    visibility: visible;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.worker-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: var(--muted);
+  padding: 8px 1px 2px;
+}
+.worker-scope .dropdown {
+  width: min(100%, 228px);
+}

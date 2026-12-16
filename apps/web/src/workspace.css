@@ -1,0 +1,519 @@
+.account-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  padding: 42px 22px 66px;
+}
+.account-body {
+  width: min(100%, 436px);
+  min-width: 0;
+}
+.setup-mark,
+.previous {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 36px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+}
+.previous {
+  font-size: 13px;
+  letter-spacing: 0;
+  font-weight: 500;
+  padding-left: 0;
+  color: var(--muted);
+}
+.account-body h1 {
+  font-size: clamp(27px, 4vw, 33px);
+  font-weight: 650;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+.account-body p {
+  font-size: 14px;
+  color: #67665e;
+  line-height: 1.55;
+  margin: 0 0 25px;
+}
+.account-body p[role='alert'] {
+  color: #a33d20;
+  margin-top: 15px;
+}
+.account-body label {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+.account-body label small {
+  float: right;
+}
+.account-body input,
+.connect-row,
+.profile-summary {
+  padding: 15px;
+  border: 1px solid #e2dfd5;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  background: white;
+  width: 100%;
+  gap: 14px;
+  margin: 10px 0;
+  font-size: 15px;
+  font-weight: 560;
+  box-shadow: 0 1px 2px #40351705;
+}
+.account-body input {
+  font-size: 14px;
+}
+.connect-row:hover {
+  border-color: #cfb56e;
+  background: #fffae9;
+}
+.connect-row > span:nth-child(2),
+.profile-summary div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile-summary {
+  margin: 20px 0;
+}
+.profile-summary strong {
+  font-size: 12px;
+  background: #eef6e9;
+  color: #397957;
+  padding: 5px 9px;
+  border-radius: 10px;
+  text-transform: capitalize;
+}
+.profile-summary strong[data-billing='api'] {
+  text-transform: none;
+}
+.connect-row small,
+.profile-summary small,
+.picker-side small {
+  display: block;
+  margin-top: 3px;
+}
+.provider-icon {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f4f3ed;
+  color: #424239;
+  border-radius: 11px;
+  flex: none;
+}
+.provider-icon:is(.codex, .claude) {
+  background: transparent;
+  border-radius: 0;
+}
+.provider-icon.codex::before {
+  content: '';
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  mask: var(--provider-mark) center / contain no-repeat;
+}
+.provider-icon.codex {
+  color: #000;
+  --provider-mark: url('./marks/chatgpt.svg?inline');
+}
+.provider-icon.claude {
+  background: url('./marks/claude.svg?inline') center / contain no-repeat;
+}
+.connect-row .provider-icon {
+  width: 30px;
+  height: 30px;
+}
+.model-trigger .provider-icon,
+.by .provider-icon,
+.child .provider-icon,
+nav .provider-icon {
+  width: 19px;
+  height: 19px;
+}
+nav .provider-icon {
+  width: 16px;
+  height: 16px;
+}
+.model-trigger .account-badge {
+  width: 18px;
+  height: 18px;
+}
+.model-trigger .account-badge svg {
+  width: 12px;
+}
+.account-body .primary,
+.skip,
+.subtle {
+  margin-top: 18px;
+  height: 42px;
+  width: 100%;
+}
+.skip,
+.subtle {
+  font-size: 13px;
+  color: #66655a;
+}
+.subtle {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.command {
+  background: #f5f4ed;
+  padding: 12px 14px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+}
+.account-body code {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.remove-account {
+  font-size: 13px;
+  margin-top: 20px;
+  color: #9f4527;
+}
+.setup-update {
+  position: fixed;
+  bottom: 10px;
+  left: 12px;
+}
+.bottom {
+  container: composer / inline-size;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+.picker {
+  position: relative;
+  min-width: 0;
+}
+.model-trigger {
+  padding: 8px 9px;
+  color: #46453e;
+}
+.model-trigger {
+  background: #f5f4ee;
+  font-weight: 580;
+  max-width: min(285px, 54vw);
+}
+.model-trigger .model-name,
+.pick-model span,
+.model-accounts span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  flex: none;
+}
+.model-trigger {
+  padding: 5px 8px 5px 6px;
+  gap: 6px;
+  min-height: 33px;
+}
+.picker-pop {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: min(384px, calc(100cqw - 26px));
+}
+.model-list,
+.confirm-switch,
+.account-side {
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, 55dvh);
+  border: 1px solid #dfdcd0;
+  background: #fffefa;
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow:
+    0 8px 36px #4739001a,
+    0 2px 6px #47390009;
+}
+.picker-pop label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line);
+  color: #7e7d73;
+}
+.picker-pop input {
+  outline: none;
+  font-size: 13px;
+  width: 100%;
+  padding: 2px;
+}
+.picker-pop label:focus-within {
+  border-color: #debb72;
+}
+.catalog {
+  padding: 6px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.catalog p,
+.confirm-switch p {
+  font-size: 12px;
+  margin: 10px;
+  color: #65645c;
+}
+.model-row,
+.picker-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.model-row button,
+.picker-bottom button,
+.model-accounts button {
+  font-size: 12.5px;
+  min-height: 37px;
+  gap: 8px;
+  text-align: left;
+}
+.model-row button:hover,
+.picker-bottom button:hover,
+.model-accounts button:hover {
+  background: #f3f1e7;
+}
+.pick-model {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.pick-model .provider-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.pick-model span:nth-child(2),
+.model-accounts span:nth-child(2) {
+  flex: 1;
+}
+.model-row .pick-account {
+  gap: 4px;
+  min-width: 65px;
+  justify-content: flex-end;
+}
+.model-row small,
+.model-accounts small {
+  font-size: 10.5px;
+}
+.model-accounts {
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.model-accounts button {
+  width: 100%;
+  justify-content: flex-start;
+}
+.model-accounts small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.model-accounts button {
+  padding: 10px 9px;
+}
+.model-accounts .account-plan {
+  max-width: 28%;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: 10.5px;
+}
+.model-row[data-expanded='true'],
+.model-accounts button[aria-pressed='true'] {
+  background: #f5f2e7;
+  border-radius: 9px;
+}
+.model-row[data-expanded='true'] .pick-account > svg,
+.model-accounts button > svg {
+  color: #996409;
+}
+.account-side {
+  position: absolute;
+  width: 290px;
+  left: calc(100% + 8px);
+  bottom: 0;
+}
+.side-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.side-title button {
+  padding: 8px;
+}
+.side-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}
+@container composer (width < 716px) {
+  .picker-pop:has(.account-side) .model-list {
+    display: none;
+  }
+  .account-side {
+    position: relative;
+    left: auto;
+    width: 100%;
+  }
+}
+.picker-bottom {
+  border-top: 1px solid var(--line);
+  padding: 4px 8px;
+  color: #605e54;
+}
+.confirm-switch {
+  display: block;
+  overflow: auto;
+  padding: 16px;
+}
+@media (max-width: 600px) {
+  .model-trigger {
+    font-size: 12px;
+    max-width: 36vw;
+  }
+
+  .pick-model small {
+    display: none;
+  }
+}
+
+/* Leave room for voice and send alongside the selected model on a phone. */
+@container composer (width < 435px) {
+  .tools > button {
+    padding-inline: 6px;
+  }
+  .model-trigger {
+    max-width: max(95px, calc(100cqw - 208px));
+    gap: 4px;
+  }
+}
+/* Keep the version readable when the toolbar has room only for the mark and name. */
+@container composer (width < 415px) {
+  .model-trigger .account-badge,
+  .model-trigger > svg {
+    display: none;
+  }
+}
+
+.comparison {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 18px 0;
+}
+.comparison .row {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.comparison small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.comparison button {
+  color: var(--accent-text);
+}
+.comparison-entry {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.comparison-entry b {
+  font-size: 13px;
+  font-weight: 550;
+}
+.comparison-entry button,
+.comparison-entry code {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+.comparison-entry svg {
+  flex: none;
+}
+
+.billing-choice {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--line);
+  margin: 20px 0 12px;
+}
+.billing-choice button {
+  flex: 1;
+  padding: 10px 5px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.billing-choice button[aria-pressed='true'] {
+  background: var(--paper);
+  color: inherit;
+  box-shadow: 0 1px 3px #0002;
+}
+.billing-copy {
+  display: grid;
+}
+.billing-copy span {
+  grid-area: 1 / 1;
+}
+.billing-copy [aria-hidden='true'] {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .billing-copy span {
+    transition: opacity 140ms ease-in 45ms;
+  }
+  .billing-copy [aria-hidden='true'] {
+    transition: opacity 130ms ease-out;
+  }
+  .billing-choice button {
+    transition:
+      background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+}

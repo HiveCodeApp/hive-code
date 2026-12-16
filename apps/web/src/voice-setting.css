@@ -1,0 +1,192 @@
+.voice-settings {
+  container: voice-settings / inline-size;
+}
+.voice-settings .workspace-auto,
+.voice-dictionary > b {
+  font-weight: 590;
+}
+.voice-settings .workspace-bar .dropdown {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  color: inherit;
+}
+.playback-setting .dropdown {
+  width: min(48%, 280px);
+}
+.playback-setting p,
+.pause-setting p {
+  margin: 6px 0 0;
+  min-height: 3em;
+}
+.settings-item .voice-settings .workspace-list + .workspace-list {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 17px;
+}
+.voice-dictionary p {
+  margin: 6px 0 12px;
+}
+.voice-dictionary .workspace-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+.voice-dictionary .workspace-bar small {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.voice-dictionary .workspace-bar .new-spelling {
+  color: var(--accent-text);
+}
+.voice-spellings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.voice-spellings label {
+  min-width: 0;
+  font-weight: 550;
+}
+.voice-term {
+  display: grid;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--inset);
+  font-weight: 400;
+}
+.voice-term:focus-within {
+  border-color: var(--graph);
+}
+.voice-term input,
+.voice-term > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: 9px 11px;
+  line-height: 18px;
+  border-radius: inherit;
+}
+.voice-term > span {
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+}
+.voice-dictionary .context-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.voice-dictionary .context-actions small {
+  margin: 0;
+  flex: 1;
+  display: grid;
+  align-items: center;
+  min-height: 3em;
+}
+.voice-dictionary .context-actions button:not(.gold) {
+  min-width: 118px;
+  color: var(--muted);
+}
+.voice-dictionary .context-actions button[data-danger='true'] {
+  color: #a6392a;
+}
+[data-theme='dark'] .voice-dictionary .context-actions button[data-danger='true'] {
+  color: #ffab98;
+}
+@container voice-settings (width < 500px) {
+  .voice-dictionary .context-actions small {
+    flex-basis: 100%;
+  }
+}
+@container voice-settings (width < 380px) {
+  .playback-setting .workspace-bar {
+    flex-wrap: wrap;
+  }
+  .playback-setting .dropdown {
+    width: 100%;
+  }
+  .playback-setting p,
+  .voice-dictionary .context-actions small {
+    min-height: 4.5em;
+  }
+  .voice-dictionary .workspace-bar {
+    grid-template-columns: 1fr auto auto;
+  }
+  .voice-dictionary .workspace-bar .dropdown {
+    grid-column: 1 / -1;
+  }
+  .voice-spellings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.read-aloud {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
+}
+.read-aloud[hidden] {
+  display: none;
+  width: 0;
+  margin-inline-start: -10px;
+  opacity: 0;
+}
+.read-aloud svg {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: scale(0.85);
+}
+.read-aloud[data-status='idle'] svg:first-child,
+.read-aloud[data-status='reading'] svg:nth-child(2),
+.read-aloud[data-status='error'] svg:last-child {
+  opacity: 1;
+  transform: none;
+}
+.read-aloud:not([data-status='idle']) {
+  color: var(--accent-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-settings button,
+  .voice-term {
+    transition:
+      color 180ms ease,
+      opacity 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease;
+  }
+  .voice-term > span {
+    animation: spelling-fade 160ms ease-in reverse both;
+  }
+  .voice-term > span + input {
+    animation: spelling-fade 180ms ease-out both;
+  }
+  .read-aloud {
+    transition:
+      width 180ms ease-out,
+      margin-inline-start 180ms ease-out,
+      opacity 160ms ease,
+      color 160ms ease,
+      background-color 160ms ease,
+      display 180ms allow-discrete;
+    @starting-style {
+      width: 0;
+      margin-inline-start: -10px;
+      opacity: 0;
+    }
+  }
+  .read-aloud svg {
+    transition:
+      opacity 150ms ease,
+      transform 150ms ease;
+  }
+}
+@keyframes spelling-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,128 @@
+.thread-board {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  line-height: 1.5;
+}
+.thread-board .row {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.board-results > small,
+.board-entry > small {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+}
+.board-entry {
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.board-entry button {
+  padding: 5px 6px;
+  margin-left: -6px;
+  text-align: left;
+  color: var(--accent-text);
+  font-weight: 580;
+}
+.board-entry .row small,
+.board-entry summary,
+.board-entry li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.board-entry summary {
+  width: fit-content;
+  padding: 5px 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 530;
+}
+.board-entry details[open] summary svg {
+  transform: rotate(90deg);
+}
+.board-entry ul {
+  list-style: none;
+  padding: 0 9px;
+  margin: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  background: var(--inset);
+  border-radius: 8px;
+}
+.board-entry li {
+  justify-content: space-between;
+  padding: 5px 0;
+}
+.board-entry code {
+  font: 12px var(--mono);
+}
+.board-entry strong {
+  flex: none;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 580;
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(.board-update) {
+    animation-duration: 220ms;
+    animation-timing-function: cubic-bezier(0.22, 0.75, 0.25, 1);
+  }
+  ::view-transition-old(.board-update),
+  ::view-transition-new(.board-update) {
+    object-fit: none;
+    object-position: top left;
+  }
+  .board-results {
+    interpolate-size: allow-keywords;
+    height: auto;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition:
+      height 300ms cubic-bezier(0.22, 0.75, 0.25, 1),
+      opacity 220ms ease;
+    @starting-style {
+      height: 0;
+      opacity: 0;
+    }
+  }
+  .board-entry summary svg {
+    transition: transform 180ms ease;
+  }
+  .board-entry details::details-content {
+    interpolate-size: allow-keywords;
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height 260ms cubic-bezier(0.22, 0.75, 0.25, 1),
+      opacity 200ms ease,
+      content-visibility 260ms allow-discrete;
+  }
+  .board-entry details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+  .thread-board [role='status'] {
+    transition:
+      opacity 180ms ease,
+      display 180ms allow-discrete;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .thread-board [role='status'][hidden] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(.board-update),
+  ::view-transition-old(.board-update),
+  ::view-transition-new(.board-update) {
+    animation: none;
+  }
+}

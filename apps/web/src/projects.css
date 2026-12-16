@@ -1,0 +1,225 @@
+.tool-title button.project-add {
+  color: #30220b;
+  padding: 8px 11px;
+}
+.project-submit {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.project-submit > div {
+  overflow: hidden;
+  min-width: 0;
+}
+.projects form {
+  gap: 0;
+}
+.projects .project-submit button {
+  margin-left: 8px;
+}
+.project-results[data-empty='true'] {
+  height: 0;
+  opacity: 0;
+}
+.projects[data-creating='true'] .project-results[data-empty='false'] {
+  height: auto;
+  max-height: min(33dvh, 250px);
+}
+.projects .project-scratch {
+  display: flex;
+  max-height: 50px;
+  overflow: hidden;
+}
+.projects .project-scratch[hidden] {
+  max-height: 0;
+  padding-block: 0;
+  margin-top: 0;
+  border-width: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .projects .project-results {
+    interpolate-size: allow-keywords;
+    transition:
+      height 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 160ms ease;
+  }
+  .projects .project-scratch {
+    transition:
+      max-height 210ms ease,
+      margin 210ms ease,
+      padding 210ms ease,
+      opacity 160ms ease,
+      visibility 210ms;
+  }
+}
+.project-submit button {
+  white-space: nowrap;
+  width: 115px;
+}
+.project-submit[hidden] {
+  grid-template-columns: 0fr;
+  visibility: hidden;
+  opacity: 0;
+}
+.project-options {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 0 -6px;
+}
+.project-options button {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.projects form,
+.projects label,
+.project-recent,
+.projects h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.projects label {
+  padding: 0 11px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  flex: 1;
+  min-width: 0;
+}
+.projects input {
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
+}
+.projects label:focus-within {
+  border-color: var(--accent-text);
+}
+.projects input:focus-visible {
+  outline: none;
+}
+.projects .gold {
+  min-height: 38px;
+}
+.projects .gold svg {
+  color: inherit;
+}
+.projects .project-results .gold {
+  margin-block: 5px;
+}
+.project-hint span {
+  display: block;
+}
+.project-recent h3 {
+  flex-shrink: 0;
+}
+.project-recent .dropdown {
+  flex: 1;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(project-action),
+  ::view-transition-old(project-action),
+  ::view-transition-new(project-action),
+  ::view-transition-group(project-folders),
+  ::view-transition-group(project-hint),
+  ::view-transition-group(project-suggestion),
+  ::view-transition-old(project-folders),
+  ::view-transition-new(project-folders),
+  ::view-transition-old(project-suggestion),
+  ::view-transition-new(project-suggestion) {
+    animation: none;
+  }
+}
+.projects svg {
+  color: var(--muted);
+}
+.project-hint {
+  display: block;
+  line-height: 1.5;
+  margin-top: 3px;
+  min-height: 3em;
+}
+.project-hint[role='alert'] {
+  color: var(--danger, #c45747);
+}
+.project-results {
+  height: clamp(112px, min(44dvh, 100dvh - 422px), 370px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-right: 3px;
+}
+.projects h3 {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+  color: var(--muted);
+}
+.project-recent[hidden] {
+  display: none;
+}
+.project-recent {
+  justify-content: space-between;
+}
+.project-recent .dropdown {
+  max-width: 52%;
+  font-size: 12px;
+}
+.project-match {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.project-match[hidden] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+}
+.project-match > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.project-match button,
+.project-scratch {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 11px 8px;
+  gap: 10px;
+}
+.project-match button:focus-visible {
+  outline-offset: -2px;
+}
+.project-match b {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+  flex: 1;
+  font-weight: 550;
+}
+.project-scratch {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+}
+.project-scratch svg:last-child {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .project-submit {
+    transition:
+      grid-template-columns 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 160ms ease,
+      visibility 210ms;
+  }
+  .project-match {
+    transition:
+      grid-template-rows 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 160ms ease,
+      visibility 200ms;
+  }
+  @starting-style {
+    .project-match {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+}

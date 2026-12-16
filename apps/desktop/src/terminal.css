@@ -1,0 +1,144 @@
+@font-face {
+  font-family: HiveMono;
+  src: url(./mono.woff2) format('woff2');
+}
+:root {
+  color-scheme: dark;
+  --paper: #151619;
+  --text: #e7e7ea;
+  --line: #303237;
+  --muted: #a3a5af;
+  --hover: #282a2f;
+  --accent: #ffca58;
+  --danger: #ff9188;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --paper: #fffefa;
+  --text: #25251e;
+  --line: #e6e5dc;
+  --muted: #68685f;
+  --hover: #f3f2eb;
+  --accent: #875800;
+  --danger: #ae3024;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 39px minmax(0, 1fr);
+  background: var(--paper);
+  color: var(--text);
+  font:
+    13px system-ui,
+    sans-serif;
+}
+header,
+#confirm {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--paper);
+}
+header {
+  position: relative;
+  padding: 0 10px 0 15px;
+  border-top: 1px solid var(--line);
+  user-select: none;
+}
+strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.mark {
+  margin-right: 5px;
+  color: var(--accent);
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button {
+  display: grid;
+  place-items: center;
+  min-width: 29px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font:
+    500 12px system-ui,
+    sans-serif;
+  transition:
+    color 130ms ease,
+    background-color 130ms ease;
+}
+button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+body:not(.done) #end:hover,
+#result.failed {
+  color: var(--danger);
+}
+#result {
+  margin: 0 auto 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#terminal {
+  min-width: 0;
+  margin: 2px 5px 6px 16px;
+  overflow: hidden;
+}
+#confirm {
+  position: absolute;
+  inset: 0;
+  padding: 0 14px;
+  gap: 8px;
+}
+#confirm[inert] {
+  pointer-events: none;
+}
+#warning {
+  margin-right: auto;
+}
+#paste {
+  padding: 0 10px;
+  color: #30220b;
+  background: #ffca58;
+}
+#paste:hover {
+  background: #efaf26;
+}
+#confirm,
+#result,
+path {
+  transition: opacity 150ms ease;
+}
+#confirm[inert],
+#result:empty,
+body:not(.done) .exited,
+.done .live,
+body:not(.signing) .login,
+.signing .shell {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

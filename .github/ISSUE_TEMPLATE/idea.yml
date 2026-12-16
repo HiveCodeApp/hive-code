@@ -1,0 +1,10 @@
+name: Idea
+description: Suggest a feature, a game or a better bee
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and what would it help you do?
+    validations:
+      required: true

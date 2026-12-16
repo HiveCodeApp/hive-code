@@ -1,0 +1,165 @@
+.profiles-setting {
+  container: profiles / inline-size;
+}
+.profiles-setting > p {
+  margin: 0 0 12px;
+}
+.profiles-setting .workspace-bar,
+.profile-name,
+.profile-pair,
+.profile-policy {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+  margin-top: 12px;
+}
+.profiles-setting .workspace-bar {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.profiles-setting .workspace-bar small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.profiles-setting .workspace-bar .profile-new {
+  color: var(--accent-text);
+}
+.profile-name {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.profile-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.profile-policy {
+  grid-template-columns: minmax(0, 1fr) 100px auto;
+}
+.profiles-setting .workspace-auto {
+  min-height: 36px;
+  font-weight: 500;
+}
+.profiles-setting .workspace-auto input {
+  flex: none;
+}
+.profile-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 550;
+}
+.profile-entry {
+  display: grid;
+  position: relative;
+  min-width: 0;
+}
+.profiles-setting button.dropdown,
+.profile-entry > span,
+.profile-field input,
+.profile-field textarea {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: inherit;
+  font-weight: 400;
+  line-height: 18px;
+}
+.profile-field textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+.profile-entry > span {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 0;
+}
+.profile-entry:has(input) > span {
+  white-space: nowrap;
+}
+.profile-field :is(input, textarea):focus {
+  border-color: var(--graph);
+}
+.profile-field input:disabled {
+  opacity: 0.55;
+}
+.profiles-setting .context-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.profiles-setting .context-actions small {
+  flex: 1 1 210px;
+  margin: 0;
+  min-height: 3em;
+  align-content: center;
+}
+.profiles-setting .context-actions button:not(.gold) {
+  min-width: 116px;
+  color: var(--muted);
+}
+.profiles-setting .context-actions button[data-danger='true'] {
+  color: #a6392a;
+}
+[data-theme='dark'] .profiles-setting .context-actions button[data-danger='true'] {
+  color: #ffab98;
+}
+@container profiles (width < 500px) {
+  .profile-policy {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    row-gap: 4px;
+  }
+  .profile-policy .workspace-auto,
+  .profiles-setting .workspace-bar .dropdown {
+    grid-column: 1 / -1;
+  }
+  .profiles-setting .workspace-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px;
+  }
+  .profiles-setting .context-actions small {
+    flex-basis: 100%;
+  }
+  .profiles-setting :is(.profile-match-hint, .profile-team-hint) {
+    min-height: 3em;
+  }
+}
+@container profiles (width < 400px) {
+  .profile-pair {
+    grid-template-columns: 1fr;
+  }
+  .profile-name,
+  .profile-policy {
+    column-gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .profiles-setting button,
+  .profile-field :is(input, textarea) {
+    transition:
+      opacity 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease,
+      border-color 180ms ease;
+  }
+  .profile-entry > span {
+    animation: profile-change 180ms ease-in reverse both;
+  }
+  .profile-entry > span + :is(input, textarea) {
+    animation: profile-change 180ms ease-out both;
+  }
+}
+@keyframes profile-change {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

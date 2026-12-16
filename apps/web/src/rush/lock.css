@@ -1,0 +1,198 @@
+.lock-stage {
+  --neon: #ff26cf;
+  --deep: #9c036d;
+  --accent: #a13dff;
+  container-type: size;
+  background: #110a23;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.lock-stage[data-stage='2'] {
+  --neon: #14e9ff;
+  --deep: #083aa6;
+  --accent: #6461ff;
+}
+.lock-stage[data-stage='3'] {
+  --neon: #35e2ac;
+  --deep: #046252;
+  --accent: #34aaff;
+}
+.lock-stage[data-stage='4'] {
+  --neon: #ff9e23;
+  --deep: #b71821;
+  --accent: #ff405a;
+}
+.lock-stage[data-stage='5'] {
+  --neon: #ae70ff;
+  --deep: #5616ba;
+  --accent: #ff68de;
+}
+.lock-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--deep) 55%, transparent), transparent 68%),
+    repeating-linear-gradient(125deg, transparent 0 32px, #ffffff04 32px 33px),
+    linear-gradient(90deg, var(--deep) -40%, transparent 28% 72%, var(--deep) 140%);
+}
+.lock-modes {
+  display: flex;
+  flex: none;
+  background: #0d091dd9;
+  border-radius: 12px;
+  padding: 3px;
+  margin-top: 2cqh;
+  box-shadow: inset 0 0 0 1px #ffffff26;
+}
+.rush-dialog .lock-modes button {
+  font-weight: 600;
+  font-size: clamp(11px, 3.4cqw, 13px);
+  padding: 6px clamp(7px, 2.7cqw, 17px);
+  color: #dccde6;
+}
+.rush-dialog .lock-modes button[aria-pressed='true'] {
+  background: #ffffff21;
+  color: white;
+  box-shadow: inset 0 0 0 1px var(--neon);
+  opacity: 1;
+}
+.rush-dialog button.lock-surface,
+.rush-dialog button.lock-surface:hover:not(:disabled) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  flex-direction: column;
+  gap: clamp(9px, 2.2cqh, 18px);
+  background: transparent;
+  padding: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline-offset: -3px;
+}
+.lock-surface > * {
+  pointer-events: none;
+}
+.rush-dialog button.lock-surface:focus-visible {
+  outline: none;
+}
+.lock-surface:focus-visible .lock-action {
+  outline: 2px solid white;
+  outline-offset: 5px;
+}
+.lock-dial {
+  width: min(94cqw, calc(94cqh - 136px), 650px);
+  height: auto;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--neon) 40%, transparent));
+}
+.lock-lights {
+  filter: drop-shadow(0 0 5px var(--neon));
+}
+.lock-dot {
+  filter: drop-shadow(0 0 4px #fff69377);
+}
+.lock-cleared,
+.lock-previous {
+  opacity: 0;
+}
+.lock-line {
+  filter: drop-shadow(0 0 5px #ff002b);
+}
+.lock-action {
+  min-width: min(42cqw, 168px);
+  padding: 0 16px;
+  margin-top: 2px;
+  border-radius: 28px;
+  line-height: 38px;
+  font-size: 17px;
+  letter-spacing: 0.5px;
+  font-weight: 800;
+  color: white;
+  background: linear-gradient(var(--neon) -20%, var(--deep));
+  border: 2px solid #fff9;
+  box-shadow:
+    0 4px #fffb,
+    0 6px 0 var(--neon),
+    0 4px 22px var(--neon);
+}
+.lock-surface:active .lock-action {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px white,
+    0 3px var(--neon),
+    0 4px 26px var(--neon);
+}
+.lock-surface .lock-instruction {
+  font-size: clamp(12px, 3.5cqw, 14px);
+  color: #f7eaff;
+  margin-top: 3px;
+  white-space: normal;
+  max-width: 94%;
+  min-height: 1.25em;
+}
+@container (height < 360px) {
+  .rush-dialog button.lock-surface,
+  .rush-dialog button.lock-surface:hover:not(:disabled) {
+    display: grid;
+    grid-template-columns: min(50cqw, 75cqh) min(44cqw, 200px);
+    grid-template-rows: 1fr 1fr;
+  }
+  .lock-dial {
+    grid-row: 1 / -1;
+    width: 100%;
+  }
+  .lock-action {
+    align-self: end;
+    justify-self: center;
+    min-width: 0;
+  }
+  .lock-instruction {
+    align-self: start;
+    justify-self: center;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lock-count {
+    transform-origin: 200px 200px;
+    animation: lock-bump 200ms ease-out;
+  }
+  .lock-previous,
+  .lock-cleared {
+    animation: lock-fade 120ms ease-in;
+  }
+  .lock-marker {
+    animation: lock-fade 120ms ease-out reverse;
+  }
+  .lock-action {
+    transition:
+      transform 90ms,
+      box-shadow 90ms;
+  }
+  .lock-dial circle,
+  .lock-lights rect {
+    transition:
+      stroke 220ms,
+      fill 220ms;
+  }
+}
+@keyframes lock-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes lock-bump {
+  from {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}

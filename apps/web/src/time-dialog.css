@@ -1,0 +1,219 @@
+.tool-dialog:has(.time-picker) {
+  width: min(384px, calc(100vw - 24px));
+}
+.time-days,
+.time-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.time-days {
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--inset);
+}
+.time-days > * {
+  flex: 1;
+  padding: 8px 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.time-days label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+.time-days input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.time-days [aria-pressed='true'],
+.time-days [data-custom='true'] {
+  background: var(--surface);
+  color: var(--accent-text);
+  box-shadow: 0 1px 4px #0001;
+}
+.time-wheels {
+  --row: 40px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 1fr;
+  align-items: center;
+  position: relative;
+  margin: 14px 0;
+  padding: 0 8%;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  user-select: none;
+}
+.time-wheels::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: var(--row);
+  border-radius: 10px;
+  background: var(--inset);
+}
+.time-wheels > span {
+  position: relative;
+  margin-bottom: 4px;
+}
+.time-wheel {
+  height: calc(5 * var(--row));
+  padding-block: calc(2 * var(--row));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, black 35% 65%, transparent);
+  text-align: center;
+  cursor: pointer;
+}
+.time-wheel:focus-visible,
+.time-days label:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.time-wheel div {
+  scroll-snap-align: center;
+  height: var(--row);
+  line-height: var(--row);
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.time-wheel [data-selected='true'] {
+  color: inherit;
+  font-size: inherit;
+}
+.time-wheel:last-child {
+  font-size: 20px;
+}
+.time-picker .setting-line {
+  display: flex;
+  padding-bottom: 12px;
+}
+.time-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.time-actions button {
+  flex: 1;
+  padding: 11px 4px;
+  border-radius: 11px;
+}
+@media (max-width: 360px) {
+  .tool-dialog:has(.time-picker) .tool-body {
+    padding: 16px 12px;
+  }
+}
+
+.schedule-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.schedule-expand > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.schedule-expand[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-expand {
+    transition:
+      grid-template-rows 230ms cubic-bezier(0.22, 0.75, 0.25, 1),
+      opacity 180ms ease;
+  }
+}
+.time-picker .setting-line {
+  font-size: 14px;
+}
+.time-picker .dropdown {
+  max-width: 65%;
+}
+.run-count {
+  color: inherit;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--inset);
+  width: 110px;
+  text-align: right;
+  border: 1px solid var(--line);
+}
+.run-count:focus-visible {
+  outline-offset: -2px;
+}
+.schedule-next,
+.schedule-card {
+  background: var(--inset);
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.schedule-next {
+  margin-bottom: 14px;
+}
+.schedule-card b,
+.schedule-grid button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.schedule-card b {
+  color: var(--accent-text);
+}
+.schedule-card strong {
+  font-size: 17px;
+  font-weight: 570;
+}
+.schedule-summary p,
+.schedule-card span,
+.schedule-next small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.schedule-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.schedule-grid button {
+  justify-content: center;
+  font-size: 13px;
+  min-height: 39px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+@media (max-height: 680px) {
+  .time-wheel {
+    height: calc(3 * var(--row));
+    padding-block: var(--row);
+  }
+}
+
+.schedule-when {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-when span {
+  color: var(--muted);
+}

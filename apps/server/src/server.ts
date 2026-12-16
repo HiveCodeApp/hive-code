@@ -1,0 +1,1333 @@
+import type { extensionService } from './extensions.ts';
+import { runtimeCheck } from './runtime-check.ts';
+import { projectCheck } from './project-check.ts';
+import { z } from 'zod';
+import { machineControl, type DesktopUse } from './machine-control.ts';
+import { machineUseMonitor } from '../../../packages/worker/src/machine-use.ts';
+import { separatePython } from './task-handoff.ts';
+import { cardLimits } from '../../../packages/contracts/src/machine-limits.ts';
+import { gpuMonitor } from './compute.ts';
+import type { Project } from './runtime.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { contextSettings, projectOverview } from './project-context.ts';
+import { workspaceService } from './workspace-service.ts';
+import { recentRepositories } from '../../../packages/core/src/recent-projects.ts';
+import { openPhones, PhoneFault } from './phones.ts';
+import { privatePhoneFile } from './phone-trust.ts';
+import { sharedMemory, sections, type GlobalMemory } from '../../../packages/core/src/personal.ts';
+import { Profiles } from './profiles.ts';
+import { usageReport } from './usage.ts';
+import { openDeviceLink } from './device-link.ts';
+import { openDeviceSync } from './device-sync.ts';
+import { renderService } from './render-service.ts';
+import { openMachinePool } from './pool.ts';
+import { createServer, type ServerResponse } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { inventory, type Inventory } from '../../../packages/worker/src/inventory.ts';
+import { hostname } from 'node:os';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  focusHeader,
+  historyHeader,
+  historyRequest,
+} from '../../../packages/contracts/src/thread-history.ts';
+import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
+import { attachmentBytes } from '../../../packages/contracts/src/attachments.ts';
+import { Engine, Conflict, visibleReviewers } from '../../../packages/core/src/engine.ts';
+import {
+  autoSettleSettings,
+  concurrencySettings,
+  heavySetting,
+  permissionChange,
+  request,
+  type Provider,
+} from '../../../packages/contracts/src/index.ts';
+import {
+  coordinationSettings,
+  defaultCoordination,
+  isolatesByDefault,
+} from '../../../packages/contracts/src/coordination.ts';
+import { chatImage } from './chat-image.ts';
+import { changes } from './changes.ts';
+import { demo } from '../../../packages/core/src/demo.ts';
+import { runProvider } from '../../../packages/providers/src/index.ts';
+import { openWorkspaces } from '../../../packages/worker/src/workspaces.ts';
+import { workloadBudget } from '../../../packages/worker/src/workload-budget.ts';
+import { admission, AdmissionGate } from '../../../packages/worker/src/admission.ts';
+import { probeEncoders, type EncodeResult } from '../../../packages/worker/src/encoder.ts';
+import { sampleHost } from '../../../packages/worker/src/host.ts';
+
+// Defined only by package:host. The owner UI and its extension registry are
+// optional as a unit. A headless service leaves an existing catalog untouched.
+declare const __HIVE_HEADLESS__: boolean;
+
+// Keep the opt-in time across restarts. Re-enabling must not revive timers
+// from an earlier opt-in, including in projects that were closed at the time.
+const autoSettlePreference = z.strictObject({
+  since: z.number().int().nonnegative().nullable(),
+  minutes: autoSettleSettings.shape.minutes,
+});
+
+// Whether a project can give this thread its own worktree on arrival.
+async function destinationWorktrees(root: string | undefined, project: string, id: string) {
+  if (!root) return { used: false, supported: false };
+  let ledger: ReturnType<typeof openWorkspaces>;
+  try {
+    ledger = openWorkspaces(root, project);
+  } catch {
+    // Not a Git project. Threads there share the folder.
+    return { used: false, supported: false };
+  }
+  try {
+    return { used: ledger.used(id), supported: await ledger.supported() };
+  } finally {
+    ledger.close();
+  }
+}
+
+export async function serve(
+  opts: Project & {
+    port: number;
+    limit: number;
+    available: Provider[];
+    secret?: string;
+    webRoot?: string;
+    accountRoot?: string;
+    desktopLogin?: (
+      cmd: import('../../../packages/contracts/src/console-command.ts').ConsoleCommand,
+    ) => Promise<void>;
+    discover?: () => Promise<Inventory>;
+    checkRuntimes?: Parameters<typeof runtimeCheck>[2];
+    checkProjectRuntime?: Parameters<typeof projectCheck>[2];
+    projectStampRuntime?: Parameters<typeof projectCheck>[3];
+    desktopUse?: DesktopUse;
+    sampleUse?: Parameters<typeof machineUseMonitor>[1];
+    wakeOptions?: Parameters<typeof openDeviceLink>[1];
+    sampleGpu?: Parameters<typeof gpuMonitor>[1];
+    sampleHost?: typeof sampleHost;
+    simulation?: ReturnType<typeof demo>;
+    /** Replaces the provider for one-off questions in offline tests. */
+    ask?: (prompt: string) => Promise<string>;
+  },
+) {
+  const { cwd, available } = opts;
+  const web =
+    typeof __HIVE_HEADLESS__ !== 'undefined' && __HIVE_HEADLESS__ ? undefined : await import('./web.ts');
+  const concurrencyFile = opts.accountRoot && join(opts.accountRoot, 'concurrency.json');
+  const limitLocked = process.env.HIVE_LIMIT !== undefined;
+  let concurrency = { limit: opts.limit, shared: true };
+  if (concurrencyFile) {
+    try {
+      concurrency = concurrencySettings.parse(JSON.parse(readFileSync(concurrencyFile, 'utf8')));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') concurrency = { limit: 1, shared: false };
+    }
+  }
+  let limit = limitLocked ? opts.limit : concurrency.limit;
+  // A separate file, so an older build still reads concurrency.json after a rollback.
+  const coordinationFile = opts.accountRoot && join(opts.accountRoot, 'coordination.json');
+  let coordination = defaultCoordination;
+  if (coordinationFile) {
+    try {
+      coordination = coordinationSettings.parse(JSON.parse(readFileSync(coordinationFile, 'utf8')));
+    } catch {
+      /* Missing or unreadable: keep the defaults. Neither setting grants access. */
+    }
+  }
+  const preference = opts.accountRoot && join(opts.accountRoot, 'permission');
+  let permission: 'auto' | 'ask' = 'auto';
+  if (preference) {
+    try {
+      permission = readFileSync(preference, 'utf8') === 'auto' ? 'auto' : 'ask';
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') permission = 'ask';
+    }
+  }
+  const titlePreference = opts.accountRoot && join(opts.accountRoot, 'auto-titles');
+  let autoTitles = true;
+  if (titlePreference) {
+    try {
+      autoTitles = readFileSync(titlePreference, 'utf8') === 'on';
+    } catch (e) {
+      autoTitles = (e as NodeJS.ErrnoException).code === 'ENOENT';
+    }
+  }
+  const settleFile = opts.accountRoot && join(opts.accountRoot, 'auto-settle.json');
+  let autoSettle: z.infer<typeof autoSettlePreference> = { since: null, minutes: 5 };
+  if (settleFile) {
+    try {
+      autoSettle = autoSettlePreference.parse(JSON.parse(readFileSync(settleFile, 'utf8')));
+    } catch {
+      // Missing or invalid settings leave threads in Working.
+    }
+  }
+  const readHost = opts.sampleHost ?? sampleHost;
+  let host = readHost(cwd);
+  // Keep the existing concurrency file readable by earlier desktop builds.
+  const heavyFile = opts.accountRoot && join(opts.accountRoot, 'heavy-turns.json');
+  let heavyChoice: number | null = null;
+  if (heavyFile) {
+    try {
+      heavyChoice = heavySetting.parse(JSON.parse(readFileSync(heavyFile, 'utf8')));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') heavyChoice = 1;
+    }
+  }
+  const heavyBudget = () => workloadBudget(host, limit, heavyChoice);
+  const abort = new AbortController();
+  let encoder: EncodeResult | 'testing' | null = null;
+  let draining = false;
+  let specs: Inventory | null = null;
+  let inventoryStatus: 'collecting' | 'ready' | 'unavailable' = 'collecting';
+  const clients = new Set<ServerResponse>();
+  let phoneUpdate: (() => void) | undefined;
+  const broadcast = () => {
+    phoneUpdate?.();
+    for (const r of clients) r.write('data: ' + engine.revision + '\n\n');
+  };
+  const render = renderService(opts.accountRoot, broadcast, (result) => {
+    encoder = result;
+  });
+  let trialBusy = (): boolean => false;
+  const runtimes = runtimeCheck(cwd, broadcast, opts.checkRuntimes);
+  const projectRuntimes = projectCheck(cwd, broadcast, opts.checkProjectRuntime, opts.projectStampRuntime);
+  const testing = () =>
+    runtimes.busy() || projectRuntimes.busy() || encoder === 'testing' || render.busy() || trialBusy();
+  const monitor = gpuMonitor(abort.signal, opts.sampleGpu);
+  const useMonitor = machineUseMonitor(abort.signal, opts.sampleUse);
+  const controls = machineControl(opts.accountRoot);
+  let inventoryAt = 0;
+  let pythonMarkers: { at: number; present: boolean } | undefined;
+  // Many queued agents can ask for a preview on each scheduler tick.
+  // Launch and handoff checks always bypass this short preview cache.
+  function hasProjectPython(force: boolean) {
+    if (opts.scratchWorkspace) return false;
+    const at = Date.now();
+    if (!pythonMarkers || force || at < pythonMarkers.at || at - pythonMarkers.at >= 3000)
+      pythonMarkers = { at, present: separatePython(cwd) };
+    return pythonMarkers.present;
+  }
+  const activity = () => {
+    const power = specs?.battery?.pluggedIn;
+    const sample = useMonitor.state();
+    return controls.read(
+      sample,
+      opts.desktopUse,
+      power != null && Date.now() - inventoryAt < 75_000 && Date.now() >= inventoryAt ? !power : null,
+    );
+  };
+  function hardware(
+    reservedGpu = false,
+    force = false,
+  ): import('../../../packages/contracts/src/compute.ts').HardwareState {
+    const { state: control, onBattery } = activity();
+    return monitor.snapshot(
+      host,
+      specs,
+      engine.providerCount,
+      (!reservedGpu && engine.gpuBusy) || testing(),
+      {
+        ...runtimes.state(),
+        projectCheck: opts.scratchWorkspace ? undefined : projectRuntimes.state(force),
+        control,
+      },
+      { onBattery, separatePython: hasProjectPython(force) },
+    );
+  }
+  const profiles = new Profiles(opts.accountRoot, available, broadcast, abort.signal, opts.desktopLogin);
+  const simulate = opts.simulation ?? demo();
+  const gate = new AdmissionGate({ limit });
+  let workspaces: ReturnType<typeof workspaceService>;
+  let globalMemory: GlobalMemory | undefined;
+  if (opts.accountRoot && !opts.scratchWorkspace) {
+    try {
+      globalMemory = sharedMemory(privatePhoneFile(opts.accountRoot, 'shared-memory.sqlite'));
+    } catch {
+      /* A missing or unsafe private home must not prevent local project use. */
+    }
+  }
+  const engine = new Engine({
+    globalMemory,
+    parallelShared: () => concurrency.shared,
+    coordination: () => coordination.awareness,
+    workspaceFacts: (keys) => workspaces.facts(keys),
+    scratchWorkspace: opts.scratchWorkspace,
+    workspace: (id, signal, fromLead, expectedBase) => workspaces.acquire(id, signal, fromLead, expectedBase),
+    db: opts.db,
+    cwd,
+    available,
+    hardware: (reserved) => hardware(reserved, reserved !== undefined).local,
+    workerPaused: () => !!activity().state.paused,
+    heavyLimit: () => heavyBudget().capacity,
+    completedTask: (provider, assignment, elapsed) =>
+      devices?.tasks.recordLocal(provider, assignment, elapsed),
+    autoTitles: () => autoTitles,
+    autoSettle: () => autoSettle,
+    projectOverview,
+    permission: () => permission,
+    notify: broadcast,
+    blocked: (n) => (testing() ? 'Checking machine hardware' : gate.assess(host, n)),
+    connected: (p, id) => profiles.connected(p, id),
+    run: async (input) => {
+      if (input.provider === 'demo') return simulate(input);
+      const profileEnv = await profiles.environment(input.provider, input.accountId);
+      input.confirmHardware?.();
+      const projectPython =
+        input.projectCheckedAt === undefined
+          ? undefined
+          : projectRuntimes.interpreter(input.projectCheckedAt);
+      return runProvider({ ...input, provider: input.provider, projectPython, profileEnv });
+    },
+  });
+  // A single read-only question in an empty folder, outside every thread.
+  async function ask(
+    account: { provider: 'codex' | 'claude'; id?: string; model?: string },
+    prompt: string,
+    cancel?: AbortSignal,
+  ) {
+    if (opts.ask) return opts.ask(prompt);
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60000), ...(cancel ? [cancel] : [])]);
+    const profileEnv = await profiles.environment(account.provider, account.id);
+    const dir = await mkdtemp(join(tmpdir(), 'hive-finder-'));
+    try {
+      let answer = '';
+      await runProvider({
+        provider: account.provider,
+        model: account.model,
+        profileEnv,
+        signal,
+        cwd: dir,
+        readOnly: true,
+        prompt,
+        approve: async () => false,
+        onSteer: () => {},
+        emit: (event) => {
+          if (event.type === 'text' && answer.length < 512) answer += event.text;
+        },
+      });
+      return answer;
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 2 });
+    }
+  }
+  const naming = new Set<string>();
+  async function regenerateTitle(id: string) {
+    const { provider, accountId, model, title, prompt } = engine.titleRequest(id);
+    if (naming.has(id) || naming.size >= 2) throw new Conflict('A title is already being written.');
+    if (!opts.ask && provider !== 'demo' && !profiles.connected(provider, accountId))
+      throw new Conflict('Reconnect this thread’s account to write a new title.');
+    naming.add(id);
+    try {
+      let reply: string;
+      try {
+        reply =
+          provider === 'demo' && !opts.ask
+            ? 'Simulated thread title'
+            : await ask({ provider: provider === 'demo' ? 'codex' : provider, id: accountId, model }, prompt);
+      } catch {
+        throw new Conflict('Couldn’t write a new title. Check the account and try again.');
+      }
+      return engine.applyTitle(id, title, reply);
+    } finally {
+      naming.delete(id);
+    }
+  }
+  const usage = usageReport(opts.accountRoot, opts.db, () => engine.usage);
+  workspaces = workspaceService(opts.accountRoot, cwd, engine, undefined, () => broadcast());
+  const phones = openPhones({
+    root: opts.accountRoot,
+    cwd,
+    engine,
+    available,
+    accounts: () => profiles.list(),
+    permission: () => permission,
+    draining: () => closed || draining,
+    isolationEnabled: () => coordination.isolate,
+    isolable: () => workspaces.isolable(),
+    view: (thread) =>
+      thread.isolated ? (workspaces.view(engine.workspaceRoot(thread)) ?? undefined) : { path: cwd },
+  });
+  phoneUpdate = phones.update;
+  const pool = openMachinePool(opts.accountRoot);
+  // Explicit allowlist only. Reports never include hostnames, paths, account data,
+  // prompts, provider state or the inventory probe's free-form diagnostic messages.
+  const report = () => {
+    const { local, cards, runtime } = hardware();
+    return {
+      capabilities: {
+        os: (specs?.os || host.platform).slice(0, 64),
+        arch: (specs?.arch || process.arch).slice(0, 32),
+        logicalCores: specs?.logicalCores ?? host.cores,
+        memoryBytes: host.memoryTotal,
+        gpus: (specs?.gpus ?? [])
+          .slice(0, 16)
+          .map(({ name, vramBytes }) => ({ name: name.slice(0, 128), vramBytes })),
+        ...(!trialBusy() ? render.report() : {}),
+        encoders: encoder && encoder !== 'testing' && encoder.status === 'verified' ? encoder.verified : [],
+      },
+      activity: {
+        sampledAt: host.sampledAt,
+        agents: local.agents,
+        taskGrant: devices?.tasks.grant(),
+        ...(runtime && { runtime }),
+        ...(local.gpuBusy && { gpuBusy: true }),
+        ...(local.onBattery !== null && { onBattery: local.onBattery }),
+        ...(cards.some(Boolean) && { gpuLoad: cards }),
+        cpuPercent: host.cpuPercent,
+        memoryAvailable: host.memoryAvailable,
+        diskTotal: host.diskTotal,
+        diskAvailable: host.diskAvailable,
+      },
+    };
+  };
+  function pairing(root: string) {
+    const link = openDeviceLink(root, opts.wakeOptions);
+    try {
+      const sync = openDeviceSync(root, link, report, cwd);
+      const tasks = link.tasks({
+        workspaceBase: (id) => workspaces.view(id)?.base,
+        local: () => hardware(false, true).local,
+        preferFaster: () => activity().state.limits.preferFaster,
+        workerPaused: () => !!activity().state.paused,
+        offerChecks: () => {
+          const gpuLimits = cardLimits(activity().state.limits);
+          const projectRuntime = hardware(false, true).projectCheck?.runtime;
+          return { ...(gpuLimits && { gpuLimits }), ...(projectRuntime && { projectRuntime }) };
+        },
+        permission: () => permission,
+        cwd,
+        engine,
+        folder: () => sync.status().folder,
+        pool: () => pool.machines(),
+        blocked: () => closed || draining || testing() || workspaces.busy,
+        notify: () => {
+          broadcast();
+          void sync.tick();
+        },
+      });
+      const snippets = link.snippets(
+        () => sync.status().folder,
+        cwd,
+        () => testing() || !!admission(host, engine.liveCount, limit),
+      );
+      const trials = link.trials(
+        () => sync.status().folder,
+        cwd,
+        () =>
+          draining ||
+          closed ||
+          runtimes.busy() ||
+          projectRuntimes.busy() ||
+          encoder === 'testing' ||
+          render.busy() ||
+          workspaces.busy ||
+          snippets.busy() ||
+          engine.liveCount > 0 ||
+          !!gate.evaluate(host, 0),
+        render.codec,
+        broadcast,
+        { predict: render.predict },
+      );
+      trialBusy = trials.busy;
+      const checks = setInterval(() => snippets.tick(), 800);
+      const timer = setInterval(() => void sync.tick(), 8000);
+      void sync.tick();
+      return {
+        deviceId: link.deviceId,
+        wol: link.wol,
+        publish: () => void sync.tick(),
+        tasks,
+        snippets,
+        trials,
+        synced: () => !!sync.status().folder,
+        request(body: unknown) {
+          if (!body || typeof body !== 'object' || !('kind' in body)) throw Error();
+          const configure = body.kind === 'sync';
+          if (configure) {
+            if (!('folder' in body) || typeof body.folder !== 'string') throw Error();
+            sync.configure(body.folder);
+          }
+          const state = link.request(configure ? { kind: 'state' } : body);
+          if (configure || body.kind === 'leave' || body.kind === 'revoke') {
+            if (configure || (body.kind === 'revoke' && 'id' in body && body.id === tasks.state()?.peer))
+              tasks.cancel();
+            snippets.reset();
+            trials.reset();
+          }
+          if (configure || body.kind === 'approve' || body.kind === 'join') void sync.tick();
+          if (body.kind !== 'state') broadcast();
+          return { ...state, sync: sync.status() };
+        },
+        async close() {
+          clearInterval(timer);
+          clearInterval(checks);
+          snippets.reset();
+          sync.close();
+          await tasks.close();
+          await trials.close();
+          link.close();
+        },
+      };
+    } catch (error) {
+      link.close();
+      throw error;
+    }
+  }
+  let devices: ReturnType<typeof pairing> | undefined;
+  if (opts.accountRoot) {
+    try {
+      devices = pairing(opts.accountRoot);
+    } catch {
+      /* Local work stays available if trust storage fails. */
+    }
+  }
+  const benchmarkBlock = () =>
+    draining || closed
+      ? 'Update pending'
+      : testing()
+        ? 'A hardware test is already running.'
+        : workspaces.busy || devices?.snippets.busy() || engine.liveCount > 0
+          ? 'Wait for active work to finish.'
+          : admission(host, 0, limit);
+  let extensions: ReturnType<typeof extensionService> | undefined;
+  try {
+    extensions = web?.extensionService(opts.accountRoot);
+  } catch {
+    // Failure of this optional library must not affect project or account access.
+  }
+  const sessions = new Set<string>();
+  // Each desktop project gets a fresh service even when it reuses the port.
+  // Draft ciphertext only survives a tab reload within this service lifetime.
+  const workspaceScope = randomUUID();
+  const draftKey = randomBytes(32);
+  const recoveryRequest = z.strictObject({
+    scope: z.literal(workspaceScope),
+    keys: z.array(z.uuid()).max(64),
+  });
+  const ownerCommand = request.extend({
+    scope: z.uuid().optional(),
+    target: z.string().max(32768).optional(),
+  });
+  let uploading = false;
+  const createSession = () => {
+    const token = randomBytes(32).toString('hex');
+    sessions.add(token);
+    return token;
+  };
+  let origin = '';
+  const http = createServer(async (req, res) => {
+    const path = req.url || '/';
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Content-Security-Policy',
+      web?.contentPolicy ?? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    );
+    // Separate loopback forwards can point at desktops with the same port.
+    // Only the signed companion and its static dependencies permit a different
+    // local port. An owner session, unlock and every owner route stay pinned.
+    const addressOrigin = 'http://' + req.headers.host;
+    if (addressOrigin !== origin) {
+      const port = Number(/^127\.0\.0\.1:([1-9]\d{3,4})$/.exec(req.headers.host ?? '')?.[1]);
+      const companion =
+        (req.method === 'GET' && (path === '/phone' || /^\/assets\/[\w-][\w.-]*$/.test(path))) ||
+        (req.method === 'POST' &&
+          ['/api/phone/join', '/api/phone/challenge', '/api/phone/request'].includes(path));
+      if (!companion || !(port >= 1024 && port <= 65535)) return send(403, 'Invalid origin');
+    }
+    if (req.headers.origin !== undefined && req.headers.origin !== addressOrigin)
+      return send(403, 'Invalid origin');
+    try {
+      if (req.method === 'GET' && !path.startsWith('/api/')) {
+        if (!web) return send(404, 'This Hive host serves the API only.');
+        return await web.page(path, opts.webRoot, res, send);
+      }
+      const session = req.headers.cookie?.match(/(?:^|; )hive=([a-f0-9]{64})(?:;|$)/)?.[1];
+      const batchUpload = path === '/api/render-batch/source';
+      if (req.method === 'POST' && (batchUpload || path === '/api/render-trial/source')) {
+        if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+        if (req.headers.origin !== origin || req.headers['content-type'] !== 'video/mp4')
+          return send(403, 'Invalid upload');
+        const bytes = Number(req.headers['content-length']);
+        const sizes = req.headers['x-hive-sizes'];
+        if (batchUpload && (typeof sizes !== 'string' || !/^[1-9]\d{0,7}(,[1-9]\d{0,7}){0,4}$/.test(sizes)))
+          return send(400, 'Choose up to five MP4s.');
+        const lengths = batchUpload ? String(sizes).split(',').map(Number) : [bytes];
+        if (
+          !Number.isSafeInteger(bytes) ||
+          lengths.some((n) => n < 1 || n > 10 * 1024 * 1024) ||
+          lengths.reduce((a, b) => a + b, 0) !== bytes
+        )
+          return send(413, 'Choose MP4s up to 10 MiB each.');
+        const peer = req.headers['x-hive-peer'];
+        if (!batchUpload && (typeof peer !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(peer)))
+          return send(400, 'Invalid peer.');
+        if (
+          !devices ||
+          devices.trials.state() ||
+          uploading ||
+          draining ||
+          closed ||
+          testing() ||
+          (batchUpload && devices.trials.batches.state().record)
+        )
+          return send(409, 'Wait for the machine to be ready.');
+        uploading = true;
+        const uploadDeadline = setTimeout(() => req.destroy(), 30_000);
+        try {
+          const chunks: Buffer[] = [];
+          let total = 0;
+          for await (const part of req) {
+            total += part.length;
+            if (total > bytes) return send(413, 'Invalid upload size.');
+            chunks.push(part);
+          }
+          if (total !== bytes || closed || draining || !sessions.has(session))
+            return send(409, 'Upload interrupted.');
+          const data = Buffer.concat(chunks);
+          if (batchUpload) {
+            let offset = 0;
+            devices.trials.batches.create(
+              lengths.map((n) => {
+                const start = offset;
+                offset += n;
+                return data.subarray(start, offset);
+              }),
+            );
+          } else devices.trials.request({ kind: 'send', peer }, data);
+          return send(202, true);
+        } catch {
+          return send(
+            409,
+            batchUpload
+              ? 'Check disk space and wait for active work to finish.'
+              : 'Check pairing, sync and available capacity.',
+          );
+        } finally {
+          clearTimeout(uploadDeadline);
+          uploading = false;
+        }
+      }
+      let body: unknown;
+      if (req.method === 'POST') {
+        if (req.headers.origin !== addressOrigin || req.headers['content-type'] !== 'application/json')
+          return send(403, 'Invalid request');
+        const maxBody =
+          web?.packageLimit(path) ??
+          (path === '/api/command' && session && sessions.has(session)
+            ? 4 * Math.ceil(attachmentBytes / 3) + 200000
+            : 160000);
+        let size = 0;
+        const chunks: Buffer[] = [];
+        for await (const part of req) {
+          size += part.length;
+          if (size > maxBody) return send(413, 'Request too large');
+          chunks.push(part);
+        }
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString());
+        } catch {
+          return send(400, 'Invalid JSON');
+        }
+        if (path === '/api/unlock' && opts.secret) {
+          if (
+            typeof body !== 'string' ||
+            Buffer.byteLength(body) !== Buffer.byteLength(opts.secret) ||
+            !timingSafeEqual(Buffer.from(body), Buffer.from(opts.secret))
+          )
+            return send(401, 'Incorrect access key');
+          const token = createSession();
+          res.setHeader('Set-Cookie', 'hive=' + token + '; HttpOnly; SameSite=Strict; Path=/api');
+          return send(200, true);
+        }
+      }
+      // These endpoints always require their own proof, even in an owner tab.
+      if (path.startsWith('/api/phone/')) {
+        if (req.method !== 'POST') return send(405, 'POST only');
+        const disconnect = new AbortController();
+        res.once('close', () => disconnect.abort());
+        return send(200, await phones.remote(path, body, disconnect.signal));
+      }
+      if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+      if (req.method === 'POST' && path === '/api/recovery') {
+        const parsed = recoveryRequest.safeParse(body);
+        if (!parsed.success) return send(400, 'Reopen the current project.');
+        return send(200, {
+          key: draftKey.toString('base64'),
+          receipts: Object.fromEntries(parsed.data.keys.map((key) => [key, engine.commandResult(key)])),
+        });
+      }
+      if (path === '/api/phones' && (req.method === 'GET' || req.method === 'POST'))
+        return send(200, phones.owner(origin + '/phone', body));
+      if (path === '/api/transcription' && req.method === 'POST') return send(200, phones.voice(body));
+      if (req.method === 'GET' && path === '/api/usage') return send(200, await usage());
+      if (req.method === 'GET' && path.startsWith('/api/chat-image?')) {
+        const params = new URL(path, origin).searchParams;
+        const thread = engine.list.find((t) => t.id === params.get('thread'));
+        if (!thread || thread.retired) return send(404, 'Image unavailable');
+        const id = engine.workspaceRoot(thread);
+        const root = thread.isolated
+          ? workspaces.view(id)?.path
+          : thread.scratch
+            ? opts.scratchWorkspace && join(cwd, id)
+            : cwd;
+        const image = root && (await chatImage(root, params.get('path') ?? '').catch(() => undefined));
+        if (!image) return send(404, 'Image unavailable');
+        res.setHeader('Content-Type', image.type);
+        res.end(image.data);
+        return;
+      }
+      if (req.method === 'GET' && /^\/api\/attachments\/[a-f0-9-]{36}$/.test(path)) {
+        const file = engine.attachment(path.slice('/api/attachments/'.length));
+        if (!file) return send(404, 'Attachment not found');
+        const image = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
+        if (!image) return send(404, 'Image not found');
+        res.setHeader('Content-Type', file.type);
+        res.end(file.data);
+        return;
+      }
+      if (req.method === 'POST' && (path === '/api/render-trial' || path === '/api/render-batch')) {
+        if (!devices || closed) return send(409, 'Pair two machines first.');
+        if (draining && !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop'))
+          return send(409, 'Update pending.');
+        try {
+          if (path === '/api/render-batch') devices.trials.batches.request(body);
+          else devices.trials.request(body);
+          return send(202, true);
+        } catch {
+          return send(409, 'Check pairing, shared folder, machine capacity and trial details.');
+        }
+      }
+      const reportPath = /^\/api\/render-batch\/([0-9a-f-]{36})\/report\.json$/.exec(path);
+      if (req.method === 'GET' && reportPath) {
+        const record = devices?.trials.batches.state().record;
+        if (!record || record.id !== reportPath[1] || !record.items.some((item) => item.result))
+          return send(404, 'Report unavailable.');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="Hive-' + record.id.slice(0, 8) + '.json"',
+        );
+        return send(200, { format: 'Hive video batch v1', ...record });
+      }
+      const output = /^\/api\/render-trial\/([0-9a-f-]{36})\/(local|remote)\.mp4$/.exec(path);
+      const clip = /^\/api\/render-batch\/([0-9a-f-]{36})\/([0-4])\.mp4$/.exec(path);
+      if (req.method === 'GET' && (output || clip)) {
+        const file = clip
+          ? devices?.trials.batches.output(clip[1], Number(clip[2]))
+          : devices?.trials.output(output![1], output![2] === 'remote' ? 'remote' : 'local');
+        const name = clip
+          ? 'clip-' + (Number(clip[2]) + 1) + '-' + clip[1].slice(0, 8)
+          : output![2] + '-' + output![1].slice(0, 8);
+        if (!file) return send(404, 'Video unavailable.');
+        res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': file.length,
+          'Content-Disposition': 'attachment; filename="Hive-' + name + '.mp4"',
+        });
+        res.end(file);
+        return;
+      }
+      if (req.method === 'GET' && path.split('?')[0] === '/api/changes') {
+        const params = new URL(path, origin).searchParams;
+        const file = params.get('file') ?? undefined;
+        const id = params.get('workspace');
+        const target = id === null ? { path: cwd, base: undefined } : workspaces.view(id);
+        if (!target) return send(404, 'Workspace unavailable');
+        const result = await changes(target.path, file, target.base).catch(() => null);
+        return result ? send(200, result) : send(404, 'Preview unavailable');
+      }
+      if (path.startsWith('/api/personal/')) {
+        const section = sections.find((s) => path === '/api/personal/' + s);
+        if (!section) return send(404, 'Unknown setting.');
+        if (req.method === 'GET') return send(200, engine.readPersonal(section));
+        if (req.method === 'POST') return send(200, engine.savePersonal(section, body));
+        return send(405, 'Read or save a setting.');
+      }
+      if (web && (path === '/api/extensions' || path.startsWith('/api/extensions/')))
+        return web.extensionRequest({
+          path,
+          method: req.method,
+          body,
+          extensions,
+          updating: closed || draining,
+          broadcast,
+          res,
+          send,
+        });
+      if (path === '/api/agent-library') {
+        if (opts.scratchWorkspace) return send(409, 'Open a project to manage agent roles.');
+        if (req.method === 'GET') return send(200, engine.agentLibrary);
+        if (req.method === 'POST') return send(200, engine.saveAgentLibrary(body));
+      }
+      if (path === '/api/specialist') {
+        if (opts.scratchWorkspace) return send(409, 'Open a project to use a specialist.');
+        if (req.method === 'GET') return send(200, engine.specialist);
+        if (req.method === 'POST') return send(200, engine.saveSpecialist(body));
+      }
+      if (req.method === 'GET' && path === '/api/project-context') {
+        const overview = await projectOverview(cwd, abort.signal);
+        return send(200, { ...engine.projectContext, overview, scratch: !!opts.scratchWorkspace });
+      }
+      if (req.method === 'POST' && path === '/api/project-context') {
+        const parsed = contextSettings.safeParse(body);
+        if (!parsed.success) return send(400, 'Check the note length and remove any credentials.');
+        return send(200, engine.saveProjectContext(parsed.data));
+      }
+      if (req.method === 'POST' && path === '/api/machine-limits') {
+        if (draining || closed) return send(409, 'Update pending');
+        const result = controls.save(body);
+        if (result === 'invalid') return send(400, 'Check your machine limits.');
+        if (result === 'stale') return send(409, 'Machine limits changed. Review the current settings.');
+        if (result === 'storage') return send(503, 'Could not save machine limits.');
+        devices?.publish();
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/peer-wake') {
+        if (draining || closed || !devices?.wol) return send(409, 'Wake-on-LAN is unavailable.');
+        const id = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
+        const action = z
+          .union([
+            z.strictObject({ kind: z.literal('set'), id, mac: z.string().trim().max(17) }),
+            z.strictObject({ kind: z.enum(['forget', 'wake']), id }),
+          ])
+          .safeParse(body);
+        if (!action.success) return send(400, 'Check the computer and MAC address.');
+        const req = action.data;
+        try {
+          if (req.kind === 'set') devices.wol.set(req.id, req.mac);
+          else if (req.kind === 'forget') devices.wol.forget(req.id);
+          else await devices.wol.wake(req.id);
+          broadcast();
+          return send(200, true);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : '';
+          return send(
+            409,
+            /^(Choose a trusted|Enter a valid unicast|A wake request|Set up Wake-on-LAN|Wait a minute|Wake-on-LAN requires|Could not send the wake)/.test(
+              msg,
+            )
+              ? msg
+              : 'Wake-on-LAN is unavailable.',
+          );
+        }
+      }
+      if (req.method === 'POST' && path === '/api/heavy-turns') {
+        if (draining || closed) return send(409, 'Update pending');
+        const parsed = heavySetting.safeParse(body);
+        if (!parsed.success) return send(400, 'Choose Auto or a valid heavy task limit.');
+        if (heavyFile) writeFileSync(heavyFile, JSON.stringify(parsed.data), { mode: 0o600 });
+        heavyChoice = parsed.data;
+        engine.tick();
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/concurrency') {
+        if (draining || closed) return send(409, 'Update pending');
+        const parsed = concurrencySettings.safeParse(body);
+        if (!parsed.success || (limitLocked && parsed.data.limit !== limit))
+          return send(400, 'Check the simultaneous turn limit.');
+        const next = { ...parsed.data, limit: limitLocked ? concurrency.limit : parsed.data.limit };
+        if (concurrencyFile) writeFileSync(concurrencyFile, JSON.stringify(next), { mode: 0o600 });
+        concurrency = next;
+        limit = parsed.data.limit;
+        gate.setLimit(limit);
+        engine.tick();
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/coordination') {
+        if (draining || closed) return send(409, 'Update pending');
+        const parsed = coordinationSettings.safeParse(body);
+        if (!parsed.success) return send(400, 'Choose how new threads work together.');
+        if (coordinationFile) writeFileSync(coordinationFile, JSON.stringify(parsed.data), { mode: 0o600 });
+        coordination = parsed.data;
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'GET' && path.split('?')[0] === '/api/board') {
+        // Titles, states and changed filenames for every active thread here.
+        const thread = new URL(path, origin).searchParams.get('thread') ?? undefined;
+        if (thread !== undefined && !/^[0-9a-f-]{36}$/.test(thread)) return send(400, 'Unknown thread.');
+        return send(200, await engine.board(thread, abort.signal));
+      }
+      if (req.method === 'POST' && path === '/api/regenerate-title') {
+        const parsed = z.strictObject({ id: z.uuid() }).safeParse(body);
+        if (!parsed.success) return send(400, 'Choose a thread.');
+        if (draining || closed) return send(409, 'Update pending');
+        return send(200, await regenerateTitle(parsed.data.id));
+      }
+      if (req.method === 'POST' && path === '/api/auto-titles') {
+        if (typeof body !== 'boolean') return send(400, 'Choose whether to generate thread titles.');
+        if (titlePreference) writeFileSync(titlePreference, body ? 'on' : 'off', { mode: 0o600 });
+        autoTitles = body;
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/auto-settle') {
+        if (draining || closed) return send(409, 'Update pending');
+        const parsed = autoSettleSettings.safeParse(body);
+        if (!parsed.success) return send(400, 'Choose when to settle finished threads.');
+        const { enabled, minutes } = parsed.data;
+        const next = { since: enabled ? (autoSettle.since ?? Date.now()) : null, minutes };
+        if (settleFile) writeFileSync(settleFile, JSON.stringify(next), { mode: 0o600 });
+        autoSettle = next;
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/permission') {
+        const parsed = permissionChange.safeParse(body);
+        if (!parsed.success) return send(400, 'Choose a permission mode.');
+        const next = parsed.data;
+        if (typeof next !== 'string') await engine.setTurnPermission(next.thread, next.turn, next.mode);
+        const mode = typeof next === 'string' ? next : next.mode;
+        if (preference) writeFileSync(preference, mode, { mode: 0o600 });
+        permission = mode;
+        broadcast();
+        return send(200, true);
+      }
+      if (req.method === 'POST' && path === '/api/integration') {
+        if (draining || closed) return send(409, 'Update pending');
+        try {
+          return send(200, await workspaces.integration(body, session));
+        } catch {
+          return send(
+            409,
+            'Review unavailable. Check that workspaces are idle and only contain supported text changes, then preview again.',
+          );
+        }
+      }
+      if (req.method === 'POST' && path === '/api/overlaps') {
+        if (draining || closed) return send(409, 'Update pending');
+        if (typeof body !== 'string') return send(400, 'Choose an isolated workspace.');
+        try {
+          return send(200, await workspaces.compare(body));
+        } catch {
+          return send(
+            409,
+            'Workspace comparison unavailable. Wait for other workspace operations to finish.',
+          );
+        }
+      }
+      if (req.method === 'POST' && path === '/api/storage') {
+        if (draining || closed) return send(409, 'Update pending');
+        try {
+          return send(200, await workspaces.storage(body));
+        } catch {
+          return send(409, 'Storage unavailable. Refresh and try again.');
+        }
+      }
+      if (req.method === 'POST' && path === '/api/workspaces') {
+        if (draining || closed) return send(409, 'Update pending');
+        try {
+          return send(200, await workspaces.request(body, session));
+        } catch {
+          return send(409, 'Workspace action unavailable. Refresh and preview before cleanup.');
+        }
+      }
+      if (req.method === 'POST' && path === '/api/task-handoff') {
+        const requestedScope = req.headers['x-hive-workspace'];
+        if (requestedScope !== undefined && requestedScope !== workspaceScope)
+          return send(409, 'This project changed. Reopen the current workspace.');
+        if (
+          !devices ||
+          closed ||
+          (draining && !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop'))
+        )
+          return send(409, 'Machine handoff unavailable.');
+        try {
+          if (body && typeof body === 'object' && 'kind' in body && body.kind === 'allow') {
+            if (
+              !('provider' in body) ||
+              (body.provider !== 'demo' &&
+                !profiles
+                  .list()
+                  .some(
+                    (a) =>
+                      a.connected &&
+                      a.provider === body.provider &&
+                      'accountId' in body &&
+                      a.id === body.accountId,
+                  ))
+            )
+              return send(409, 'Choose a connected worker account.');
+          }
+          return send(200, await devices.tasks.request(body));
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : '';
+          return send(
+            409,
+            /^(?:Open the same clean Git revision|Check the grant|Check that both computers|Another handoff|Task changed|Placement changed|Review the previous task|Wait for active handoffs|The task changed|Cannot verify the project task ledger|The original reply is unavailable|The Swarm round changed|The isolated lead|This round cannot accept)/.test(
+              msg,
+            )
+              ? msg
+              : 'Check the paired computer, clean project, account and hardware.',
+          );
+        }
+      }
+      if (req.method === 'POST' && path === '/api/snippet') {
+        if (!devices || draining || closed) return send(409, 'Review unavailable.');
+        try {
+          return send(200, devices.snippets.request(body));
+        } catch {
+          return send(409, 'Check the pairing, shared folder, machine capacity and input.');
+        }
+      }
+      if (req.method === 'POST' && path === '/api/pairing') {
+        if (!devices) return send(503, 'Machine pairing unavailable.');
+        if (draining) return send(409, 'Update pending');
+        try {
+          return send(200, devices.request(body));
+        } catch {
+          return send(409, 'Could not complete this pairing step.');
+        }
+      }
+      if (req.method === 'POST' && path === '/api/accounts') {
+        try {
+          return send(
+            200,
+            await profiles.request(body, (id) => engine.list.some((t) => t.accountId === id && !!t.active)),
+          );
+        } catch {
+          return send(
+            409,
+            'Could not complete this step. Check that the CLI is installed and sign-in is complete.',
+          );
+        }
+      }
+      if (req.method === 'POST' && path === '/api/runtimes') {
+        if (body === 'cancel') {
+          runtimes.cancel();
+          projectRuntimes.cancel();
+          return send(200, true);
+        }
+        const project = body === 'check-trusted-project';
+        if (body !== 'start' && !project) return send(400, 'Unknown check.');
+        if (project && opts.scratchWorkspace)
+          return send(409, 'Open a trusted project to check its Python environment.');
+        const block = benchmarkBlock() ?? gate.evaluate(host, 0);
+        if (block) return send(409, block);
+        if (inventoryStatus !== 'ready' || devices?.tasks.busy() || uploading)
+          return send(409, 'Wait for hardware discovery or paired work to finish.');
+        const { local, cards } = hardware();
+        if (local.onBattery) return send(409, 'Connect this computer to power before testing.');
+        if (local.gpuBusy || cards.some((c) => c && (c.utilization >= 0.9 || c.freeBytes < 256 * 1024 ** 2)))
+          return send(409, 'Wait for GPU capacity before testing.');
+        if (project ? !projectRuntimes.start(specs) : !runtimes.start(specs))
+          return send(
+            409,
+            project ? 'Check for a local .venv and a supported GPU.' : 'No supported GPU inventory.',
+          );
+        return send(202, true);
+      }
+      if (req.method === 'POST' && path === '/api/render') {
+        if (closed) return send(409, 'Service stopped.');
+        if (body === 'cancel') {
+          render.cancel();
+          return send(200, true);
+        }
+        if (body === 'clear') return render.clear() ? send(200, true) : send(409, 'Stop the test first.');
+        if (body !== 'start') return send(400, 'Unknown benchmark action.');
+        const block = benchmarkBlock() ?? gate.evaluate(host, 0);
+        if (block || !render.start()) return send(409, block ?? 'A test is running.');
+        return send(202, true);
+      }
+      if (req.method === 'POST' && path === '/api/encoder') {
+        if (draining) return send(409, 'Update pending');
+        if (testing()) return send(409, 'Already testing');
+        const block = gate.evaluate(host, 0);
+        if (block || engine.liveCount > 0) return send(409, block ?? 'Wait for active turns to finish.');
+        encoder = 'testing';
+        broadcast();
+        void probeEncoders(abort.signal).then((result) => {
+          encoder = result;
+          if (!closed) broadcast();
+        });
+        return send(202, true);
+      }
+      if (req.method === 'POST' && path === '/api/inventory') {
+        if (runtimes.busy() || projectRuntimes.busy()) return send(409, 'Finish the GPU check first.');
+        if (inventoryStatus !== 'collecting') void refresh();
+        return send(202, true);
+      }
+      if (req.method === 'GET' && path === '/api/state') {
+        const { since, history, include } = historyRequest(
+          workspaceScope,
+          engine.revision,
+          req.headers[historyHeader],
+          req.headers[focusHeader],
+          engine.list,
+        );
+        const uncertain = devices?.tasks.uncertainTasks() ?? [];
+        const held = new Set(uncertain.map((r) => r.worker));
+        const machines = pool.machines().map((machine) => {
+          if (!held.has(machine.id) || !machine.activity?.taskGrant) return machine;
+          const activity = { ...machine.activity };
+          delete activity.taskGrant;
+          return { ...machine, activity };
+        });
+        return send(200, {
+          revision: engine.revision,
+          workspaceScope,
+          history,
+          extensions: extensions?.snapshot(
+            host,
+            engine.liveCount,
+            draining || testing() || !!activity().state.paused,
+          ),
+          usage: engine.usage,
+          machines,
+          ...(devices?.wol && {
+            wakeConfigured: devices.wol.configuredInPool(machines),
+          }),
+          hardware: hardware(),
+          handoff:
+            devices && (devices.synced() || devices.tasks.state() || uncertain.length)
+              ? {
+                  deviceId: devices.deviceId,
+                  state: devices.tasks.state(),
+                  ...(uncertain.length && { uncertain }),
+                  receiptOnly: devices.tasks.receiptOnly(),
+                  placement: devices.tasks.previewPlacement(machines),
+                }
+              : undefined,
+          host,
+          encoder,
+          render: render.state(benchmarkBlock()),
+          trial: devices?.trials.state(),
+          batch: devices?.trials.batches.state(),
+          trialReady: !!devices?.synced(),
+          specs,
+          inventoryStatus,
+          threads: engine.snapshotThreads(since, include),
+          limit,
+          limitLocked,
+          sharedTurns: concurrency.shared,
+          heavy: { ...heavyBudget(), active: engine.heavyCount },
+          coordination: { ...coordination, isolation: workspaces.isolation },
+          machine: hostname(),
+          project: cwd,
+          personal: engine.personalInfo,
+          scratchWorkspace: !!opts.scratchWorkspace,
+          permission,
+          autoTitles,
+          autoSettle: { enabled: autoSettle.since !== null, minutes: autoSettle.minutes },
+          installed: available,
+          accounts: profiles.list(),
+          checkingAccounts: profiles.checking,
+          desktopLogin: !!opts.desktopLogin,
+          available: available.filter(
+            (p) => p === 'demo' || profiles.list().some((a) => a.provider === p && a.connected),
+          ),
+        });
+      }
+      if (req.method === 'GET' && path === '/api/events') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
+        clients.add(res);
+        res.write('data: ' + engine.revision + '\n\n');
+        res.once('close', () => clients.delete(res));
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/command') {
+        const parsed = ownerCommand.safeParse(body);
+        if (!parsed.success) return send(400, 'Check your prompt, model name and schedule.');
+        const { scope, target, key } = parsed.data;
+        if (scope !== undefined && scope !== workspaceScope)
+          return send(409, 'This project changed. Reopen the current workspace.');
+        const next = parsed.data.command;
+        // A new thread that does not say where to work gets its own worktree
+        // when the project can provide one. `isolated: false` keeps it shared.
+        // The default travels beside the command, not inside it: the engine
+        // fingerprints what the client sent, so a retry still matches after
+        // the setting or the project's Git support changed. Git is asked only
+        // when the answer can matter.
+        const isolated = isolatesByDefault(next, coordination, true) && (await workspaces.isolable());
+        // A retry for a committed command must still return the original
+        // receipt, even when its destination has changed in the meantime.
+        if (target !== undefined && engine.commandResult(key) === null) {
+          const thread = 'id' in next ? engine.list.find((t) => t.id === next.id) : undefined;
+          const visible = thread?.reviewers ? { ...thread, reviewers: visibleReviewers(thread) } : thread;
+          if (draftTarget(visible, permission) !== target)
+            return send(409, 'The account, team or permissions changed. Review the draft before sending.');
+        }
+        const id = engine.command(parsed.data.key, next, { isolated });
+        return send(200, id);
+      }
+      return send(404, 'Not found');
+    } catch (err) {
+      if (err instanceof PhoneFault) return send(err.status, err.message);
+      send(
+        err instanceof Conflict ? 409 : 500,
+        err instanceof Conflict ? err.message : 'Operation failed. Check service health.',
+      );
+    }
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      http.once('error', reject);
+      http.listen(opts.port, '127.0.0.1', resolve);
+    });
+  } catch (e) {
+    await devices?.close();
+    await useMonitor.close();
+    await projectRuntimes.close();
+    await phones.close();
+    pool.close();
+    await render.close();
+    await workspaces.close();
+    await engine.close();
+    extensions?.close();
+    globalMemory?.close();
+    throw e;
+  }
+  const address = http.address();
+  if (!address || typeof address === 'string') throw Error('Invalid address');
+  origin = 'http://127.0.0.1:' + address.port;
+  const refresh = async () => {
+    runtimes.reset();
+    projectRuntimes.reset();
+    inventoryStatus = 'collecting';
+    broadcast();
+    try {
+      const found = await (opts.discover ?? inventory)();
+      await monitor.refresh(found, true);
+      specs = found;
+      inventoryAt = Date.now();
+      inventoryStatus = 'ready';
+      host.gpu = specs.graphicsStatus === 'detected' || Boolean(host.gpuEvidence);
+    } catch {
+      inventoryStatus = 'unavailable';
+      specs = null;
+    }
+    if (!closed) broadcast();
+  };
+  let closed = false;
+  // A supplied discovery function represents an offline fixture. It can inject
+  // its own power sampler without running native inventory commands.
+  const refreshUse = () => {
+    if (opts.sampleUse || !opts.discover) void useMonitor.refresh();
+  };
+  refreshUse();
+  void refresh();
+  void profiles.start();
+  const timer = setInterval(() => engine.tick(), 300);
+  const collect = () => {
+    if (!closed && !draining && engine.liveCount === 0 && !testing())
+      void workspaces.sweep().catch(() => {
+        /* Preserve uncertain resources for inspection. */
+      });
+  };
+  const firstSweep = setTimeout(collect, 30000);
+  const maintenance = setInterval(collect, 3600000);
+  const meter = setInterval(() => {
+    try {
+      host = readHost(cwd);
+      refreshUse();
+      void monitor.refresh(specs);
+      if (specs?.graphicsStatus === 'detected') host.gpu = true;
+      gate.evaluate(host, 0);
+    } catch {
+      /* admission blocks stale samples */
+    }
+    broadcast();
+  }, 3000);
+  return {
+    origin,
+    createSession,
+    threads: () => engine.list,
+    async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
+      const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
+      if (!account || draining || testing() || gate.evaluate(host, engine.liveCount))
+        throw Error('Project search unavailable');
+      return ask({ provider: account.provider, id: account.id }, prompt, cancel);
+    },
+    /** Move an idle thread and its team to another saved project. Returns why it can't, or null. */
+    async moveThread(id: string, target: Project): Promise<string | null> {
+      if (closed || draining) return 'Update pending';
+      if (target.cwd === cwd || target.scratchWorkspace) return 'Choose another project.';
+      try {
+        const thread = engine.list.find((t) => t.id === id);
+        const blocker = engine.moveBlocker(id);
+        if (!thread || blocker) return blocker;
+        const there = await destinationWorktrees(opts.accountRoot, target.cwd, id);
+        if (there.used)
+          return 'This thread already had a worktree in that project. Start a new thread there.';
+        return await workspaces.release(id, () =>
+          engine.moveThread(id, {
+            db: target.db,
+            from: opts.scratchWorkspace ? 'Scratch' : basename(cwd),
+            to: basename(target.cwd),
+            isolated: thread.provider !== 'demo' && coordination.isolate && there.supported,
+          }),
+        );
+      } catch (error) {
+        if (error instanceof Conflict) return error.message;
+        return 'Couldn’t move this thread. Check that both project folders are available and try again.';
+      }
+    },
+    recentRepositories(accountId?: string) {
+      const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
+      if (!account || !engine.projectContext.enabled) return [];
+      return recentRepositories(engine.list, { provider: account.provider, accountId }, Date.now());
+    },
+    setDraining(value: boolean) {
+      if (value) {
+        runtimes.cancel();
+        projectRuntimes.cancel();
+        if (devices?.tasks.state()?.phase !== 'running') devices?.tasks.cancel();
+        devices?.snippets.reset();
+        devices?.trials.cancel();
+      }
+      draining = value;
+      if (value) phones.stopVoice();
+      engine.setDraining(value);
+      broadcast();
+    },
+    readyToRestart: () => engine.readyToRestart && !devices?.tasks.busy() && !workspaces.busy && !testing(),
+    hasWork: () =>
+      testing() ||
+      !!devices?.tasks.busy() ||
+      !!devices?.snippets.busy() ||
+      workspaces.busy ||
+      engine.liveCount > 0 ||
+      engine.list.some((t) => t.active || t.schedule || t.wakeAt || t.queue.length || t.status === 'waiting'),
+    async close(reason?: 'update') {
+      // Save unfinished turns before closing any service. A failed checkpoint
+      // leaves this host usable when the update helper is cancelled.
+      devices?.tasks.cancel();
+      const stopping = reason === 'update' ? engine.closeForUpdate() : engine.close();
+      closed = true;
+      abort.abort();
+      await phones.close();
+      profiles.close();
+      const closingDevices = devices?.close();
+      pool.close();
+      clearInterval(timer);
+      clearInterval(meter);
+      clearTimeout(firstSweep);
+      clearInterval(maintenance);
+      for (const client of clients) client.end();
+      const done = new Promise<void>((resolve) => http.close(() => resolve()));
+      http.closeAllConnections();
+      await Promise.all([
+        done,
+        stopping,
+        workspaces.close(),
+        render.close(),
+        runtimes.close(),
+        projectRuntimes.close(),
+        useMonitor.close(),
+        closingDevices,
+      ]);
+      extensions?.close();
+      globalMemory?.close();
+    },
+  };
+}

@@ -1,0 +1,207 @@
+.machine-switch button {
+  padding-inline: 5px;
+}
+.trial p,
+.trial-status {
+  line-height: 1.55;
+}
+.trial .machine-switch {
+  margin: 16px 0;
+}
+.trial label {
+  display: block;
+  font-size: 12px;
+  margin-top: 15px;
+}
+.trial .dropdown,
+.trial input:not([type='file']) {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 13px;
+}
+.trial input:not([type='file']),
+.trial-code code {
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+}
+.trial-source,
+.trial-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.trial-source,
+.trial-status {
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--inset);
+  margin: 16px 0 10px;
+}
+.trial-source label {
+  flex: none;
+  position: relative;
+  cursor: pointer;
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-weight: 550;
+  overflow: hidden;
+}
+.trial-source input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.trial-source label:focus-within {
+  outline: 2px solid var(--graph);
+}
+.trial-source small,
+.trial .encode-row small {
+  margin: 0;
+}
+.trial .trial-action {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  margin-top: 16px;
+}
+.trial .trial-action.primary {
+  color: #271b03;
+  background: var(--amber);
+  font-weight: 600;
+  border: none;
+}
+.trial .trial-action.primary:hover:enabled {
+  filter: brightness(0.95);
+}
+.trial-code {
+  margin-top: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 4px 4px 4px 12px;
+}
+.trial-code code {
+  font-size: 16px;
+  user-select: all;
+}
+.trial .trial-status [role='status'] {
+  color: var(--muted);
+  margin-top: 2px;
+}
+.trial progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 12px;
+  accent-color: var(--graph);
+}
+.trial-result {
+  margin: 15px 0;
+  font-variant-numeric: tabular-nums;
+}
+.trial-result + .trial-result i {
+  background: var(--output);
+}
+.trial-result .encode-track {
+  margin-bottom: 6px;
+}
+.trial-result a {
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  text-decoration: none;
+  font-size: 12px;
+}
+.trial-result a:hover {
+  text-decoration: underline;
+}
+.trial [role='alert'] {
+  margin-top: 9px;
+  color: var(--accent-text);
+}
+.trial-results details {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.trial-results summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.trial-results details button {
+  margin-top: 7px;
+  background: var(--inset);
+  font-size: 12px;
+}
+
+.trial .batch-adapt,
+.batch-item span,
+.batch-item a,
+.batch-clear {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.trial .batch-adapt input[type='checkbox'] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--graph);
+}
+.batch-items {
+  margin-top: 16px;
+}
+.batch-report,
+.batch-clear button {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px;
+  min-height: 30px;
+}
+.batch-clear {
+  justify-content: center;
+  margin-top: 10px;
+}
+.batch-item {
+  min-height: 40px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.batch-item span,
+.batch-item a {
+  flex: none;
+}
+.batch-item a {
+  padding: 8px;
+}
+.batch-item small {
+  margin-left: auto;
+  text-align: right;
+}
+.batch-item a:hover {
+  background: var(--inset);
+  border-radius: 8px;
+}
+
+.batch-report {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+.batch-report:hover {
+  color: var(--accent-text);
+}

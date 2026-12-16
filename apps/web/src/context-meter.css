@@ -1,0 +1,78 @@
+.context-meter {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 30px;
+  color: var(--muted);
+  border-radius: 6px;
+  cursor: help;
+}
+.context-meter:focus-visible {
+  outline: 2px solid #ab721b;
+}
+.context-meter[data-high='true'],
+.context-meter[data-busy='true'] {
+  color: light-dark(#a15b08, #ffc741);
+}
+.context-meter svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  rotate: -90deg;
+}
+.context-meter circle:first-child {
+  opacity: 0.26;
+}
+.context-meter circle:last-child,
+.context-meter[data-busy='true'] circle:nth-child(2) {
+  opacity: 0;
+}
+.context-meter[data-busy='true'] circle:last-child {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .context-meter {
+    transition: color 180ms ease;
+  }
+  .context-meter circle {
+    transition:
+      opacity 180ms ease,
+      stroke-dashoffset 320ms ease;
+  }
+  .context-meter[data-busy='true'] circle:last-child {
+    transform-origin: center;
+    animation: context-spin 1s linear infinite;
+  }
+}
+@keyframes context-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.context-slot {
+  flex: none;
+  width: 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .context-slot {
+    transition:
+      width 180ms ease-out,
+      margin-right 180ms ease-out,
+      opacity 160ms ease-out,
+      display 180ms allow-discrete;
+  }
+  .context-slot[hidden] {
+    width: 0;
+    margin-right: -6px;
+    opacity: 0;
+  }
+  @starting-style {
+    .context-slot {
+      width: 0;
+      margin-right: -6px;
+      opacity: 0;
+    }
+  }
+}

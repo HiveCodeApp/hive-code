@@ -1,0 +1,95 @@
+.pair-recovery {
+  overflow-wrap: anywhere;
+}
+.settings-item .pair-recovery .setting + .setting {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.pair-recovery .setting-line {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+.pair-recovery strong {
+  color: var(--accent-text);
+  font-weight: 560;
+  font-size: 12px;
+}
+.pair-recovery .setting > button,
+.recovery-actions,
+.recovery-read {
+  margin-top: 8px;
+}
+.recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.recovery-actions button:not(.danger),
+.recovery-actions input,
+.recovery-actions code {
+  border: 1px solid var(--line);
+}
+.recovery-actions input,
+.recovery-actions code {
+  background: var(--inset);
+  border-radius: 8px;
+  padding: 7px 10px;
+  max-width: 100%;
+  font: 13px var(--mono);
+}
+.recovery-actions input {
+  width: 19ch;
+}
+.recovery-actions input[aria-invalid='true'] {
+  border-color: light-dark(#ac4028, #ffae9b);
+}
+.recovery-actions code {
+  user-select: all;
+  letter-spacing: 0.06em;
+}
+.recovery-release .danger {
+  margin-top: 0;
+  padding: 7px 10px;
+}
+.recovery-read button {
+  margin-left: -6px;
+  padding: 6px;
+  color: var(--accent-text);
+}
+.recovery-read [aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.recovery-text {
+  margin-top: 6px;
+  padding: 10px 12px;
+  max-height: min(32dvh, 260px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  background: var(--inset);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.recovery-text:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.pair-recovery [role='alert'] {
+  font-size: 13px;
+  padding: 8px 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pair-recovery button {
+    transition:
+      opacity 160ms ease-out,
+      background-color 160ms ease-out;
+  }
+  .recovery-read svg {
+    transition: transform 180ms ease-out;
+  }
+}

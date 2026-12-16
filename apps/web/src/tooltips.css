@@ -1,0 +1,66 @@
+.hive-tip {
+  --tint: var(--graph);
+  margin: 0;
+  padding: 7px 11px;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  background: color-mix(in srgb, var(--tint) 8%, var(--surface));
+  color: color-mix(in srgb, var(--tint) 18%, light-dark(#282820, #f7f7f4));
+  border: 1px solid color-mix(in srgb, var(--tint) 28%, var(--line));
+  border-radius: 12px;
+  box-shadow:
+    0 4px 14px #0001,
+    0 10px 30px #0001;
+  font:
+    500 12px/1.45 'Inter Variable',
+    system-ui,
+    sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.hive-tip[popover] {
+  position: fixed;
+  inset: auto;
+  max-height: min(12em, calc(100vh - 16px));
+  overflow: hidden;
+}
+.hive-tip strong {
+  display: block;
+  font-weight: 630;
+}
+.hive-tip:not([popover]) {
+  display: none;
+  --hint-delay: 350ms;
+}
+.updater .utility:focus + .hive-tip {
+  --hint-delay: 0s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hive-tip {
+    opacity: 0;
+    transform: translateY(5px) scale(0.965);
+    transition:
+      opacity 180ms ease-out,
+      transform 180ms ease-out,
+      display 180ms allow-discrete,
+      overlay 180ms allow-discrete;
+  }
+}
+.hive-tip:popover-open,
+.workspace-choice:is(:hover, :focus-within) .hive-tip,
+.thread-settle:enabled:is(:hover, :focus-visible) .hive-tip,
+.updater .utility:is(:hover, :focus-visible):not([aria-expanded='true']) + .hive-tip {
+  display: block;
+  @media (prefers-reduced-motion: no-preference) {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 300ms ease-out var(--hint-delay, 0s),
+      transform 300ms cubic-bezier(0.2, 0.75, 0.25, 1) var(--hint-delay, 0s);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(5px) scale(0.965);
+    }
+  }
+}

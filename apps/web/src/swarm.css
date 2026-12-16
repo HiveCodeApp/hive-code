@@ -1,0 +1,633 @@
+.swarm-setup {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  min-width: 0;
+  font-size: 12px;
+  margin: 0 0 8px;
+  overflow: hidden;
+}
+.swarm-setup .swarm-summary,
+.swarm-slot,
+.swarm-edit-actions,
+.swarm-member,
+.review-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.swarm-setup .swarm-summary {
+  width: 100%;
+  gap: 7px;
+  padding: 9px 12px;
+  font-size: 12px;
+  text-align: left;
+  border-radius: 0;
+}
+.swarm-summary > svg:first-child,
+.swarm-receipt {
+  color: var(--accent-text);
+}
+.swarm-summary b {
+  font-weight: 580;
+  flex: 0 1 auto;
+  max-width: 53%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.swarm-summary > span:last-of-type {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 450;
+}
+.swarm-summary > span:last-of-type {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.swarm-summary .runtime-copy > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swarm-summary[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.swarm-summary .provider-icon,
+.review-link .provider-icon {
+  width: 16px;
+  height: 16px;
+}
+.swarm-editor {
+  max-height: min(32dvh, 238px);
+  padding: 0 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.swarm-slot {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.slot-number {
+  color: var(--muted);
+  padding: 0 3px;
+  font: 11px var(--mono);
+}
+.swarm-slot > .swarm-focus,
+.swarm-slot > .dropdown,
+.review-message input {
+  min-width: 0;
+  flex: 1 1 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  padding: 7px 8px;
+  background: var(--paper);
+  text-overflow: ellipsis;
+}
+.swarm-slot > .swarm-focus {
+  flex-grow: 1.25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0;
+}
+.swarm-specialist,
+.swarm-specialist[hidden] {
+  display: grid;
+  flex: 1 0 100%;
+  min-width: 0;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  padding: 4px 7px 0;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--accent-text);
+}
+.swarm-specialist > span,
+.swarm-specialist > span span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  min-height: 0;
+}
+.swarm-specialist[hidden] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  padding-top: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swarm-specialist,
+  .swarm-specialist[hidden] {
+    transition:
+      grid-template-rows 180ms ease,
+      opacity 150ms ease,
+      padding-top 180ms ease;
+  }
+}
+.swarm-focus .role-picker.lit svg {
+  color: var(--accent-text);
+}
+.swarm-focus:focus-within {
+  border-color: var(--graph);
+}
+.swarm-focus:has(input[aria-invalid='true']) {
+  border-color: #c66c52;
+}
+.swarm-focus > input {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  padding: 7px 8px;
+  font: inherit;
+}
+.swarm-focus .role-picker {
+  padding: 6px;
+  margin-right: 1px;
+  flex: none;
+}
+.swarm-focus .role-picker:is(:hover, [aria-expanded='true']) > svg {
+  color: var(--accent-text);
+}
+.role-picker > .dropdown-value,
+.role-picker > svg:last-child {
+  display: none;
+}
+.swarm-slot > .swarm-order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px;
+  width: 94px;
+  flex: none;
+  align-items: center;
+  text-align: left;
+  padding: 8px 6px;
+  font-size: 11.5px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.swarm-slot > .swarm-order[data-linked='true'] {
+  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+  color: var(--accent-text);
+}
+.swarm-slot > .swarm-order:is(:hover, :has(+ :popover-open)) {
+  background: var(--line);
+}
+.swarm-order span {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.swarm-order span[aria-hidden='true'],
+.order-picker button[aria-pressed='false'] svg {
+  opacity: 0;
+}
+.swarm-order:has(+ :popover-open) svg {
+  rotate: 180deg;
+}
+.order-picker {
+  position: fixed;
+  inset: auto;
+  --order-width: min(282px, 100vw - 16px);
+  width: var(--order-width);
+  right: clamp(8px, var(--order-right), 100vw - var(--order-width) - 8px);
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 30px #0002;
+}
+.order-picker button,
+.order-picker label {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.order-picker button {
+  justify-content: space-between;
+}
+.order-picker strong {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 9px 10px 4px;
+  font-weight: 550;
+}
+.order-picker label:hover {
+  background: var(--line);
+}
+.order-picker button[aria-pressed='true'],
+.order-picker label:has(:checked) {
+  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+  color: var(--accent-text);
+}
+.order-picker input {
+  flex: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--graph);
+  cursor: pointer;
+}
+.swarm-slot > button:where(:not(.dropdown))[aria-disabled='true'] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.swarm-order-hint {
+  color: var(--muted);
+  text-wrap: balance;
+}
+.swarm-slot [aria-invalid='true'] {
+  border-color: #c66c52;
+}
+.swarm-slot > button:where(:not(.dropdown)),
+.swarm-edit-actions button {
+  font-size: 12px;
+  padding: 6px;
+}
+.swarm-edit-actions {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+}
+.swarm-edit-actions .gold {
+  margin-left: auto;
+  padding: 7px 16px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .order-picker {
+    transition:
+      opacity 160ms ease-out,
+      transform 180ms ease-out,
+      display 180ms allow-discrete,
+      overlay 180ms allow-discrete;
+  }
+  .order-picker:not(:popover-open) {
+    opacity: 0;
+    transform: scale(0.98);
+    pointer-events: none;
+  }
+  @starting-style {
+    .order-picker:popover-open {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  .swarm-order svg {
+    transition: rotate 180ms ease-out;
+  }
+  .order-picker label,
+  .order-picker button,
+  .order-picker svg,
+  .swarm-order span,
+  .swarm-slot > button:where(:not(.dropdown)) {
+    transition:
+      opacity 160ms ease-out,
+      background-color 160ms ease-out,
+      color 160ms ease-out;
+  }
+  .swarm-slot {
+    transition:
+      opacity 160ms ease-out,
+      translate 180ms ease-out;
+  }
+  @starting-style {
+    .swarm-slot {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+}
+.swarm-edit-actions small {
+  font-size: 11px;
+}
+@container composer (width < 520px) {
+  .swarm-slot[data-live='true'] {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .swarm-slot > .swarm-focus {
+    grid-column: 2 / 4;
+    width: 100%;
+  }
+  .swarm-slot[data-live='true'] .swarm-order {
+    grid-area: 2 / 4;
+  }
+  .swarm-edit-actions {
+    flex-wrap: wrap;
+  }
+  .swarm-order-hint {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .swarm-slot > .dropdown {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .swarm-slot > .dropdown:first-of-type {
+    grid-column: 2;
+  }
+  .swarm-slot > button:where(:not(.dropdown)) {
+    justify-self: end;
+    grid-area: 1 / 4;
+  }
+  .swarm-slot > .dropdown:first-of-type .dropdown-label {
+    font-size: 11px;
+  }
+  .swarm-slot > .dropdown:first-of-type :is(.provider-icon, .account-badge),
+  .swarm-summary .provider-icon {
+    display: none;
+  }
+}
+.swarm-board {
+  min-width: 0;
+  font-size: 12px;
+}
+.swarm-board :is(.review-message, details) {
+  margin-bottom: 12px;
+}
+.swarm-member input[type='checkbox'] {
+  margin: 4px;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  accent-color: var(--graph);
+}
+.swarm-member button {
+  padding: 7px;
+  font-size: 12px;
+}
+.swarm-member .review-link {
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+}
+.review-link > span:last-of-type {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.review-link strong {
+  font-size: 13px;
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-link small {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.review-link > svg {
+  color: var(--muted);
+}
+.review-message {
+  margin-top: 5px;
+}
+.review-message button {
+  height: 31px;
+}
+.swarm-board summary {
+  margin-top: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dispatch-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin: 0 10px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.dispatch-choice [role='group'] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  isolation: isolate;
+  background: var(--paper);
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.dispatch-choice [role='group']::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 3px #0002,
+    0 0 0 1px var(--line);
+}
+.swarm-setup[data-delegate='true'] .dispatch-choice [role='group']::before {
+  transform: translateX(100%);
+}
+.dispatch-choice button {
+  padding: 6px 10px;
+  font: inherit;
+  border-radius: 7px;
+  color: inherit;
+  font-weight: 550;
+}
+.dispatch-choice button[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+.dispatch-caption {
+  display: grid;
+  align-items: center;
+}
+.dispatch-choice .dispatch-caption {
+  flex: 1 1 210px;
+  line-height: 1.4;
+}
+.dispatch-caption > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dispatch-caption > [aria-hidden='true'] {
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dispatch-caption > span {
+    transition: opacity 160ms ease-out;
+  }
+  .dispatch-choice [role='group']::before {
+    transition: transform 180ms ease-out;
+  }
+  .dispatch-choice button {
+    transition:
+      color 160ms ease-out,
+      background 160ms ease-out;
+  }
+}
+
+.team-decisions strong {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.team-decisions .team-question {
+  border-top: 1px solid var(--line);
+}
+.team-decisions .decision-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  min-height: 36px;
+}
+.team-decisions .decision-toggle :is(svg, .provider-icon, span:first-of-type) {
+  flex: none;
+}
+.team-decisions .decision-toggle .provider-icon {
+  height: 16px;
+  width: 16px;
+}
+.team-decisions .decision-toggle span:last-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 450;
+}
+.team-decisions .decision-toggle[aria-expanded='true'] span:last-of-type,
+.team-decisions p {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.team-decisions .decision-toggle > svg:last-child {
+  margin-left: auto;
+}
+.team-decisions .decision-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+.team-decisions .decision-body button {
+  margin-bottom: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-decisions .decision-toggle > svg:last-child {
+    transition: transform 160ms ease-out;
+  }
+}
+
+.swarm-worktrees,
+.swarm-worktree-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.45;
+}
+.swarm-worktree-note,
+.swarm-worktrees > span {
+  color: var(--muted);
+}
+.swarm-worktree-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-text);
+}
+.swarm-worktrees {
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+}
+.swarm-worktrees > span {
+  flex: 1 1 260px;
+}
+.swarm-worktrees label {
+  display: grid;
+  grid-template-columns: 15px auto;
+  align-items: center;
+  column-gap: 7px;
+  font-weight: 550;
+}
+.swarm-worktrees label:has(:enabled),
+.swarm-worktrees input:enabled {
+  cursor: pointer;
+}
+.swarm-worktrees input,
+.swarm-worktrees svg {
+  grid-area: 1 / 1;
+  justify-self: center;
+}
+.swarm-worktrees input {
+  appearance: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.swarm-worktrees input:checked {
+  border-color: var(--accent-text);
+  background: var(--accent-text);
+}
+.swarm-worktrees svg {
+  pointer-events: none;
+  color: var(--paper);
+  opacity: 0;
+  scale: 0.75;
+}
+.swarm-worktrees input:checked + svg {
+  opacity: 1;
+  scale: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swarm-worktrees input {
+    transition:
+      background-color 160ms ease-out,
+      border-color 160ms ease-out;
+  }
+  .swarm-worktrees svg {
+    transition:
+      opacity 160ms ease-out,
+      scale 160ms ease-out;
+  }
+  .swarm-worktree-note {
+    transition: opacity 160ms ease-out;
+  }
+  @starting-style {
+    .swarm-worktree-note {
+      opacity: 0;
+    }
+  }
+}

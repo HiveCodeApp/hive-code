@@ -1,0 +1,92 @@
+name: Preview build
+# Builds every push to main in the maintainers' private repository, on their own
+# machine. It does nothing in this public repository or in forks.
+#
+# That machine runs whatever is merged there, so only a push to main may start
+# this. Never add a pull_request trigger.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+# GitHub keeps only the newest waiting run, so a burst of pushes ends in one
+# build of the final main.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'HiveCodeApp/hive-code-private' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, hive-build]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOMAXPROCS: '3'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.0
+          package-manager-cache: false
+      - name: Check committed files before installing dependencies
+        run: node scripts/release-source.ts --head
+      - name: Number this build
+        run: |
+          build=$((1000 + $(git rev-list --count HEAD)))
+          {
+            echo "HIVE_BUILD=$build"
+            echo "HIVE_PREVIEW=yes"
+            echo "VERSION=$(jq -er .version package.json)-preview.$build"
+            echo "ELECTRON=$(jq -er .devDependencies.electron package.json)"
+            echo "OUT=$RUNNER_TEMP/files"
+          } >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm smoke
+      - run: pnpm package:win
+      - name: Exercise a fresh home, first thread, restart, restore and removal
+        run: pnpm release:pilot
+      - name: Verify the portable files
+        run: node scripts/portable-check.ts before
+      - name: Package the app, its patch and the installer
+        run: |
+          rm -rf "$OUT" && mkdir "$OUT"
+          (cd release/Hive-win32-x64 && zip -qrXD "$OUT/Hive-Windows-x64.zip" .)
+          patch="$OUT/Hive-patch-win32-x64-$ELECTRON.zip"
+          zip -qjX "$patch" release/Hive-win32-x64/resources/app.asar
+          test "$(unzip -Z1 "$patch")" = app.asar
+          if [ -d "$HOME/tools/nsis" ]; then
+            export NSISDIR="$HOME/tools/nsis/usr/share/nsis" HIVE_MAKENSIS="$HOME/tools/nsis/usr/bin/makensis"
+          fi
+          node scripts/installer.ts release/Hive-win32-x64 "$HIVE_BUILD" "$OUT/Hive-Setup.exe"
+      - name: Sign the update
+        env:
+          SIGNING_KEY: ${{ secrets.PREVIEW_SIGNING_KEY }}
+        run: node scripts/sign-update.ts "$VERSION" "$HIVE_BUILD" "$ELECTRON" "$OUT/Hive-patch-win32-x64-$ELECTRON.zip" > "$OUT/update.json"
+      - name: Publish it to this private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          tag="preview-$HIVE_BUILD"
+          # A rerun replaces its own unfinished draft. It never touches a published build.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Preview $HIVE_BUILD" \
+            --notes "$(git log -1 --format=%s)" "$OUT"/*
+          gh release edit "$tag" --draft=false --latest
+          # Each build is about 350 MB. Keep the last 20.
+          gh release list --limit 100 --json tagName --jq '.[].tagName | select(startswith("preview-"))' |
+            sort -t- -k2 -rn | tail -n +21 | xargs -r -n1 gh release delete --yes --cleanup-tag
+      - name: Remove the packaged files
+        if: always()
+        run: rm -rf "$OUT"

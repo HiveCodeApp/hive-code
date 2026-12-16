@@ -1,0 +1,120 @@
+.notice-trigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.notice-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.notice-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.notice-panel > div {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.notice-stage {
+  position: relative;
+  height: 64px;
+}
+.notice-stage[data-loaded='true'] {
+  height: clamp(190px, 36dvh, 320px);
+}
+.notice-reader,
+.notice-state {
+  position: absolute;
+  inset: 8px 10px 10px;
+}
+.notice-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notice-state button {
+  margin-left: auto;
+  color: var(--accent-text);
+  padding: 7px;
+}
+.notice-state[inert],
+.notice-reader[inert] {
+  opacity: 0;
+}
+.notice-reader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+}
+.notice-reader button.dropdown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.notice-copy {
+  position: relative;
+  background: var(--inset);
+  border-radius: 8px;
+  min-height: 0;
+}
+.notice-copy pre {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 12px;
+  border-radius: inherit;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  font:
+    12px/1.6 'JetBrains Mono Variable',
+    monospace;
+  user-select: text;
+}
+.notice-copy pre[aria-hidden] {
+  display: none;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice-trigger svg:last-child {
+    transition: transform 180ms ease;
+  }
+  .notice-panel {
+    transition:
+      grid-template-rows 220ms ease,
+      opacity 170ms ease;
+  }
+  .notice-stage {
+    transition: height 220ms ease;
+  }
+  .notice-reader,
+  .notice-state {
+    transition: opacity 150ms ease;
+  }
+  .notice-copy pre {
+    animation: notice-arrive 160ms ease-out;
+  }
+  .notice-copy pre[aria-hidden] {
+    display: block;
+    animation: notice-leave 140ms ease-in both;
+  }
+}
+@keyframes notice-arrive {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes notice-leave {
+  to {
+    opacity: 0;
+  }
+}

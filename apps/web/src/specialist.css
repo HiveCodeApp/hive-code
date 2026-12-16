@@ -1,0 +1,28 @@
+.specialist .context-notes input {
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  margin-top: 6px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+}
+.specialist .workspace-auto {
+  margin-top: 12px;
+}
+.specialist .context-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.specialist .context-actions small {
+  flex: 1 1 190px;
+  min-height: 1.5em;
+  margin: 0;
+}
+.specialist .context-actions button:not(.gold) {
+  min-width: 108px;
+  color: var(--muted);
+}

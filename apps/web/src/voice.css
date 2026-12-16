@@ -1,0 +1,225 @@
+.voice-mic,
+.speech-session button {
+  border-radius: 50%;
+  height: 34px;
+  width: 34px;
+  padding: 0;
+  flex: none;
+}
+.voice-mic {
+  color: #45443d;
+}
+.voice-target {
+  padding: 4px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.voice-overlay {
+  position: fixed;
+  z-index: 10;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 32px));
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.voice-mic:hover {
+  background: #f2f0e7;
+}
+.speech-session,
+.voice-working,
+.voice-row,
+.voice-actions {
+  display: flex;
+  align-items: center;
+}
+.speech-session {
+  min-width: 0;
+  gap: 8px;
+  padding: 3px;
+  border-radius: 20px;
+  background: #f6f5ee;
+  color: #3f4037;
+  box-shadow: inset 0 0 0 1px #e8e5d9;
+  font-size: 12px;
+  font-weight: 530;
+}
+.speech-session button {
+  width: 28px;
+  height: 28px;
+  color: #6b6a5e;
+}
+.speech-session .voice-accept {
+  background: var(--amber);
+  color: #352709;
+  box-shadow: inset 0 0 0 1px #d99e2645;
+}
+.speech-session .voice-accept:hover {
+  background: #efaf26;
+}
+.speech-session time {
+  font: 12px var(--mono);
+  color: #5e5c50;
+}
+.voice-working {
+  gap: 7px;
+  padding-right: 10px;
+}
+.voice-working svg {
+  animation: voice-turn 1s linear infinite;
+}
+@keyframes voice-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-working svg {
+    animation: none;
+  }
+}
+.voice-row {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #655f53;
+  padding: 8px 5px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.voice-row {
+  gap: 5px 12px;
+  flex-wrap: wrap;
+}
+.voice-row > div {
+  flex: 1 1 230px;
+}
+.voice-row strong {
+  display: block;
+  color: #35342d;
+  margin-bottom: 2px;
+  font-weight: 610;
+}
+.voice-row [role='alert'] {
+  color: #a23725;
+}
+.voice-actions {
+  margin-left: auto;
+  gap: 4px;
+}
+.voice-actions button {
+  padding: 6px 9px;
+  font-size: inherit;
+}
+
+.composer {
+  position: relative;
+}
+.composer:has(.speech-session.wide) :is(.message-field, .attachment-tray),
+.tools:has(.speech-session) > :not(.end) {
+  display: none;
+}
+.composer:has(.speech-session.wide) .tools {
+  margin: 0;
+}
+.tools .end:has(.speech-session) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.speech-session.wide {
+  width: 100%;
+  height: 109px;
+  padding: 0 5px;
+  box-shadow: none;
+  background: transparent;
+  gap: 13px;
+}
+.speech-session.wide button {
+  width: 36px;
+  height: 36px;
+  background: #f5f4ed;
+}
+.speech-session.wide .voice-accept {
+  background: var(--amber);
+}
+.speech-session.mini {
+  width: 100%;
+  padding: 3px 5px;
+  background: transparent;
+  box-shadow: none;
+}
+.voice-trace {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  align-items: stretch;
+  margin-inline: 4px;
+  gap: 0;
+}
+.voice-preview {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  min-width: 0;
+  text-align: center;
+  color: inherit;
+  font-size: 12px;
+}
+.voice-preview > span {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.voice-preview[data-empty='true'] {
+  opacity: 0;
+  grid-template-rows: 0fr;
+}
+.voice-trace svg.voice-wave {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  color: #c07a09;
+  height: 62px;
+  margin: 0;
+  overflow: hidden;
+}
+.mini .voice-trace svg.voice-wave {
+  height: 28px;
+}
+.mini .voice-trace:has([data-empty='false']) svg.voice-wave {
+  height: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-preview {
+    transition:
+      grid-template-rows 180ms ease,
+      opacity 150ms ease;
+  }
+  .voice-trace svg.voice-wave {
+    transition: height 180ms ease;
+  }
+}
+.voice-working {
+  flex: 1;
+  justify-content: center;
+}
+@media (max-width: 640px) {
+  .speech-session.wide {
+    height: 102px;
+    gap: 7px;
+  }
+  .speech-session button {
+    height: 32px;
+    width: 32px;
+  }
+}

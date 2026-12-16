@@ -1,0 +1,347 @@
+/* Only the queue reserves space on narrow screens. Alerts share its corner
+   and float over the transcript without changing the reading position. */
+.chat-notices {
+  --notice-gap: 8px;
+  --notice-inset: 16px;
+  position: relative;
+  z-index: 1;
+  flex: none;
+  container: notification / inline-size;
+  width: min(400px, 100% - 2 * var(--notice-inset));
+  margin-inline: var(--notice-inset);
+  pointer-events: none;
+}
+.viewing-agent > .chat-notices {
+  visibility: hidden;
+}
+@container conversation (width >= 1264px) {
+  .chat-notices {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: min(304px, 50% - 434px);
+  }
+}
+.chat-alerts {
+  /* Replace the space below the queue with the same gap as between alerts. */
+  --stack-top: max(var(--notice-inset), 100% - var(--notice-inset) + var(--notice-gap));
+  position: absolute;
+  inset: var(--stack-top) 0 auto;
+  max-height: min(50cqh, 100cqh - var(--stack-top) - var(--composer-height) - var(--notice-gap));
+  overflow: auto;
+  border-radius: 16px;
+  backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-anchor: none;
+}
+.chat-notice-slot:not([hidden]) {
+  display: grid;
+}
+.chat-notice-slot {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+  overflow: clip;
+}
+.chat-notice,
+.queue-status {
+  pointer-events: auto;
+  border: 1px solid color-mix(in srgb, var(--notice-border, var(--graph)) 26%, var(--line));
+  border-radius: 16px;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--notice-tint, var(--amber)) 9%, var(--surface)),
+    var(--surface) 75%
+  );
+}
+.chat-notice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: var(--notice-gap);
+  padding: 11px 12px;
+  font-size: 13px;
+  font-weight: 475;
+  line-height: 1.5;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.chat-notice:has([role='alert']) {
+  --notice-border: light-dark(#ac4028, #ff9a88);
+  --notice-tint: var(--notice-border);
+  --accent-text: var(--notice-border);
+}
+.chat-notice :is([role='alert'], [role='status'], .voice-row) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* Use the alert color on the icon, ring and border. Keep longer messages
+   in the same high-contrast type as the rest of the conversation. */
+[data-theme] .chat-notices .chat-notice :is([role='alert'], .voice-row) {
+  color: inherit;
+  font-size: inherit;
+}
+.chat-notice .runtime-copy {
+  position: relative;
+}
+.chat-notice .runtime-copy > [aria-hidden] {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.chat-notice > [role='status'] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.chat-notice > [role='status'] button {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.chat-notice > [role='status'] button:not(.gold) {
+  color: var(--accent-text);
+  background: var(--inset);
+}
+.chat-notice > [role='status'] button:not(.gold):hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, var(--inset));
+}
+.notice-close {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 -4px 0 auto;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--accent-text);
+}
+.chat-notice .notice-close:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.notice-close svg {
+  grid-area: 1 / 1;
+}
+.notice-ring {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.notice-ring circle:first-child {
+  opacity: 0.2;
+}
+.notice-close .lucide-x,
+.chat-notice:is(:hover, :focus-within) .notice-ring {
+  opacity: 0;
+  scale: 0.75;
+}
+.chat-notice:is(:hover, :focus-within) .lucide-x {
+  opacity: 1;
+  scale: 1;
+}
+@media (hover: none) {
+  .notice-close {
+    width: 36px;
+    height: 36px;
+    margin-block: -4px;
+  }
+}
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .notice-ring {
+    width: 21px;
+    height: 21px;
+    stroke-width: 1.35;
+  }
+  .notice-close .lucide-x {
+    opacity: 1;
+    scale: 0.65;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-notice-slot {
+    height: var(--slot-height, 0px);
+    transform-origin: center bottom;
+    transition:
+      height 200ms cubic-bezier(0.3, 0.05, 0.25, 1),
+      transform 200ms ease-out,
+      opacity 160ms ease-out,
+      display 200ms allow-discrete;
+  }
+  .chat-notice-slot[hidden] {
+    height: 0;
+    transform: scale(0.985);
+    opacity: 0;
+  }
+  @starting-style {
+    .chat-notice-slot {
+      height: 0;
+      transform: scale(0.985);
+      opacity: 0;
+    }
+  }
+  .notice-close {
+    transition: background-color 140ms ease-out;
+  }
+  .notice-close svg {
+    transition:
+      opacity 140ms ease-out,
+      scale 160ms ease-out;
+  }
+  .notice-ring circle:last-child {
+    animation: notice-remaining linear forwards;
+  }
+  @keyframes notice-remaining {
+    to {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+.queue-status {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 10px;
+  margin: var(--notice-inset) 0;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.chat-notice-icon,
+.queue-clock {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--notice-tint, var(--amber)) 14%, transparent);
+}
+.chat-notice-icon {
+  align-self: flex-start;
+}
+.queue-progress {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--graph);
+  stroke-linecap: round;
+  stroke-width: 2px;
+}
+.queue-copy {
+  display: contents;
+}
+.queue-status strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.3;
+}
+.queue-status[data-resuming] strong {
+  padding-right: 21px;
+}
+.queue-status time {
+  font: 500 11px var(--mono);
+}
+.queue-status [role='status'],
+.queue-status time {
+  color: var(--muted);
+}
+.queue-status [role='status'],
+.queue-controls {
+  grid-column: 1 / -1;
+}
+.queue-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 4px;
+}
+.queue-controls .task-hardware {
+  margin-right: auto;
+  margin-left: -5px;
+  color: var(--accent-text);
+}
+.queue-controls .queue-remove {
+  position: absolute;
+  right: 8px;
+  top: 12px;
+  padding: 7px;
+  color: var(--muted);
+}
+.queue-controls .queue-start {
+  font-size: 12px;
+  min-height: 30px;
+  padding-inline: 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+@container notification (width >= 330px) {
+  .queue-status:not([data-resuming]) {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 4px;
+  }
+  .queue-status:not([data-resuming]) [role='status'] {
+    grid-column: 2 / -1;
+  }
+  .queue-status:not([data-resuming]) .queue-controls {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+@container notification (width < 320px) {
+  .chat-notice {
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .notice-close {
+    margin-block: -2px;
+  }
+  .chat-notice-icon {
+    width: 24px;
+    height: 24px;
+  }
+}
+@container notification (width < 218px) {
+  .queue-status {
+    padding-inline: 10px;
+  }
+  .chat-notice .voice-actions button {
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .queue-controls .queue-start svg,
+  .chat-notice .voice-actions svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .queue-progress circle {
+    transition: stroke-dashoffset 340ms cubic-bezier(0.22, 0.75, 0.25, 1);
+  }
+  .queue-status button,
+  .chat-notice :is([role='status'], .voice-row) button {
+    transition:
+      background-color 160ms ease-out,
+      opacity 160ms ease-out;
+  }
+}

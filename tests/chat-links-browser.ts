@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
+
+const url = 'https://example.org/guide?platform=win&version=2#install';
+const reply = [
+  'Start with the [**setup guide**][guide] or visit https://example.org/help.',
+  '| Platform | Version | Status | Notes |\n| --- | ---: | --- | --- |\n| Windows | 2 | Ready | [Install][guide] |',
+  '- [x] ~~Download~~\n- [ ] Install',
+  'Keep `https://example.org/code` literal. [Local path](file:///sample)',
+  '![Project sample](./preview%20chart.png)',
+  '![Remote sample](https://example.org/pixel)',
+  '[guide]: ' + url,
+].join('\n\n');
+
+const browser = await chromium.launch({ args: ['--disable-gpu'] });
+const cwd = mkdtempSync(join(tmpdir(), 'hive-chat-links-'));
+try {
+  const app = await serve({
+    cwd,
+    db: ':memory:',
+    port: 0,
+    limit: 1,
+    available: ['demo'],
+    sampleHost: () => syntheticSample({ cpuPercent: 10 }),
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
+    page.setDefaultTimeout(9000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const context = page.context();
+    await context.addCookies([{ name: 'hive', value: app.createSession(), url: app.origin }]);
+    const png = Buffer.from(
+      await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 720;
+        canvas.height = 300;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#212734';
+        ctx.fillRect(0, 0, 720, 300);
+        ctx.fillStyle = '#ffc741';
+        for (const [index, height] of [60, 110, 85, 185, 140, 210].entries())
+          ctx.fillRect(50 + index * 105, 265 - height, 89, height);
+        return canvas.toDataURL().split(',')[1];
+      }),
+      'base64',
+    );
+    writeFileSync(join(cwd, 'preview chart.png'), png);
+    const requests: string[] = [];
+    await context.route('https://example.org/**', (route) => {
+      requests.push(route.request().url());
+      if (route.request().url().endsWith('/pixel')) {
+        assert.equal(route.request().headers().referer, undefined);
+        return route.fulfill({ contentType: 'image/png', body: png });
+      }
+      return route.fulfill({ contentType: 'text/html', body: 'Local test page' });
+    });
+    await page.route('**/api/state', async (route) => {
+      const state = await (await route.fetch()).json();
+      for (const thread of state.threads) {
+        for (const message of thread.messages) {
+          if (message.role === 'assistant') message.text = reply;
+        }
+      }
+      await route.fulfill({ json: state });
+    });
+    await page.goto(app.origin);
+    await page.getByRole('button', { name: 'Try the local demo' }).click();
+    await page.getByLabel('Message', { exact: true }).fill('How do I install the update?');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.locator('nav .chosen [aria-label="Done"]').waitFor();
+    const chat = page.locator('article.assistant');
+    const guide = chat.getByRole('link', { name: 'setup guide' });
+    const fade = await page.evaluateHandle(() => {
+      const frames: number[] = [];
+      document.addEventListener('transitionrun', (event) => {
+        const tip = event.target;
+        if (
+          !(tip instanceof HTMLElement) ||
+          !tip.matches('.hive-tip[popover]') ||
+          event.propertyName !== 'opacity'
+        )
+          return;
+        for (const animation of tip.getAnimations()) {
+          if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity') {
+            animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+            frames.push(Number(getComputedStyle(tip).opacity));
+          }
+        }
+      });
+      return frames;
+    });
+    const local = chat.getByRole('button', { name: 'Enlarge Project sample' });
+    await local.waitFor();
+    const src = await local.locator('img').evaluate((img: HTMLImageElement) => img.src);
+    assert.equal((await fetch(src)).status, 401);
+    await local.click();
+    const dialog = page.getByRole('dialog', { name: 'Image preview' });
+    await dialog.getByRole('img', { name: 'Project sample' }).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await guide.hover();
+    const tip = page.getByRole('tooltip', { name: url });
+    await tip.waitFor();
+    await tip.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    assert.ok((await fade.jsonValue()).some((opacity) => opacity > 0 && opacity < 1));
+    assert.equal(await chat.getByRole('link').count(), 3);
+    assert.deepEqual(requests, []);
+    const original = page.url();
+    const opened = page.waitForEvent('popup');
+    await guide.locator('strong').click();
+    const tab = await opened;
+    await tab.waitForLoadState();
+    assert.equal(tab.url(), url);
+    assert.equal(await tab.evaluate(() => window.opener === null && !document.referrer), true);
+    await tab.close();
+    assert.equal(page.url(), original);
+    assert.equal(requests.length, 1);
+
+    const load = chat.getByRole('button', { name: /Load image from example.org/ });
+    const heights = await load.evaluateHandle((button) => {
+      const samples: number[] = [];
+      button.addEventListener('transitionrun', (event) => {
+        if (!(event instanceof TransitionEvent) || event.propertyName !== 'grid-template-rows') return;
+        for (const anim of button.getAnimations({ subtree: true })) {
+          if (anim instanceof CSSTransition && anim.transitionProperty === event.propertyName) {
+            anim.currentTime = Number(anim.effect!.getTiming().duration) / 2;
+            samples.push(button.getBoundingClientRect().height);
+          }
+        }
+      });
+      return samples;
+    });
+    await load.click();
+    const remote = chat.getByRole('button', { name: 'Enlarge Remote sample' });
+    await remote.waitFor();
+    assert.equal(requests.at(-1), 'https://example.org/pixel');
+    await remote.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    const expanded = (await remote.boundingBox())!.height;
+    assert.ok((await heights.jsonValue()).some((h) => h > 50 && h < expanded));
+
+    // Run the built desktop preload with the Electron boundary replaced by a recorder.
+    const preload = readFileSync('apps/desktop/dist/preload.cjs', 'utf8');
+    await page.addInitScript({
+      content: `(() => {
+      window.sent = [];
+      const process = {platform:'win32', arch:'x64'};
+      const require = () => ({
+        ipcRenderer: {send: (...args) => window.sent.push(args), on: () => {}},
+        contextBridge: {exposeInMainWorld: () => {}}
+      });
+      ${preload}
+    })()`,
+    });
+    await page.reload();
+    await load.waitFor();
+    await local.waitFor();
+    await guide.locator('strong').click();
+    await guide.press('Enter');
+    await chat.getByRole('link', { name: 'https://example.org/help' }).click({ button: 'middle' });
+    await page.evaluate(() =>
+      window.addEventListener('click', (event) => event.preventDefault(), { once: true }),
+    );
+    await guide.dispatchEvent('click', { button: 0, cancelable: true, bubbles: true });
+    assert.deepEqual(await page.evaluate('window.sent'), [
+      ['hive:chat-link', url],
+      ['hive:chat-link', url],
+      ['hive:chat-link', 'https://example.org/help'],
+    ]);
+    assert.equal(context.pages().length, 1);
+    assert.equal(page.url(), original);
+    await page.locator('.log').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.screenshot({ path: join(tmpdir(), 'hive-chat-links.png'), animations: 'disabled' });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await chat.getByRole('table').scrollIntoViewIfNeeded();
+    assert.ok(await chat.locator('.chat-table').evaluate((el) => el.scrollWidth > el.clientWidth));
+    assert.ok(await page.locator('.log').evaluate((el) => el.scrollWidth === el.clientWidth));
+    await page.screenshot({ path: join(tmpdir(), 'hive-chat-links-mobile.png') });
+    await guide.hover();
+    await tip.waitFor();
+    assert.equal(await tip.evaluate((el) => el.getAnimations().length), 0);
+    await context.route('https://example.org/pixel', (route) => route.fulfill({ status: 404 }));
+    await load.click();
+    await chat.getByRole('button', { name: /Retry image/ }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log('Chat links passed in browser and desktop preload, including keyboard and middle click.');
+  } finally {
+    await app.close();
+  }
+} finally {
+  await browser.close();
+  rmSync(cwd, { recursive: true, force: true });
+}

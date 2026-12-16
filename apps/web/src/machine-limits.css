@@ -1,0 +1,113 @@
+.machine-limits {
+  container-type: inline-size;
+}
+.settings-item .machine-limits .setting + .setting,
+.machine-limits .limit-actions {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.limit-cards {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 12px 24px;
+}
+.machine-limits .limit-field {
+  display: grid;
+  grid-template-columns: auto 1fr 116px;
+  gap: 4px 12px;
+  cursor: text;
+}
+.machine-limits .limit-cards .limit-field {
+  grid-template-columns: 1fr 116px;
+}
+.limit-field small {
+  font-variant-numeric: tabular-nums;
+}
+.limit-value {
+  grid-area: 1 / -2 / 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: var(--inset);
+  padding-right: 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.limit-value input {
+  width: 100%;
+  padding: 8px 0 8px 10px;
+}
+.limit-value span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.limit-value:focus-within {
+  border-color: var(--graph);
+  box-shadow: 0 0 0 1px var(--graph);
+}
+.limit-value input:focus-visible {
+  outline: none;
+}
+.limit-value:has(:disabled) {
+  opacity: 0.55;
+}
+.machine-limits .segments {
+  width: 116px;
+}
+.machine-limits .segments button {
+  flex: 1;
+}
+.machine-limits .team-collapse small {
+  color: var(--accent-text);
+}
+.machine-limits [role='alert'] {
+  padding: 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.limit-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.limit-actions small {
+  margin-right: auto;
+}
+@container (width < 600px) {
+  .limit-cards {
+    grid-template-columns: 1fr;
+  }
+}
+@container (width < 450px) {
+  .machine-limits .limit-field {
+    grid-template-columns: 1fr 116px;
+  }
+  .limit-field small {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@container (width < 380px) {
+  .limit-actions small {
+    flex-basis: 100%;
+  }
+  .limit-actions button {
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .machine-limits button,
+  .limit-value {
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease,
+      opacity 180ms ease;
+  }
+}
