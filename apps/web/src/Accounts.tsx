@@ -202,17 +202,6 @@ export function Accounts({
     const instruction = await accountAction({ kind: 'instructions', id });
     changePanel(() => show(instruction));
   };
-  useEffect(() => {
-    if (busy || !signing || !item || item.verified || item.mismatch || item.unconfirmed) return;
-    const timer = setTimeout(
-      () =>
-        void run(async () => {
-          await accountAction({ kind: 'verify', id: selected });
-        }),
-      4000,
-    );
-    return () => clearTimeout(timer);
-  }, [signing, item?.id, item?.verified, item?.mismatch, item?.unconfirmed, busy]);
   const submit = () =>
     void run(async () => {
       if (!provider) return;

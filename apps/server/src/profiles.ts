@@ -30,6 +30,9 @@ const action = z.union([
   }),
 ]);
 const fresh = 300000;
+// A sign-in finishes in a terminal or browser that Hive can't see, so the host keeps checking.
+const signInCheck = 4000;
+const signInWindow = 20 * 60000;
 
 export class Profiles {
   private accounts?: Accounts;
@@ -38,6 +41,9 @@ export class Profiles {
   private efforts = new Map<string, Map<string, { at: number; data: Promise<string | null> }>>();
   private limits = new Map<string, ReturnType<typeof readCodexLimits>>();
   private busy = false;
+  // Accounts waiting for a sign-in, until when to keep checking them.
+  private signingIn = new Map<string, number>();
+  private signInTimer?: ReturnType<typeof setTimeout>;
   checking = false;
   constructor(
     root: string | undefined,
@@ -175,13 +181,21 @@ export class Profiles {
         if (inUse(cmd.id)) throw Error('Busy');
         a.disconnect(cmd.id);
       }
-      if (cmd.kind === 'verify') await a.refresh(cmd.id);
+      if (cmd.kind === 'verify') {
+        await a.refresh(cmd.id);
+        if (!this.list().find((x) => x.id === cmd.id)?.verified) this.watchSignIn(cmd.id);
+      }
       if (cmd.kind === 'confirm') a.confirm(cmd.id);
       if (cmd.kind === 'login' || cmd.kind === 'instructions') {
         if (item.connected || inUse(cmd.id)) throw Error('Busy');
-        if (cmd.kind === 'instructions') return a.instructions(cmd.id);
+        if (cmd.kind === 'instructions') {
+          const text = a.instructions(cmd.id);
+          this.watchSignIn(cmd.id);
+          return text;
+        }
         if (!this.desktop) throw Error('Use your terminal');
         await this.desktop(a.loginCommand(cmd.id));
+        this.watchSignIn(cmd.id);
       }
       return true;
     } finally {
@@ -189,7 +203,36 @@ export class Profiles {
       this.notify();
     }
   }
+  private watchSignIn(id: string) {
+    this.signingIn.set(id, Date.now() + signInWindow);
+    this.nextSignInCheck();
+  }
+  private nextSignInCheck() {
+    if (this.signInTimer || !this.signingIn.size || this.signal.aborted) return;
+    this.signInTimer = setTimeout(() => void this.checkSignIns(), signInCheck);
+    this.signInTimer.unref?.();
+  }
+  private async checkSignIns() {
+    this.signInTimer = undefined;
+    const a = this.accounts;
+    if (!a || this.signal.aborted) return this.signingIn.clear();
+    if (!this.checking)
+      for (const [id, until] of this.signingIn) {
+        const before = this.list().find((x) => x.id === id);
+        if (!before || before.verified || Date.now() > until) {
+          this.signingIn.delete(id);
+          continue;
+        }
+        await a.refresh(id).catch(() => {});
+        const after = this.list().find((x) => x.id === id);
+        if (JSON.stringify(after) !== JSON.stringify(before)) this.notify();
+        if (!after || after.verified) this.signingIn.delete(id);
+      }
+    this.nextSignInCheck();
+  }
   close() {
+    clearTimeout(this.signInTimer);
+    this.signingIn.clear();
     this.accounts?.close();
   }
 }
