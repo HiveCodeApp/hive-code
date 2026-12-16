@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
+import { reviewShots } from './review-shot.ts';
 import { chooseOption } from './dropdown.ts';
+
+const shot = reviewShots(process.env.HIVE_ACCOUNT_SHOTS);
 
 // Keep the real local profile store for add, rename and disconnect. Supply a
 // connected account in snapshots only, without a provider login or live turn.
@@ -40,7 +43,14 @@ try {
     };
     await page.route('**/api/state', async (route) => {
       const state = await (await route.fetch()).json();
-      await route.fulfill({ json: { ...state, accounts: [linked, ...state.accounts] } });
+      await route.fulfill({
+        json: {
+          ...state,
+          machine: 'Studio',
+          project: 'Sample project',
+          accounts: [linked, ...state.accounts],
+        },
+      });
     });
     await page.route('**/api/accounts', (route) => {
       const { kind } = route.request().postDataJSON();
@@ -58,7 +68,7 @@ try {
     const settled = () =>
       page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
     await settled();
-    await page.screenshot({ path: join(tmpdir(), 'hive-providers.png') });
+    await shot('hive-providers', page);
     // Pause the outgoing and incoming views at halfway, independent of CPU speed.
     await page.evaluate(() => {
       const controller = new AbortController();
@@ -82,7 +92,7 @@ try {
     });
     await row(linked.email).click();
     await page.waitForFunction(() => document.getAnimations().some((a) => a.playState === 'paused'));
-    await page.screenshot({ path: join(tmpdir(), 'hive-provider-transition.png') });
+    await shot('hive-provider-transition', page, true);
     // The transition layer can be 0 x 0. Clip relative to the dialog's edges
     // so the snapshots remain visible when Chromium omits the root snapshot.
     assert.ok(
@@ -113,7 +123,7 @@ try {
     const input = panel.getByRole('textbox', { name: 'Account name' });
     assert.equal(await input.inputValue(), linked.label);
     assert.ok(await button('Save name').isDisabled());
-    await page.screenshot({ path: join(tmpdir(), 'hive-provider-edit.png'), animations: 'disabled' });
+    await shot('hive-provider-edit', page);
     await page.keyboard.press('Escape');
     // Repeated Escape must keep returning to the account list even when
     // Chromium stops making the native dialog cancel event cancelable.
@@ -147,7 +157,7 @@ try {
     await chooseOption(page.getByLabel('Settings category'), 'Models');
     await chooseOption(page.getByLabel('Settings category'), 'Providers');
     await row('Personal').waitFor();
-    await page.screenshot({ path: join(tmpdir(), 'hive-providers-mobile.png') });
+    await shot('hive-providers-mobile', page);
     assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await row('Personal').click();
     assert.equal(

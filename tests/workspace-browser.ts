@@ -7,8 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Snapshot } from '../packages/contracts/src/index.ts';
 import type { Board } from '../packages/contracts/src/coordination.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
 import { serve } from '../apps/server/src/server.ts';
+import { reviewShots } from './review-shot.ts';
 
+const shot = reviewShots(process.env.HIVE_WORKSPACE_SHOTS);
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'hive-workspace-browser-')));
 const cwd = join(root, 'repo'),
   accountRoot = join(root, 'state'),
@@ -32,6 +35,7 @@ try {
     port: 0,
     limit: 1,
     available: ['demo'],
+    sampleHost: () => syntheticSample(),
   });
   browser = await chromium.launch({ args: ['--disable-gpu'] });
   const page = await browser.newPage();
@@ -90,7 +94,7 @@ try {
   await awareness.getByRole('button', { name: 'Off', pressed: true }).waitFor();
   await setDefault(isolation, 'On');
   await setDefault(awareness, 'On');
-  await page.screenshot({ path: join(tmpdir(), 'hive-thread-defaults.png'), animations: 'disabled' });
+  await shot('hive-thread-defaults', page);
   await closeSettings();
   await folder.waitFor();
   await page.getByLabel('Message', { exact: true }).fill('Edit project files');
@@ -162,7 +166,7 @@ try {
   assert.match(await patch.innerText(), /\+independent change/);
   await button('Create review branch').waitFor();
   await centered();
-  await page.screenshot({ path: join(tmpdir(), 'hive-integration.png') });
+  await shot('hive-integration', page);
   writeFileSync(join(path, 'file.md'), 'newer change\n');
   await button('Create review branch').click();
   await page.getByText(/Review unavailable/).waitFor();
@@ -172,7 +176,7 @@ try {
   assert.match(await patch.innerText(), /\+newer change/);
   await page.setViewportSize({ width: 390, height: 844 });
   await centered();
-  await page.screenshot({ path: join(tmpdir(), 'hive-integration-phone.png') });
+  await shot('hive-integration-phone', page);
   assert.ok(await page.locator('.integration').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await button('Create review branch').click();
   const name = await page.getByLabel('Review branch', { exact: true }).inputValue();
@@ -239,14 +243,14 @@ try {
     );
     assert.equal(await storage.locator('details').evaluate((el) => el.hasAttribute('open')), open);
   }
-  await page.screenshot({ path: join(tmpdir(), 'hive-storage.png'), animations: 'disabled' });
+  await shot('hive-storage', page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
   await inspectStorage.click();
   assert.equal(await storage.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
   assert.ok(await page.locator('.settings-content').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  await page.screenshot({ path: join(tmpdir(), 'hive-storage-phone.png'), animations: 'disabled' });
+  await shot('hive-storage-phone', page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await button('Pin workspace').click();
@@ -257,7 +261,7 @@ try {
   await button('Pin workspace').waitFor();
   await button('Preview cleanup').click();
   await button('Confirm cleanup').waitFor();
-  await page.screenshot({ path: join(tmpdir(), 'hive-cleanup.png') });
+  await shot('hive-cleanup', page);
   await button('Confirm cleanup').click();
   await page.getByLabel('Workspace path').waitFor({ state: 'detached' });
   assert.ok(!existsSync(path));
@@ -384,7 +388,7 @@ try {
     assert.ok((await notice.boundingBox())!.y < (await toolbar.boundingBox())!.y);
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.screenshot({ path: join(tmpdir(), 'hive-wait.png'), animations: 'disabled' });
+  await shot('hive-wait', page);
   const [resume] = await Promise.all([page.waitForRequest('**/api/command'), button('Continue now').click()]);
   assert.deepEqual(resume.postDataJSON().command, { kind: 'resume', id: shared });
   await button('Sleep').waitFor();
@@ -432,10 +436,10 @@ try {
       .evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     assert.equal(await board.locator('details').evaluate((el) => el.hasAttribute('open')), expand);
   }
-  await page.screenshot({ path: join(tmpdir(), 'hive-board.png') });
+  await shot('hive-board', page);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await board.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await page.screenshot({ path: join(tmpdir(), 'hive-board-phone.png') });
+  await shot('hive-board-phone', page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await summary.click();
   assert.equal(await board.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
