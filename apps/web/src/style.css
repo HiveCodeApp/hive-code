@@ -146,7 +146,8 @@ nav {
   display: flex;
   flex-direction: column;
   flex: 1;
-  overflow: auto;
+  overflow-y: auto;
+  scrollbar-width: none;
   --working: light-dark(#195cb3, #77b6ff);
 }
 nav h2 {
@@ -175,18 +176,11 @@ nav :is(.settled-label, .snoozed-label) {
 }
 .thread-list {
   --row-gap: 4px;
-  /* Working takes the remaining space, leaving any surplus for the drop target. */
-  flex: 1 1 100%;
-  max-height: max-content;
-  overflow-y: auto;
+  flex: none;
+  overflow: clip;
 }
 .thread-list:is([data-thread-group='settled'], [data-thread-group='snoozed']) {
   --row-height: 30px;
-  --five-rows: calc(5 * var(--row-height) + 4 * var(--row-gap));
-  flex: 0 0 auto;
-  /* Reserve half the space below the two headings on short windows.
-     Keep the cap stable while Working opens and closes. */
-  max-height: clamp(var(--row-height), 50% - 38px, var(--five-rows));
 }
 @media (any-pointer: coarse) {
   .thread-list:is([data-thread-group='settled'], [data-thread-group='snoozed']) {
@@ -250,9 +244,15 @@ nav :is(.settled-label, .snoozed-label) {
   margin-top: var(--row-gap);
 }
 .thread-list[inert] {
-  flex: 0 0 0;
+  height: 0;
   opacity: 0;
   visibility: hidden;
+}
+.thread-load-more {
+  width: 100%;
+  height: var(--row-height);
+  color: var(--muted);
+  outline-offset: -2px;
 }
 nav .working-label .label,
 .thread-row[data-status='working'] .thread-summary,

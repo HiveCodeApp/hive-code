@@ -154,7 +154,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await item('Pin').waitFor({ state: 'hidden' });
   await show();
-  await page.locator('#working-threads').dispatchEvent('scroll');
+  await page.getByRole('navigation', { name: 'Thread list' }).dispatchEvent('scroll');
   await item('Pin').waitFor({ state: 'hidden' });
   await show();
   await item('Pin').click();
@@ -193,6 +193,10 @@ try {
   await item('Write a new title').click();
   await page.getByText('Try another account.').waitFor();
   await page.getByRole('button', { name: 'Dismiss sidebar error' }).click();
+  await page.locator('.sidebar-error').waitFor({ state: 'detached' });
+  await page.evaluate(async () => {
+    await (document as Document & { activeViewTransition?: ViewTransition }).activeViewTransition?.finished;
+  });
   await link(first).press('Shift+F10');
   await press('s');
   await press('ArrowRight');

@@ -468,8 +468,8 @@ try {
         await new Promise(requestAnimationFrame);
         heights.push(list.getBoundingClientRect().height);
       }
-      if (!list.inert && getComputedStyle(list).overflowY !== 'auto')
-        throw Error('Expanded thread list did not restore scrolling');
+      if (getComputedStyle(list).overflowY === 'auto')
+        throw Error('Only the shared thread navigation should scroll');
       return heights;
     });
   await workingGroup.click();
