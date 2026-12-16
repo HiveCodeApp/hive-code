@@ -58,6 +58,8 @@ export const bundledExtensions: Manifest[] = [
     permissions: ['activity'],
     game: { template: 'pairs', pairs: 6, palette: 'mint', seed: 21601 },
   },
+  arcade('league', 'rush-league', 'Rush League', 'Dodge defenders, dunk and score touchdowns in Prime Time.'),
+  arcade('tokenwild', 'tokenwild', 'Tokenwild', 'Build a village, recruit bots and raid rival bases.'),
   {
     ...base,
     id: 'hive.parallel',

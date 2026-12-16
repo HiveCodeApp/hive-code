@@ -120,6 +120,17 @@ header .rush-launch {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
+@media (min-width: 681px) {
+  .rush-dialog[data-library='true']:not(.rush-window):has(.rush-grid button:nth-child(11)) .rush-play {
+    --gallery-height: min(572px, calc(100dvh - 154px));
+  }
+  .rush-dialog:not(.rush-window) .rush-grid:has(button:nth-child(11)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .rush-dialog:not(.rush-window) .rush-grid:has(button:nth-child(11)) button span {
+    aspect-ratio: 2.1;
+  }
+}
 @media (max-width: 680px) {
   .tool-dialog.rush-dialog {
     --gallery-height: min(145vw + 165px, calc(100dvh - 115px));
