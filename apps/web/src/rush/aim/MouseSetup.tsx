@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronUp, Mouse, X } from 'lucide-react';
-import { rawMouseOptIn } from '../pointer';
+import { hasRawMouseSetting } from '../pointer';
 import type { Match } from './play';
 import { mouseScale, validMouse } from './sensitivity';
 
@@ -132,7 +132,7 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
           {scale ? Number(scale.edpi.toFixed(3)) : '—'} eDPI <span>·</span>{' '}
           {scale?.cmPerTurn.toFixed(2) ?? '—'} cm/360°
         </output>
-        {rawMouseOptIn ? (
+        {hasRawMouseSetting ? (
           <>
             <div className="aim-setting-row">
               <label className="aim-link-dpi">
@@ -144,7 +144,9 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
                 Raw mouse input
               </label>
             </div>
-            <p>Enable to use Valorant sensitivity during drills. Press P or Esc to release the mouse.</p>
+            <p>
+              Raw input uses your Valorant sensitivity during drills. Press P or Esc to release the mouse.
+            </p>
           </>
         ) : (
           <p>Use your mouse’s actual DPI. Turn distance assumes raw mouse input.</p>

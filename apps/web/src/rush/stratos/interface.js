@@ -1,4 +1,4 @@
-import { rawMouseOptIn } from '../pointer';
+import { hasRawMouseSetting } from '../pointer';
 import { mouseScale, yaw as valorantYaw } from '../aim/sensitivity';
 
 export function gameUI(host, env) {
@@ -92,7 +92,7 @@ export function gameUI(host, env) {
   };
   const system = {
     direct: false,
-    rawMouse: false,
+    rawMouse: true,
     hiveDpi: '',
     skin: 0,
     cross: 2,
@@ -240,10 +240,10 @@ export function gameUI(host, env) {
   }
   function config(override) {
     const cfg = { ...save.settings, ...(override || modeConfig()) };
-    // A retry or challenge cannot opt into capture or restore an old sensitivity.
+    // Retries and challenges use the current mouse preferences.
     const { sens, profile, dpi, hiveDpi, rawMouse, direct, invert } = save.settings;
     Object.assign(cfg, { sens, profile, dpi, hiveDpi, rawMouse, direct, invert });
-    if (rawMouseOptIn) cfg.direct = rawMouse !== true;
+    if (hasRawMouseSetting) cfg.direct = rawMouse !== true;
     cfg.yaw = turnRate(cfg);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
@@ -546,7 +546,7 @@ export function gameUI(host, env) {
   }
   function settings() {
     draft = { ...save.settings };
-    const inputMode = rawMouseOptIn
+    const inputMode = hasRawMouseSetting
       ? field('rawMouse', 'Raw mouse input', 'checkbox')
       : field('direct', 'Direct cursor', 'checkbox');
     const mouse = [
@@ -581,7 +581,7 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>${rawMouseOptIn ? 'Enable raw mouse input to use your sensitivity during drills. Press P or Esc to release the mouse.' : 'Sensitivity applies to captured mouse movement. Press P to pause.'} Leave Hive DPI blank unless your mouse switches DPI outside the game.</p>
+ <p>${hasRawMouseSetting ? 'Raw mouse input uses your sensitivity during drills. Press P or Esc to release the mouse.' : 'Sensitivity applies to captured mouse movement. Press P to pause.'} Leave Hive DPI blank unless your mouse switches DPI outside the game.</p>
  <div class="spread" style="margin-top:calc(1.33 * var(--unit))">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}${action('Apply', 'apply', 'check')}</div>`,
       'settings',
     );
@@ -1241,8 +1241,9 @@ export function gameUI(host, env) {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (modal === 'pause') command('resume');
-      else if (modal) close();
+      // The browser can release pointer lock before the same Esc reaches us.
+      if (modal === 'pause') return;
+      if (modal) close();
       else if (screen !== 'home') render('home');
       return;
     }

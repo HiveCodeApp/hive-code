@@ -118,7 +118,7 @@ try {
   );
   await button(child, 'Stratos').click();
   await child.locator('[data-do="settings"]').click();
-  assert.equal(await child.getByLabel('Raw mouse input').isChecked(), false);
+  assert.equal(await child.getByLabel('Raw mouse input').isChecked(), true);
   await child.getByLabel('Sensitivity', { exact: true }).fill('0.32');
   await child.locator('[data-do="apply"]').click();
   await child.locator('#start').click();
