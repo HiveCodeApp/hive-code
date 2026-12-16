@@ -66,7 +66,8 @@ let host = await start();
 const { origin } = host.app;
 const browser = await chromium.launch({ args: ['--disable-gpu'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -128,6 +129,8 @@ try {
   assert.deepEqual(((await other.json()) as SavedSecrets).saved, []);
   await ask('/key file');
   await page.locator('dialog .key-saved').waitFor();
+  await button('Replace').click();
+  assert.ok(await key.evaluate((el) => document.activeElement === el));
   await button('Decline').click();
   await page.getByRole('paragraph').filter({ hasText: 'Key request declined.' }).waitFor();
   assert.ok(!(await page.content()).includes(marker));
@@ -163,6 +166,21 @@ try {
       .locator('.host-row', { hasText: name })
       .getByText(/Current|Running/)
       .waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+
+  // A second tab can identify the exact waiting thread and see the decision clear.
+  const observer = await context.newPage();
+  await observer.goto(origin + '/?project=' + kitchen);
+  const row = observer.locator('.thread-row[data-remote]', { hasText: '/approval' });
+  const signal = row.getByRole('img', { name: 'Needs approval' });
+  await signal.waitFor();
+  await button('Approve once').click();
+  await page.getByText('Approved once.', { exact: true }).first().waitFor();
+  await observer.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await signal.waitFor({ state: 'hidden' });
+  assert.ok(await row.isVisible());
+  await observer.close();
   assert.deepEqual(errors, []);
 } catch (error) {
   for (const context of browser.contexts())

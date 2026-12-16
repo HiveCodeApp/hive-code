@@ -85,7 +85,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await message.fill('/approval');
   await button('Send').click();
   await button('Review keys').waitFor();
-  await message.fill('sk-' + 'x'.repeat(30));
+  await message.fill('sk-proj-' + 'x1'.repeat(18));
   await button('Clear draft').click();
   assert.equal(await message.inputValue(), '');
   await shot(page, 'request');
@@ -111,6 +111,8 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.equal(answers, 1);
   await button('Settings').click();
   await button('Project context').click();
+  await button('Forget WEATHER_KEY').waitFor();
+  await shot(page, 'saved-keys');
   await button('Forget WEATHER_KEY').click();
   await button('Forget WEATHER_KEY').waitFor({ state: 'detached' });
   assert.equal(saved, false);
@@ -128,6 +130,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Review keys').click();
   await button('Save to .env').waitFor();
   await button('Replace').click();
+  assert.ok(await key.evaluate((el) => document.activeElement === el));
   assert.ok(await save.isHidden());
   assert.equal(await page.locator('dialog a').count(), 0);
   await shot(page, 'keys-mobile');
