@@ -175,8 +175,11 @@ importers:
       '@fontsource/anton':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/barlow':
+        specifier: 5.3.1
+        version: 5.3.1
       '@fontsource/barlow-condensed':
-        specifier: ^5.3.1
+        specifier: 5.3.1
         version: 5.3.1
       '@fontsource/lilita-one':
         specifier: 5.2.5
@@ -478,6 +481,9 @@ packages:
 
   '@fontsource/barlow-condensed@5.3.1':
     resolution: {integrity: sha512-SEowCWoitdlMlYn4zSME7DcmpLwU5KFOnoyetqwJ7FowreqvUlBVIF1vD4csKU8zEcRMOlcE8yBmf0nuJKXBrg==}
+
+  '@fontsource/barlow@5.3.1':
+    resolution: {integrity: sha512-DCT5hgbBgsoRyDKOyUfEppybRNfS8VNpyUSt6VhHmkqR1ZcFu4Iq+XJmXY+tnBnnRSDuACs0makE/TT04WMoaA==}
 
   '@fontsource/lilita-one@5.2.5':
     resolution: {integrity: sha512-TkBlCDDJtYz+2g4yC55ZfQsAdQkgCrPz2VZAA8L+KJputlXy2+TQ2s5qH2Kdx48BGg71RkWateCCHLUtltgEbw==}
@@ -1863,6 +1869,8 @@ snapshots:
   '@fontsource/anton@5.3.1': {}
 
   '@fontsource/barlow-condensed@5.3.1': {}
+
+  '@fontsource/barlow@5.3.1': {}
 
   '@fontsource/lilita-one@5.2.5': {}
 

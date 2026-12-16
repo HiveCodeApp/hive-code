@@ -52,6 +52,7 @@ export const bundledGame = z.strictObject({
     'rhythm',
     'league',
     'tokenwild',
+    'stratos',
   ]),
 });
 const game = z.strictObject({

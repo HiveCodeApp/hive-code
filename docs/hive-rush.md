@@ -9,6 +9,15 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - On the desktop, choose **Pop out Arcade** from the gallery. The gamepad then brings that window forward. The detached player has a private, temporary session. Closing it discards its progress and settings. It does not overwrite your inline game. Changing projects, hiding Hive in the tray or quitting also closes the window.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
+## Stratos
+
+Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge code** to play the same mix of settings and seed as a friend. Under **Playlists**, try the daily run, follow a circuit or build a custom sequence. Use the sliders beside **Start run** to edit a drill. Choose **Race against** for a live score difference against a simulated pace or your personal best.
+
+- Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
+- **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
+- Open **Settings** for a sensitivity scale, field of view, reticle, frame limit and direct cursor. The browser requests unadjusted mouse movement where supported and falls back to regular capture or direct aiming. The DPI value only changes the distance estimate.
+- **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
+
 ## Rush League
 
 Choose basketball or football and press Play. Move between lanes with Left and Right, jump with Space and slide with Down. Watch for timed sports moves. Press P to pause and adjust graphics quality. Docking keeps a paused run in browsers with state-preserving DOM moves. Other browsers keep the coins and high score when leaving a run.
@@ -204,6 +213,8 @@ After building, run `pnpm exec tsx tests/rush-browser.ts --league-tokenwild` to 
 Run `pnpm exec tsx --test tests/rooftop-rhythm.test.ts` for song rendering, timing, scoring, maps and agent instructions. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts --rhythm` for keyboard and touch play, motion, audio, local video storage, map changes and unsent drafts. It generates a short test video in memory and uses no live provider.
 
 Run `pnpm exec tsx --test --test-concurrency=2 tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts` for keyboard routes, ledge flight, falls, personal records, gate misses, timeouts, circuits, lock timing, Swarm Survival builds, Midway Magic scoring and the activity boundary. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts` with Playwright Chromium installed to exercise the local demo, search, all 32 course previews, switching, lock sweeps, puzzle completion, touch controls and approval handling. Run `pnpm exec tsx tests/rush-browser.ts --swarm` for a focused check of class selection, equipment previews and the inventory on desktop and mobile. Run `pnpm exec tsx tests/rush-browser.ts --midway` for a complete timed tour, including touch, pause, game switching, the scorecard and replay.
+
+Run `pnpm exec tsx tests/rush-browser.ts --stratos` after building to check the library, challenge codes, aiming, pause, docking, results, replay and simulated standings.
 
 Run `pnpm exec tsx tests/rush-browser.ts --aim` for Aim Relay mouse capture, helmet accuracy, pause and resume, tracking, touch, local records and replay.
 

@@ -79,7 +79,7 @@ Provide inspect, edit, pin, forget, disable and export controls. Record origin, 
 
 ## Play while agents work
 
-Open **Agent Arcade** to find **Floe Fox**, **Agent Roll**, **Signal Link**, **Lock Shift**, **Swarm Survival**, **Midway Magic**, **Aim Relay** and **Vault Tanks** in a searchable grid. Enable **Pulse Pairs** or install a [local game package](extensions.md) in Settings. In Agent Roll, the player guides a transparent ball with a robot pilot inside it. Roll through short, hand-designed AI-themed courses, collect tokens and reach the goal. Use momentum, ramps, narrow bridges and optional token routes to reward control. Make the ball’s rotation and the avatar’s movement easy to read. Use the running agents to vary the scenery and effects.
+Open **Agent Arcade** to find **Floe Fox**, **Agent Roll**, **Signal Link**, **Lock Shift**, **Swarm Survival**, **Midway Magic**, **Stratos**, **Aim Relay** and **Vault Tanks** in a searchable grid. Enable **Pulse Pairs** or install a [local game package](extensions.md) in Settings. In Agent Roll, the player guides a transparent ball with a robot pilot inside it. Roll through short, hand-designed AI-themed courses, collect tokens and reach the goal. Use momentum, ramps, narrow bridges and optional token routes to reward control. Make the ball’s rotation and the avatar’s movement easy to read. Use the running agents to vary the scenery and effects.
 
 Collectible tokens are game points only. They never consume, award or represent real account usage. Keep account names, prompts, paths and code out of the game. A player can fall, restart the current stage and finish a course even when the task is still running.
 

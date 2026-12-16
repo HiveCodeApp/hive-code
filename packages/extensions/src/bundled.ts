@@ -48,6 +48,7 @@ export const bundledExtensions: Manifest[] = [
   arcade('lock', 'lock-shift', 'Lock Shift', 'Time your taps to open the lock.'),
   arcade('survival', 'swarm-survival', 'Swarm Survival', 'Dodge waves of drones and upgrade your robot.'),
   arcade('midway', 'midway-magic', 'Midway Magic', 'Aim for a high score across three carnival games.'),
+  arcade('stratos', 'stratos', 'Stratos', 'Play 24 aim drills, build playlists and review your runs in 3D.'),
   arcade('aim', 'aim-relay', 'Aim Relay', 'Practice quick hits and steady tracking.'),
   {
     ...base,

@@ -266,7 +266,7 @@ test('a permission increase stops the game, and disabling it leaves a live demo 
 test('optional games and the limited hardware sample follow their own grants', async (ctx) => {
   const host = await fixture(ctx);
   const initial = (await host.state()).extensions!;
-  assert.equal(initial.games.length, 11);
+  assert.equal(initial.games.length, 12);
   assert.deepEqual(initial.games.find((game) => game.id === 'hive.rush-league')?.game, {
     template: 'bundled',
     game: 'league',
@@ -274,6 +274,10 @@ test('optional games and the limited hardware sample follow their own grants', a
   assert.deepEqual(initial.games.find((game) => game.id === 'hive.tokenwild')?.game, {
     template: 'bundled',
     game: 'tokenwild',
+  });
+  assert.deepEqual(initial.games.find((game) => game.id === 'hive.stratos')?.game, {
+    template: 'bundled',
+    game: 'stratos',
   });
   assert.deepEqual(initial.games.find((game) => game.id === 'hive.rooftop-rhythm')?.game, {
     template: 'bundled',
@@ -291,7 +295,7 @@ test('optional games and the limited hardware sample follow their own grants', a
   assert.equal(initial.sample, undefined);
   await host.library({ kind: 'enable', id: pulse, revision: 0, grants: ['activity'] });
   const arcade = (await host.state()).extensions!;
-  assert.equal(arcade.games.length, 12);
+  assert.equal(arcade.games.length, 13);
   assert.equal(arcade.games.find((g) => g.id === pulse)?.activity, true);
   assert.equal(arcade.sample, undefined);
   await host.request('extensions', { kind: 'enable', id: planner, revision: 1, grants: ['activity'] }, 409);

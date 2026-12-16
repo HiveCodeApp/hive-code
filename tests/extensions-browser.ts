@@ -140,7 +140,7 @@ try {
   const icons = await settings
     .locator('.plug-summary [data-art]')
     .evaluateAll((items) => items.map((item) => getComputedStyle(item).backgroundImage));
-  assert.equal(new Set(icons).size, 12, 'all built-in games, including Pulse Pairs, have distinct icons');
+  assert.equal(new Set(icons).size, 13, 'all built-in games, including Pulse Pairs, have distinct icons');
   assert.ok(icons.every((icon) => icon.startsWith('url(')));
   await page.waitForTimeout(300);
   await shot(page, 'library');
