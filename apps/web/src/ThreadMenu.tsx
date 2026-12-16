@@ -1,3 +1,4 @@
+import { projectDesktop } from './api';
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -386,7 +387,7 @@ export function ThreadMenu({
   const items: Item[] = [];
   if ('project' in thread) {
     items.push({
-      label: 'Open in ' + projects.find((p) => p.id === thread.project)?.name,
+      label: thread.copy ? 'Open chat' : 'Open in ' + projects.find((p) => p.id === thread.project)?.name,
       icon: Folder,
       run: open,
       disabled,
@@ -414,7 +415,7 @@ export function ThreadMenu({
       ],
     });
     const destinations = projects.filter((p) => !p.current && p.id !== scratchProject);
-    if (window.hiveDesktop?.moveThread && destinations.length)
+    if (projectDesktop?.moveThread && destinations.length)
       items.push({
         label: 'Move to project',
         icon: FolderInput,

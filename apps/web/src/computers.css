@@ -1,0 +1,146 @@
+.computer-toggle div {
+  flex: 1;
+}
+.computer-list button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 9px;
+  gap: 10px;
+  font-size: 12px;
+}
+.computer-list button[aria-current] {
+  background: var(--inset);
+}
+.computer-list div {
+  min-width: 0;
+  flex: 1;
+}
+.computer-list strong {
+  overflow-wrap: anywhere;
+}
+.computer-list small {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.computer-list em,
+.computer-entry em {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--accent-text);
+  font-style: normal;
+}
+.computer-list em {
+  margin-left: 7px;
+}
+.computer-list button:has(+ button:last-child) {
+  margin-top: 6px;
+}
+.computer-settings,
+.computer-form {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.computer-settings p {
+  margin: 0;
+  color: var(--muted);
+}
+.computer-entry {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.computer-heading,
+.computer-actions,
+.copy-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.computer-heading {
+  gap: 11px;
+}
+.computer-heading > span:last-child:not(.machine-icon) {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-entry fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.computer-entry fieldset:has(.computer-actions:empty) {
+  display: none;
+}
+.computer-actions button:not(.gold) {
+  border: 1px solid var(--line);
+}
+.computer-form {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.computer-form label {
+  display: block;
+  font-weight: 550;
+}
+.computer-form input:not([type='checkbox']),
+.computer-form code {
+  display: block;
+  margin-top: 5px;
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+  border-radius: 8px;
+  width: 100%;
+  background: var(--paper);
+  font-weight: 400;
+}
+.computer-form code {
+  font: 12px var(--mono);
+  user-select: all;
+}
+.computer-form input[type='checkbox'] {
+  margin: 0 5px 0 0;
+  accent-color: var(--graph);
+  vertical-align: middle;
+}
+.computer-form span,
+.copy-caption {
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-settings [role='alert'],
+.computer-form [role='alert'] {
+  color: var(--accent-text);
+}
+.compact-computer {
+  max-width: 31%;
+  font-size: 11px;
+  gap: 4px;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.copy-reader.conversation {
+  --composer-height: 0px;
+}
+.copy-caption {
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.copy-caption button {
+  max-width: 100%;
+}
+.copy-header > span {
+  flex: 1;
+}
