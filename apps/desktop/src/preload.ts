@@ -25,22 +25,6 @@ if (windows) {
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));
   });
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (
-        !e.ctrlKey ||
-        e.altKey ||
-        e.shiftKey ||
-        e.code !== 'Backquote' ||
-        document.querySelector('dialog[open]')
-      )
-        return;
-      e.preventDefault();
-      if (!e.repeat) ipcRenderer.send('hive:terminal');
-    },
-    true,
-  );
   document.addEventListener(
     'beforetoggle',
     (e) => {
@@ -75,6 +59,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   ...(windows
     ? {
         terminal: () => ipcRenderer.send('hive:terminal'),
+        terminalShortcut: (keys: string[]) => ipcRenderer.send('hive:terminal-shortcut', keys),
         background: (next?: import('../../../packages/contracts/src/updates.ts').DesktopSettings) =>
           ipcRenderer.invoke('hive:background', next),
       }

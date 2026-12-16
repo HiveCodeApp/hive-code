@@ -313,7 +313,7 @@ export function VoiceSetting({ state }: { state: Snapshot }) {
             text={
               failed
                 ? 'Could not save the recording preference.'
-                : 'Stop after about two seconds of silence and keep the text as a draft. Tap or hold Ctrl / ⌘ + Shift + D to dictate.'
+                : 'Stop after about two seconds of silence and keep the text as a draft. Choose Send while recording to skip review.'
             }
           />
         </p>

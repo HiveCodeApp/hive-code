@@ -10,6 +10,7 @@ import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
 import { terminalDock } from './terminal.ts';
+import { isShortcut, shortcutStart } from '../../../packages/contracts/src/shortcut-keys.ts';
 import { download, latest, openUrl } from './feed.ts';
 import { latestPreview, newest, openPreview } from './preview.ts';
 import { prepareInstall } from './install.ts';
@@ -619,6 +620,10 @@ async function start() {
   });
   if (process.platform === 'win32' && process.arch === 'x64') {
     dock = terminalDock(win, folder, app.getPath('userData'), isDark);
+    ipcMain.on('hive:terminal-shortcut', (event, keys) => {
+      if (trusted(event) && isShortcut(keys) && (!keys.length || shortcutStart(keys[0])))
+        dock?.shortcut(keys);
+    });
     ipcMain.on('hive:terminal', (event) => {
       if (trusted(event) && service && !switching) {
         void dock
@@ -735,7 +740,6 @@ async function start() {
         submenu: [
           {
             label: 'Open project…',
-            accelerator: 'CmdOrCtrl+O',
             click: () => win?.webContents.send('hive:show-projects'),
           },
           { role: 'close' },

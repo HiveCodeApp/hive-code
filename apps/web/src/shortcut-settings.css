@@ -1,0 +1,178 @@
+﻿.shortcut-hint {
+  display: grid;
+  max-width: 46%;
+  min-width: 0;
+}
+.settings-search .shortcut-hint kbd,
+.shortcut-hint button {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+.settings-search .shortcut-hint kbd {
+  width: auto;
+  min-width: 21px;
+  max-width: 100%;
+  padding-inline: 5px;
+  font-size: 11px;
+}
+.shortcut-hint .shortcut-text,
+.shortcut-hint .shortcut-text > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.shortcut-hint kbd[aria-hidden='true'],
+.shortcut-hint button[inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+.settings-item:has(> :is(.shortcut-row, .shortcut-fixed)) {
+  padding: 5px 8px;
+}
+.shortcut-action,
+.shortcut-fixed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  padding: 9px 11px;
+  font-size: 13px;
+  text-align: left;
+}
+.shortcut-action > span,
+.shortcut-fixed {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.shortcut-action > span {
+  max-width: 46%;
+  margin-right: auto;
+}
+.shortcut-action small {
+  display: block;
+  margin-top: 3px;
+}
+.shortcut-action svg {
+  color: var(--muted);
+}
+.shortcut-row[data-shortcut-editing] .shortcut-action {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+.shortcut-row[data-shortcut-editing] svg {
+  color: var(--accent-text);
+}
+.shortcut-action kbd,
+.shortcut-fixed kbd {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font: 12px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+  text-align: right;
+  min-width: 0;
+}
+.shortcut-fixed kbd {
+  flex: none;
+}
+.shortcut-panel {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.shortcut-panel[inert] {
+  opacity: 0;
+  grid-template-rows: 0fr;
+}
+.shortcut-panel > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.shortcut-panel [role='status'] {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 10px 11px;
+}
+.shortcut-panel [role='status'].danger {
+  color: #ad432b;
+}
+[data-theme='dark'] .shortcut-panel [role='status'].danger {
+  color: #ffa28d;
+}
+.shortcut-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 10px 7px;
+}
+.shortcut-tools button {
+  overflow-wrap: anywhere;
+}
+.shortcut-tools button:nth-child(2) {
+  margin-right: auto;
+}
+.shortcut-tools button.shortcut-save,
+.shortcut-tools button.shortcut-save:hover:not(:disabled) {
+  color: #302006;
+  background: var(--amber);
+}
+.shortcut-text {
+  display: grid;
+  position: relative;
+}
+.shortcut-text [aria-hidden] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+@media (width <= 480px) {
+  .shortcut-action {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+  .shortcut-action > span {
+    max-width: none;
+  }
+  .shortcut-action kbd {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: start;
+    max-width: 100%;
+    text-align: left;
+  }
+  .shortcut-fixed {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shortcut-panel {
+    transition:
+      grid-template-rows 220ms ease,
+      opacity 170ms ease;
+  }
+  .shortcut-row button,
+  .shortcut-hint > *,
+  .shortcut-row svg {
+    transition:
+      background-color 160ms ease-out,
+      color 160ms ease-out,
+      opacity 160ms ease-out;
+  }
+  .shortcut-text > span {
+    animation: shortcut-fade 160ms ease-out;
+  }
+  .shortcut-text [aria-hidden] {
+    animation: shortcut-fade 140ms ease-out reverse both;
+  }
+}
+@keyframes shortcut-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

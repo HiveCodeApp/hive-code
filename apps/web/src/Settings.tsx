@@ -5,6 +5,8 @@ import { ProfilesSetting } from './ProfilesSetting';
 import { MemorySetting } from './MemorySetting';
 import { NoticesSetting } from './NoticesSetting';
 import { VoiceSetting } from './VoiceSetting';
+import { shortcutSections, ShortcutHint } from './ShortcutSettings';
+import { useShortcuts } from './shortcuts';
 import { TaskPreferencesSetting } from './TaskPreferences';
 import { Dropdown } from './Dropdown';
 import { SpecialistSetting } from './SpecialistSetting';
@@ -38,6 +40,7 @@ import {
   ExternalLink,
   GitFork,
   HardDrive,
+  Keyboard,
   MicOff,
   Monitor,
   Moon,
@@ -48,7 +51,6 @@ import {
   SlidersHorizontal,
   Sun,
   UsersRound,
-  X,
   Zap,
 } from 'lucide-react';
 import type { CoordinationSettings } from '../../../packages/contracts/src/coordination.ts';
@@ -65,6 +67,7 @@ import './settings.css';
 const categories = {
   General: SlidersHorizontal,
   Theme: Palette,
+  'Keyboard shortcuts': Keyboard,
   Providers: UsersRound,
   Models: Boxes,
   'Project context': BookOpenText,
@@ -79,7 +82,7 @@ type Section = {
   category: Category;
   also?: Category;
   title?: string;
-  items: { keywords: string; control: ReactNode }[];
+  items: { keywords: string; control: ReactNode; binding?: string }[];
 };
 
 // Load editors only on first use, then retain drafts and pairing progress across searches.
@@ -364,6 +367,7 @@ export function SettingsModal({
   );
   const [query, setQuery] = useState(library ? 'agent library' : '');
   const search = useRef<HTMLInputElement>(null);
+  const bindings = useShortcuts();
   const accountBack = useRef<() => boolean>(null);
   const results = useRef<HTMLDivElement>(null);
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -395,21 +399,6 @@ export function SettingsModal({
   useLayoutEffect(() => {
     results.current?.scrollTo(0, 0);
   }, [category, query]);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented)
-        return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest('input, textarea, [role="combobox"], [contenteditable]')
-      )
-        return;
-      event.preventDefault();
-      search.current?.focus();
-    };
-    document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
-  }, []);
 
   const [checkingWindow, setCheckingWindow] = useState(false);
   const busy =
@@ -423,6 +412,7 @@ export function SettingsModal({
     state.encoder === 'testing' ||
     isMeasuring(state.render);
   const sections: Section[] = [
+    ...shortcutSections(bindings),
     {
       category: 'Theme',
       title: 'Appearance',
@@ -879,7 +869,9 @@ export function SettingsModal({
   ];
   const groups = sections.map((section) => {
     const items = section.items.map((item) => {
-      const text = [section.category, section.also, section.title, item.keywords].join(' ').toLowerCase();
+      const text = [section.category, section.also, section.title, item.keywords, item.binding]
+        .join(' ')
+        .toLowerCase();
       const visible =
         !!item.control &&
         (searching
@@ -931,13 +923,7 @@ export function SettingsModal({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {query ? (
-            <button aria-label="Clear search" onClick={clearSearch}>
-              <X size={15} />
-            </button>
-          ) : (
-            <kbd>/</kbd>
-          )}
+          <ShortcutHint keys={bindings.searchSettings} searching={!!query} clear={clearSearch} />
         </div>
         <div className="settings-categories" role="navigation" aria-label="Settings categories">
           {Object.entries(categories).map(([name, Icon]) => (
@@ -963,7 +949,7 @@ export function SettingsModal({
             </div>
           )}
           {groups.map((group) => (
-            <section key={group.title ?? group.category} hidden={!group.visible}>
+            <section key={group.category + group.title} hidden={!group.visible}>
               {group.title && (
                 <h3>
                   {searching && <span>{group.category} / </span>}

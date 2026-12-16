@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { input, projectShell, runConsole } from './terminal-runtime.ts';
 import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
+import { defaultTerminal } from '../../../packages/contracts/src/shortcut-keys.ts';
 
 type Panel = {
   view: WebContentsView;
@@ -21,11 +22,12 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     progress = 0,
     timer: NodeJS.Timeout | undefined;
   const closing = new Set<Promise<void>>();
+  let shortcut = defaultTerminal;
   const send = (panel: Panel, event: object) => {
     if (!panel.view.webContents.isDestroyed()) panel.view.webContents.send('console:event', event);
   };
   function state(panel: Panel) {
-    send(panel, { kind: 'state', dark, title: panel.title, login: panel.login });
+    send(panel, { kind: 'state', dark, title: panel.title, login: panel.login, shortcut });
   }
   function layout() {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return;
@@ -173,6 +175,11 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
   return {
     busy,
     hide,
+    shortcut(keys: string[]) {
+      shortcut = keys;
+      if (shell) state(shell);
+      if (login) state(login);
+    },
     theme(value: boolean) {
       dark = value;
       if (shell) state(shell);

@@ -40,6 +40,7 @@ export interface DesktopBridge {
   // Only a dirty flag crosses to the main process, never draft text.
   draftsChanged?(dirty: boolean): void;
   terminal?(): void;
+  terminalShortcut?(keys: string[]): void;
   background?(next?: DesktopSettings): Promise<DesktopSettings>;
   customTitle?: boolean;
   appearance?(dark: boolean): void;
