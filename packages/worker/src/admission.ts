@@ -43,16 +43,17 @@ function usable(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
-export type AdmissionWarning = { kind: 'cpu' | 'recovery'; reason: string };
+// Soft limits a person can override for one selected turn. Everything else is a hard block.
+export type AdmissionWarning = { kind: 'cpu' | 'recovery' | 'limit'; reason: string };
 type Block = string | AdmissionWarning | null;
 
 function message(block: Block): string | null {
   return block && typeof block === 'object' ? block.reason : block;
 }
 
-function slotBlock(active: number, limit: number): string | null {
+function slotBlock(active: number, limit: number): Block {
   if (!Number.isInteger(limit) || limit < 1) return `job limit ${limit} admits nothing`;
-  if (active >= limit) return `job limit reached: ${active} of ${limit} running`;
+  if (active >= limit) return { kind: 'limit', reason: `job limit reached: ${active} of ${limit} running` };
   return null;
 }
 
@@ -68,7 +69,7 @@ export function admission(
   policy: Partial<AdmissionPolicy> = {},
   now: number = Date.now(),
 ): string | null {
-  return slotBlock(active, limit) ?? message(resourceBlock(sample, policy, now));
+  return message(slotBlock(active, limit)) ?? message(resourceBlock(sample, policy, now));
 }
 
 function resourceBlock(sample: HostSample, policy: Partial<AdmissionPolicy>, now: number): Block {
@@ -152,8 +153,13 @@ export class AdmissionGate {
     return message(this.assess(sample, active, now));
   }
 
-  /** Only CPU load and recovery can be overridden, and only with a free slot. */
+  /**
+   * Only the job limit, CPU load and recovery can be overridden. A CPU or recovery
+   * warning is reported ahead of a full job limit, so overriding it starts the turn.
+   */
   assess(sample: HostSample, active: number, now: number = Date.now()): Block {
+    const slots = slotBlock(active, this.limit);
+    if (typeof slots === 'string') return slots;
     // Judge resources alone first so the job limit cannot hide pressure.
     const pressure = resourceBlock(sample, this.policy, now);
     if (pressure !== null) {
@@ -161,7 +167,7 @@ export class AdmissionGate {
       this.clearSince = null;
       this.clearCount = 0;
       this.lastSampleAt = sample.sampledAt;
-      return typeof pressure === 'string' ? pressure : (slotBlock(active, this.limit) ?? pressure);
+      return pressure;
     }
 
     if (this.recovering) {
@@ -172,16 +178,14 @@ export class AdmissionGate {
       }
       const span = sample.sampledAt - (this.clearSince ?? sample.sampledAt);
       if (this.clearCount < this.recoverySamples || span < this.recoveryMs) {
-        return (
-          slotBlock(active, this.limit) ?? {
-            kind: 'recovery',
-            reason: `recovering from pressure: ${this.clearCount} of ${this.recoverySamples} clear samples over ${Math.round(span / 1000)}s of ${Math.round(this.recoveryMs / 1000)}s`,
-          }
-        );
+        return {
+          kind: 'recovery',
+          reason: `recovering from pressure: ${this.clearCount} of ${this.recoverySamples} clear samples over ${Math.round(span / 1000)}s of ${Math.round(this.recoveryMs / 1000)}s`,
+        };
       }
       this.recovering = false;
     }
 
-    return slotBlock(active, this.limit);
+    return slots;
   }
 }

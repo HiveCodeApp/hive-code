@@ -79,7 +79,7 @@ function stays(over: Partial<Input>, label: string) {
   assert.deepEqual([result.peer, result.code], [null, undefined], label);
 }
 
-test('a usable machine gives up a measured build or test only when faster routing is enabled', () => {
+test('a usable machine never gives up a CPU build or test, however much faster a worker measured', () => {
   assert.equal(placeTask(base).peer, null);
   stays({ preferFaster: false }, 'disabled');
   stays({ compute: 'cpu' }, 'explicit CPU');
@@ -89,10 +89,16 @@ test('a usable machine gives up a measured build or test only when faster routin
     ['Run the unit tests', tests],
   ]) {
     const result = place({ prompt, durations: history(key), scopes: { [peer]: 'build-test' } });
-    assert.deepEqual([result.peer, result.code], [peer, grant.code], prompt);
-    assert.doesNotMatch(result.reason, /cannot run|lacks capacity|private-worker|abcdef123456|AAAA|demo:/i);
+    assert.deepEqual([result.peer, result.code], [null, undefined], prompt);
+    assert.match(result.reason, /Only GPU work/);
   }
 });
+
+const render: Partial<Input> = {
+  prompt: 'Render the preview frames',
+  scopes: { [peer]: 'gpu' },
+  durations: history(cpu, gpu),
+};
 
 test('the slower end of worker times and current setup must each clear the fastest local time', () => {
   // Worker durations already include setup. A new setup estimate can raise the floor once.
@@ -105,8 +111,9 @@ test('the slower end of worker times and current setup must each clear the faste
     const costs = { [peer]: { samples: 4, successRate: 0.75, overheadMs } };
     const decide = (lowMs: number) =>
       place({
+        ...render,
         costs,
-        durations: { local: { [build]: range(lowMs, 60_000) }, [peer]: { [build]: range(1000, highMs) } },
+        durations: { local: { [cpu]: range(lowMs, 60_000) }, [peer]: { [gpu]: range(1000, highMs) } },
       }).peer;
     const label = JSON.stringify({ highMs, overheadMs });
     assert.equal(decide(threshold), null, label);
@@ -164,21 +171,16 @@ test('prior wins never replace project permission, a current grant or an idle wo
 test('each worker must qualify under its own project rule and timing history', () => {
   const code = 'bbbbbbbbbbbb';
   const candidates: Partial<Input> = {
+    ...render,
     machines: [worker(), { ...worker({ taskGrant: { ...grant, code } }), id: other }],
     costs: { [peer]: link, [other]: link },
-    scopes: { [peer]: 'gpu', [other]: 'build-test' },
+    scopes: { [peer]: 'required', [other]: 'gpu' },
   };
   stays(candidates, 'only the excluded worker has measurements');
-  const durations = { ...history(build), [other]: { [build]: range(20_000, 25_000) } };
+  const durations = { ...history(cpu, gpu), [other]: { [gpu]: range(20_000, 25_000) } };
   const result = place({ ...candidates, durations });
   assert.deepEqual([result.peer, result.code], [other, code]);
 });
-
-const render: Partial<Input> = {
-  prompt: 'Render the preview frames',
-  scopes: { [peer]: 'gpu' },
-  durations: history(cpu, gpu),
-};
 
 test('a GPU worker can beat local CPU fallback only under each machine’s actual compute mode', () => {
   assert.equal(place(render).peer, peer);
@@ -225,30 +227,38 @@ test('a worker with a separate project interpreter cannot rely on host PyTorch p
 
 test('a task that cannot run locally still uses the ordinary automatic route', () => {
   const unmeasured = { durations: undefined, costs: undefined };
-  assert.equal(place({ ...unmeasured, local: { ...local, cpuPercent: 95 } }).peer, peer);
+  assert.equal(place({ ...render, ...unmeasured, local: { ...local, cpuPercent: 95 } }).peer, peer);
+  // CPU work stays even when this machine is busy.
+  stays({ ...unmeasured, local: { ...local, cpuPercent: 95 } }, 'busy CPU build');
   const machines = [worker({ runtime: undefined })];
   assert.equal(place({ ...render, ...unmeasured, compute: 'gpu', machines }).peer, peer);
 });
 
 test('a worker must support the measured route and still save time as connection setup progresses', () => {
-  stays({ machines: [worker({ taskGrant: { ...grant, measuredRouting: undefined } })] }, 'older worker');
-  const durations = { local: { [build]: range(14000, 15000) }, [peer]: { [build]: fast } };
-  assert.equal(place({ durations, connectingMs: 900 }).peer, peer);
+  stays(
+    { ...render, machines: [worker({ taskGrant: { ...grant, measuredRouting: undefined } })] },
+    'older worker',
+  );
+  const durations: Input['durations'] = { local: { [cpu]: range(14000, 15000) }, [peer]: { [gpu]: fast } };
+  assert.equal(place({ ...render, durations, connectingMs: 900 }).peer, peer);
   for (const elapsed of [2500, 31000, NaN, -100])
-    stays({ durations, connectingMs: elapsed }, 'setup overrun or unreliable clock');
+    stays({ ...render, durations, connectingMs: elapsed }, 'setup overrun or unreliable clock');
 });
 
 test('explicit local, CPU, system Python and device instructions survive both routing paths', () => {
   for (const prompt of [
-    'Build the app on CPU only',
-    'Build the app locally',
-    'Build the app on this computer',
-    'Build the app. Do not offload it.',
-    'Build the app using system Python',
+    'Render the preview frames on CPU only',
+    'Render the preview frames locally',
+    'Render the preview frames on this computer',
+    'Render the preview frames. Do not offload it.',
+    'Render the preview frames using system Python',
     'GPU_DEVICE_ORDINAL=1 python train.py --device cuda',
   ]) {
-    stays({ prompt }, prompt);
-    stays({ prompt, local: { ...local, cpuPercent: 98 } }, prompt);
+    stays({ ...render, prompt }, prompt);
+    stays({ ...render, prompt, local: { ...local, cpuPercent: 98 } }, prompt);
   }
-  assert.equal(place({ prompt: 'Build the app with the local dependencies' }).peer, peer);
+  assert.equal(
+    place({ ...render, prompt: 'Render the preview frames with the local dependencies' }).peer,
+    peer,
+  );
 });

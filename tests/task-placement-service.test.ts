@@ -301,31 +301,18 @@ async function deliver(h: Pair, send: Awaited<ReturnType<Pair['arm']>>, route: T
   return record;
 }
 
-test('a measured CPU task moves only with a current offer and faster routing enabled', async (t) => {
+test('a measured CPU task never moves automatically, even with faster routing enabled', async (t) => {
   const h = setup(t, { gpus: [] });
   const prompt = 'Run the unit tests for the sum of squares from 1 to 100';
-  h.worker.controls.answer = () => {
-    let sum = 0;
-    for (let i = 1; i <= 100; i++) sum += i * i;
-    return String(sum);
-  };
   await measure(h, prompt, 'cpu');
   await h.scope('all', 'build-test');
   const send = await h.arm(prompt, 'auto');
-  h.sender.controls.preferFaster = false;
   await assert.rejects(h.sender.request(send), /Placement changed/);
-  h.sender.controls.preferFaster = true;
   await assert.rejects(h.sender.request({ ...send, compute: 'cpu' }), /Placement changed/);
-  const record = await deliver(h, send, { faster: 'cpu' });
-  assert.deepEqual(
-    record.messages.filter((m) => m.role === 'assistant').map((m) => m.text),
-    ['338350'],
-  );
-  assert.equal(h.placement().durations?.[h.peer]?.['demo:test:cpu:any:plain'].samples, 4);
-
-  const stale = await h.arm(prompt, 'auto');
-  h.shared.advance = 31_000;
-  await assert.rejects(h.sender.request(stale), /Placement changed/);
+  assert.equal(h.worker.prompts.length, 3);
+  // A manual send still reaches the worker.
+  await h.sender.request({ ...send, automatic: undefined });
+  await until(() => h.sender.phase() === 'done' && h.worker.phase() === 'done', 'manual send');
   assert.equal(h.worker.prompts.length, 4);
 });
 
@@ -354,16 +341,11 @@ test('a measured GPU win over local CPU is rechecked while connecting and before
   assert.deepEqual(h.placement(), previous);
 });
 
-test('a measured CPU route cannot silently switch to a newly available GPU', async (t) => {
+test('GPU work never moves automatically to a worker that would run it on the CPU', async (t) => {
   const h = setup(t, { gpus: [] });
   await measure(h, PROMPT, 'cpu');
   const previous = h.placement();
-  h.worker.controls.beforeConfirm = () => {
-    h.worker.host.gpus = [card];
-  };
-  await h.sender.request(await h.arm(PROMPT, 'auto'));
-  await until(() => h.sender.phase() === 'failed' && h.worker.phase() === 'failed', 'compute changed');
-  assert.equal(h.worker.host.gpus.length, 1);
+  await assert.rejects(h.sender.request(await h.arm(PROMPT, 'auto')), /Placement changed/);
   assert.equal(h.worker.prompts.length, 3);
   assert.deepEqual(h.placement(), previous);
 });
@@ -805,15 +787,4 @@ test('only a completed first local turn contributes its own project timing', asy
   assert.equal(h.placement().durations, undefined);
   await h.sender.reopen();
   assert.deepEqual(h.placement().durations, durations);
-});
-
-test('a measured CPU move stops before the prompt if a local GPU becomes free during connection', async (t) => {
-  const h = setup(t, { gpus: [] });
-  await measure(h, PROMPT, 'cpu');
-  await h.sender.request(await h.arm(PROMPT, 'auto'));
-  h.sender.host.gpus = [card];
-  await until(() => h.sender.phase() === 'failed' && h.worker.phase() === 'failed', 'local capacity changed');
-  assert.match(h.sender.service.state()!.message, /time advantage/);
-  assert.equal(h.worker.prompts.length, 3);
-  assert.equal(h.placement().costs[h.peer].samples, 3);
 });

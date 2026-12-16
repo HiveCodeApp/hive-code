@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   Play,
   FastForward,
-  RefreshCw,
   Archive,
   CircleCheck,
   CirclePause,
@@ -103,7 +102,7 @@ export function ThreadStatus({ thread }: { thread: Thread }) {
   return (
     <span className={'thread-status ' + tone} data-tip={description}>
       {state === 'waitingForThread' && <span aria-hidden>Waiting</span>}
-      {state === 'queued' && <span aria-hidden>{thread.queue[0]?.priority ? 'Priority' : 'Queued'}</span>}
+      {state === 'queued' && <span aria-hidden>Queued</span>}
       {state === 'running' && thread.active && (
         <Elapsed key={thread.active.id} start={thread.active.startedAt} />
       )}
@@ -208,23 +207,22 @@ export function QueueStatus({
   const first = thread?.status === 'queued' ? thread.queue[0] : undefined;
   const reason = first && (paused || (checkingAccounts ? 'Checking saved accounts…' : thread?.reason));
   // Keep just the displayed fields while the notification closes, never the queued prompt.
-  const [last, setLast] = useState<{ id: string; at?: number; priority?: boolean; reason?: string }>();
+  const [last, setLast] = useState<{ id: string; at?: number; reason?: string }>();
   const id = first?.id;
   const at = first?.continuation ? undefined : first?.at;
-  const priority = first?.priority;
   useEffect(() => {
     if (id) {
-      setLast({ id, at, priority, reason });
+      setLast({ id, at, reason });
       return;
     }
     const timer = window.setTimeout(() => setLast(undefined), 200);
     return () => window.clearTimeout(timer);
-  }, [id, at, priority, reason]);
-  const shown = id ? { id, at, priority, reason } : last;
+  }, [id, at, reason]);
+  const shown = id ? { id, at, reason } : last;
   if (!shown) return null;
   const { detail, override, progress } = queueNotice(shown.reason);
   const Icon = override === 'cpu' ? Cpu : Clock3;
-  const Action = override ? FastForward : shown.priority ? RefreshCw : Play;
+  const Action = override ? FastForward : Play;
   return (
     <div className="queue-collapse" hidden={!first} inert={!first || checkingAccounts}>
       {/* The wrapper fades and collapses on exit. Removing a captured child
@@ -248,11 +246,7 @@ export function QueueStatus({
           </div>
           <div className="queue-copy">
             <strong>
-              {shown.at === undefined
-                ? 'Resuming after update'
-                : shown.priority
-                  ? 'Queued with priority'
-                  : 'Queued'}
+              {shown.at === undefined ? 'Resuming after update' : 'Queued'}
               {shown.at !== undefined && <Elapsed key={shown.id} start={shown.at} />}
             </strong>
             <div role="status">{detail}</div>
@@ -260,19 +254,19 @@ export function QueueStatus({
           <div className="queue-controls">
             {resume?.hardware}
             <button
-              className={override || !shown.priority ? 'queue-start gold' : 'queue-start'}
+              className="queue-start gold"
               disabled={disabled}
               data-tip={
                 override === 'cpu'
                   ? 'Start this message despite high CPU usage'
                   : override === 'recovery'
                     ? 'Skip the recovery wait for this message only'
-                    : 'Check now and give this turn priority for the next available slot'
+                    : 'Start this message now without waiting for a free slot'
               }
               onClick={() => start(shown.id, override)}
             >
               <Action size={14} aria-hidden />
-              {override ? 'Start anyway' : shown.priority ? 'Check again' : 'Start now'}
+              {override ? 'Start anyway' : 'Start now'}
             </button>
             {resume?.remove}
           </div>

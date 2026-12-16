@@ -175,7 +175,7 @@ Independent threads can run together in the same project. In a Git project each 
 
 In scratch, each new Codex or Claude thread gets its own folder under `<HIVE_HOME>/scratch/<thread-id>`. Follow-ups and reviewers reuse that folder. Older chats keep their original shared scratch folder. Threads sharing files can overwrite each other's changes. Keep overlapping edits in separate Git worktrees, which is where new threads in a Git project start.
 
-Open a queued thread to see the wait time and reason in the upper-left corner of the chat. **Start now** immediately checks the first queued message and gives it priority for the next available slot. Choose **Start anyway** to run that message while the CPU is busy or skip the recovery wait. This can slow other work. Memory, disk, account, hardware, project and capacity checks still apply. Hive keeps retrying automatically. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above a queued message to send it into a running turn or end a wait for another thread and run that message first.
+Open a queued thread to see the wait time and reason in the upper-left corner of the chat. **Start now** runs the first queued message right away, even when every slot is in use. Choose **Start anyway** to run that message while the CPU is busy or skip the recovery wait. Either can slow other work. Memory, disk, account, hardware and project checks still apply. Hive keeps retrying automatically. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above a queued message to send it into a running turn or end a wait for another thread and run that message first.
 
 ## Trust boundary
 

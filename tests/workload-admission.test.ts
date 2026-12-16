@@ -207,45 +207,48 @@ test('an explicit GPU assignment consumes a heavy slot even for a general prompt
 });
 
 for (const chatMode of ['swarm', 'zerg'] as const)
-  test(chatMode + ' workers and Start now share the same heavy slots across providers', async (ctx) => {
-    const h = harness(ctx);
-    const active = h.create('Compile the dependencies');
-    await h.tick();
-    const lead = h.cmd({
-      kind: 'create',
-      provider: 'codex',
-      model: 'lead',
-      prompt: 'Run the project tests',
-      chatMode,
-      reviewers: [
-        { provider: 'claude', model: 'a', focus: 'Unit tests' },
-        { provider: 'codex', model: 'b', focus: 'Integration tests' },
-      ],
-    });
-    const light = h.create('Explain the testing strategy');
-    await h.tick();
-    const [a, b] = h.thread(lead).children;
-    assert.equal(h.thread(lead).status, 'waiting');
-    assert.equal(h.thread(light).status, 'running');
-    h.waiting(a);
-    h.waiting(b);
-    h.cmd({ kind: 'startNow', id: b, item: h.thread(b).queue[0].id });
-    await h.tick();
-    h.waiting(b);
-    await h.finish(active);
-    await h.tick();
-    assert.equal(h.thread(b).status, 'running');
-    h.waiting(a);
-    await h.finish(b);
-    await h.tick();
-    assert.equal(h.thread(a).status, 'running');
-    assert.equal(h.turn(a).input.provider, 'claude');
-    assert.equal(h.thread(lead).status, 'waiting');
-    await h.finish(a);
-    await h.tick();
-    assert.equal(h.thread(lead).status, 'running');
-    assert.equal(h.thread(light).status, 'running');
-  });
+  test(
+    chatMode + ' workers share heavy slots across providers and Start now runs one past them',
+    async (ctx) => {
+      const h = harness(ctx);
+      const active = h.create('Compile the dependencies');
+      await h.tick();
+      const lead = h.cmd({
+        kind: 'create',
+        provider: 'codex',
+        model: 'lead',
+        prompt: 'Run the project tests',
+        chatMode,
+        reviewers: [
+          { provider: 'claude', model: 'a', focus: 'Unit tests' },
+          { provider: 'codex', model: 'b', focus: 'Integration tests' },
+        ],
+      });
+      const light = h.create('Explain the testing strategy');
+      await h.tick();
+      const [a, b] = h.thread(lead).children;
+      assert.equal(h.thread(lead).status, 'waiting');
+      assert.equal(h.thread(light).status, 'running');
+      h.waiting(a);
+      h.waiting(b);
+      h.cmd({ kind: 'startNow', id: b, item: h.thread(b).queue[0].id });
+      await h.tick();
+      assert.equal(h.thread(b).status, 'running');
+      h.waiting(a);
+      await h.finish(active);
+      await h.tick();
+      h.waiting(a);
+      await h.finish(b);
+      await h.tick();
+      assert.equal(h.thread(a).status, 'running');
+      assert.equal(h.turn(a).input.provider, 'claude');
+      assert.equal(h.thread(lead).status, 'waiting');
+      await h.finish(a);
+      await h.tick();
+      assert.equal(h.thread(lead).status, 'running');
+      assert.equal(h.thread(light).status, 'running');
+    },
+  );
 
 test('demo turns neither consume nor queue behind a heavy slot', async (ctx) => {
   const h = harness(ctx);

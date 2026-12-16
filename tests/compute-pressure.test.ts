@@ -250,8 +250,9 @@ test('GPU load does not change where a CPU task goes', () => {
     machine(A, [NVIDIA], a === undefined ? undefined : [load(NVIDIA, a)]),
     machine(B, [NVIDIA], b === undefined ? undefined : [load(NVIDIA, b)]),
   ];
+  // CPU work never moves automatically, even from a busy machine to idle GPU peers.
   const bare = place({ local: busy, prompt: CPU_PROMPT, machines: peers() });
-  assert.ok(bare.peer);
+  assert.equal(bare.peer, null);
   for (const machines of [peers(LOADED, IDLE), peers(IDLE, LOADED)]) {
     const placed = place({ local: busy, prompt: CPU_PROMPT, machines });
     assert.equal(placed.peer, bare.peer);

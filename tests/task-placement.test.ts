@@ -63,7 +63,7 @@ function machine(
       arch: 'x64',
       logicalCores: 16,
       memoryBytes: 32 * GIB,
-      gpus: over.gpus ?? [],
+      gpus: over.gpus ?? [CARD],
       encoders: [],
     },
     activity: {
@@ -84,7 +84,8 @@ const place = (over: Partial<Parameters<typeof placeTask>[0]> = {}) =>
     machines: [machine(A)],
     deviceId: ME,
     provider: 'claude',
-    prompt: CPU_PROMPT,
+    // Only GPU work moves automatically, so routing cases use it by default.
+    prompt: GPU_PROMPT,
     compute: 'auto',
     now: NOW,
     ...over,
@@ -108,27 +109,44 @@ test('explicit CPU always stays local', () => {
   assert.match(placed.reason, /selected CPU/);
 });
 
-test('a busy local machine hands the task to a granted idle peer', () => {
+test('a busy local machine hands GPU work to a granted idle GPU peer', () => {
   const placed = place();
   assert.deepEqual([placed.peer, placed.code], [A, code(A)]);
-  assert.match(placed.reason, /idle paired machine offered/);
+  assert.match(placed.reason, /free matching GPU offered/);
+});
+
+test('CPU work stays here even when this machine is busy', () => {
+  for (const machines of [[machine(A)], [machine(A, { gpus: [] })]]) {
+    for (const prompt of [CPU_PROMPT, 'Run the unit tests', 'Build the app']) {
+      const placed = place({ prompt, machines });
+      assert.equal(placed.peer, null, prompt);
+      assert.equal(placed.code, undefined, prompt);
+      assert.match(placed.reason, /Only GPU work/, prompt);
+    }
+  }
+});
+
+test('GPU work does not move to a CPU-only peer', () => {
+  const placed = place({ machines: [machine(A, { gpus: [] })] });
+  assert.equal(placed.peer, null);
+  assert.match(placed.reason, /free matching GPU/);
 });
 
 test('a required GPU that is missing locally moves to a peer that has one', () => {
   const placed = place({
     local: local(),
     compute: 'gpu',
-    machines: [machine(A), machine(B, { gpus: [CARD] })],
+    machines: [machine(A, { gpus: [] }), machine(B, { gpus: [CARD] })],
   });
   assert.deepEqual([placed.peer, placed.code], [B, code(B)]);
   assert.match(placed.reason, /GPU/);
-  assert.equal(place({ local: local(), compute: 'gpu' }).peer, null);
+  assert.equal(place({ local: local(), compute: 'gpu', machines: [machine(A, { gpus: [] })] }).peer, null);
 });
 
 test('a fitting GPU outranks a cheaper CPU-only link', () => {
   const placed = place({
     prompt: GPU_PROMPT,
-    machines: [machine(A), machine(B, { gpus: [CARD] })],
+    machines: [machine(A, { gpus: [] }), machine(B, { gpus: [CARD] })],
     costs: {
       [A]: { samples: 10, overheadMs: 200, successRate: 1 },
       [B]: { samples: 10, overheadMs: 20_000, successRate: 0.8 },
@@ -209,7 +227,7 @@ test('known bad links are excluded', () => {
 
 test('the explanation never carries names, ids, codes or the prompt', () => {
   const prompt = 'Refactor /home/someone/private/thing.ts';
-  const machines = [machine(A), machine(B, { gpus: [CARD] })];
+  const machines = [machine(A, { gpus: [] }), machine(B, { gpus: [CARD] })];
   const reasons = [
     place({ prompt, machines }),
     place({ prompt, machines, local: local() }),
@@ -229,14 +247,16 @@ test('automatic routing matches task requirements before measuring the cost of t
   const scopes = { [A]: 'build-test', [B]: 'required' } as const;
   const choose = (prompt: string, compute: 'gpu' | 'auto' | 'cpu' = 'auto') =>
     place({ prompt, compute, costs, scopes, machines });
-  assert.equal(choose('Run the unit tests').peer, A);
-  assert.equal(choose('Build the app').peer, A);
+  // Builds and tests on the CPU never move, whatever the project rule says.
+  assert.equal(choose('Run the unit tests').peer, null);
+  assert.equal(choose('Build the app').peer, null);
   assert.equal(choose(CPU_PROMPT).peer, null);
-  assert.match(choose(CPU_PROMPT).reason, /routing rules/);
+  assert.match(choose(CPU_PROMPT).reason, /Only GPU work/);
   assert.equal(choose(GPU_PROMPT).peer, null);
+  assert.match(choose(GPU_PROMPT).reason, /routing rules/);
   assert.equal(choose(GPU_PROMPT, 'gpu').peer, B);
   assert.equal(choose(GPU_PROMPT, 'cpu').peer, null);
   assert.equal(place({ machines, scopes: { [A]: 'gpu', [B]: 'all' }, costs, prompt: GPU_PROMPT }).peer, A);
-  assert.equal(place({ machines, scopes: { [A]: 'gpu' }, costs, prompt: CPU_PROMPT }).peer, B);
+  assert.equal(place({ machines, scopes: { [A]: 'gpu' }, costs, prompt: CPU_PROMPT }).peer, null);
   assert.equal(place({ scopes: { [A]: 'invalid' as never } }).peer, null);
 });

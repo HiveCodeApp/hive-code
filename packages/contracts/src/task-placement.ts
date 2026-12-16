@@ -101,8 +101,10 @@ function fasterWorker(
 const REASON = {
   cpu: 'You selected CPU, so this task stays on this machine.',
   local: 'This machine can run the task, so it stays here.',
+  gpuOnly: 'Only GPU work moves to another computer automatically, so this task stays here.',
   gpu: 'This machine cannot run the task right now. A paired machine with a free matching GPU offered to take it.',
-  peer: 'This machine cannot run the task right now. An idle paired machine offered to take it.',
+  noGpu:
+    'This machine cannot run the task right now, and no paired machine that offered to take it has a free matching GPU.',
   slow: 'This machine cannot run the task right now, and the connection to each paired machine that offered to take it has been slow or unreliable.',
   none: 'This machine cannot run the task right now, and no idle paired machine has offered to take it.',
 } as const;
@@ -152,7 +154,10 @@ export function placeTask(input: {
         'This prompt is too long to check all routing instructions. It stays here unless you choose a worker.',
     };
   const intent = taskIntent(input.prompt, input.compute);
-  const needsProjectPython = intent.torch && intent.demand !== 'cpu';
+  // Only work that benefits from a GPU moves automatically, and only onto a
+  // worker's GPU. CPU work stays here even when this machine is busy.
+  if (intent.demand === 'cpu') return { peer: null, reason: REASON.gpuOnly };
+  const needsProjectPython = intent.torch;
   const environmentReason =
     'Host checks cannot verify the project Python environment. Check it on the worker before sending manually.';
   if (intent.localOnly || intent.systemPython)
@@ -236,12 +241,8 @@ export function placeTask(input: {
       const link = measured(costs, host.id);
       if (!link || link.successRate < MIN_SUCCESS_RATE || link.overheadMs > MAX_OVERHEAD_MS) return [];
       const { use } = assessCompute(intent, host, { automaticPeer: true });
-      if (use === 'unavailable' || (use === 'cpu' && here.use === 'gpu')) return [];
-      if (
-        use === 'gpu' &&
-        assessCompute(intent, host, { automaticPeer: true, requireProof: true }).use !== 'gpu'
-      )
-        return [];
+      if (use !== 'gpu') return [];
+      if (assessCompute(intent, host, { automaticPeer: true, requireProof: true }).use !== 'gpu') return [];
       const sample = taskDuration(input.durations, host.id, provider, { intent, use });
       if (!sample || sample.samples < MIN_SAMPLES) return [];
       // The prior end-to-end times include a setup cost. Account for any
@@ -298,17 +299,15 @@ export function placeTask(input: {
   // fitCompute picks the hardware class: a GPU that fits beats any CPU-only machine.
   const { fit, ids } = usable(hosts);
   if (!fit.hostId) return { peer: null, reason: REASON.slow };
+  if (fit.use !== 'gpu') return { peer: null, reason: REASON.noGpu };
   let tier = hosts.filter((host) => ids.has(host.id));
-  const faster =
-    fit.use !== 'unavailable' && fasterWorker(tier, input.durations, provider, { intent, use: fit.use });
+  const faster = fasterWorker(tier, input.durations, provider, { intent, use: fit.use });
   if (faster)
     return {
       peer: faster.id,
       code: codes.get(faster.id),
       reason:
-        fit.use === 'gpu'
-          ? 'This computer lacks capacity. This GPU worker finished similar tasks sooner, including setup and delivery.'
-          : 'This computer lacks capacity. This worker finished similar tasks sooner, including setup and delivery.',
+        'This computer lacks capacity. This GPU worker finished similar tasks sooner, including setup and delivery.',
     };
   // Within that class a link with a known low overhead beats an unmeasured or slower one.
   const known = tier.flatMap((host) => {
@@ -321,5 +320,5 @@ export function placeTask(input: {
   }
   // Load and a stable order settle what is left.
   const peer = fitCompute(intent, tier, true).hostId ?? fit.hostId;
-  return { peer, code: codes.get(peer), reason: fit.use === 'gpu' ? REASON.gpu : REASON.peer };
+  return { peer, code: codes.get(peer), reason: REASON.gpu };
 }

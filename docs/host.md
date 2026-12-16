@@ -70,7 +70,7 @@ Checks run in this order: job limit, sample age, memory headroom, memory stalls,
 
 `AdmissionGate` adds memory. After any pressure block it stays closed until it has seen three distinct clear samples spanning 15 s (both configurable), and a relapse restarts the count. Reaching the job limit is not pressure and needs no recovery. Feed it every sample, even when nothing is queued, so it can observe recovery.
 
-At or above the CPU ceiling, **Start anyway** lets the selected message run despite the load. This can slow other work. During recovery the button skips the remaining wait. A click during recovery still respects a new CPU spike. Both overrides apply to one local dispatch attempt and leave the machine’s recovery window intact for other work. Stale or unavailable readings, memory and disk pressure, stalls, hardware requirements and slot limits still block the attempt. Blocked messages keep their priority and retry normally.
+At or above the CPU ceiling, **Start anyway** lets the selected message run despite the load. This can slow other work. During recovery the button skips the remaining wait. A click during recovery still respects a new CPU spike. Both overrides apply to one local dispatch attempt and leave the machine’s recovery window intact for other work. It also passes a full simultaneous-turn limit. Stale or unavailable readings, memory and disk pressure, stalls and hardware requirements still block the attempt, and blocked messages retry normally.
 
 ## Heavy tasks
 

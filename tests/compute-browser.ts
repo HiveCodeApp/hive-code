@@ -85,14 +85,20 @@ try {
   await waiting.waitFor();
   const queued = await current();
   assert.equal(queued.status, 'queued');
-  // A manual priority bump must still respect the same item's hardware requirement.
+  // Start now must still respect the same item's hardware requirement.
+  const started = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/command') &&
+      response.request().postDataJSON().command.kind === 'startNow',
+  );
   await queue.getByRole('button', { name: 'Start now' }).click();
-  await queue.getByText('Queued with priority').waitFor();
+  assert.equal((await started).status(), 200);
   await waiting.waitFor();
-  const prioritized = await current();
-  assert.equal(prioritized.status, 'queued');
-  assert.equal(prioritized.queue[0].id, queued.queue[0].id);
-  assert.equal(prioritized.queue[0].priority, true);
+  assert.equal(await queue.getByText(/priority/i).count(), 0);
+  const rechecked = await current();
+  assert.equal(rechecked.status, 'queued');
+  assert.equal(rechecked.queue[0].id, queued.queue[0].id);
+  assert.equal(rechecked.queue[0].priority, undefined);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await button('Queued task hardware · GPU required').click();

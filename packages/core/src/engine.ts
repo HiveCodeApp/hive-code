@@ -2059,7 +2059,7 @@ export class Engine {
           );
           // Keep the same work item, including its account and update checkpoint.
           // Commit the receipt before dispatch so a lost response cannot run it twice.
-          t.queue[0].priority = true;
+          // The attempt passes Hive's own turn and heavy-task limits for this item only.
           effect = () => this.tick(c);
           break;
         }
@@ -3180,6 +3180,8 @@ export class Engine {
       let assignment: ComputeAssignment | undefined;
       let projectCheckedAt: number | undefined;
       const next = t.queue[0];
+      // Start now applies to one dispatch attempt and is never stored on the job.
+      const selected = override?.id === t.id && override.item === next.id;
       let heavy = false;
       const summary = t.separateWorkers && t.workingSwarm && next.teamReports !== undefined;
       if (!reason && !summary && this.config.hardware && (next.kind === 'chat' || next.kind === 'plan')) {
@@ -3221,7 +3223,7 @@ export class Engine {
               heavyIntent(intent) ||
               (!!t.swarmWorker &&
                 [t.focus, t.delegatedBrief].some((text) => !!text && heavyIntent(taskIntent(text)))));
-          if (heavy && this.config.heavyLimit) {
+          if (heavy && this.config.heavyLimit && !selected) {
             const slots = this.config.heavyLimit();
             const used = this.heavyCount + (this.config.heavyElsewhere?.() ?? 0);
             if (!Number.isSafeInteger(slots) || slots < 1)
@@ -3235,9 +3237,10 @@ export class Engine {
       // it on the job or clear the recovery window for other queued turns.
       if (!reason && warning) {
         const allowed =
-          override?.id === t.id &&
-          override.item === next.id &&
-          (override.overrideCpu || (override.skipRecovery && warning.kind === 'recovery'));
+          selected &&
+          (warning.kind === 'limit' ||
+            override?.overrideCpu ||
+            (override?.skipRecovery && warning.kind === 'recovery'));
         if (!allowed) reason = warning.reason;
       }
       if (reason) {

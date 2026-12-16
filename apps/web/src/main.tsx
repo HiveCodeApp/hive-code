@@ -785,7 +785,7 @@ function App() {
     return thread?.queue.length
       ? [
           thread.queue.map((q) => q.id),
-          head && [head.priority, thread.reason],
+          head && thread.reason,
           thread.canSteer,
           thread.waitFor,
           next.service?.update,

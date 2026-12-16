@@ -87,7 +87,7 @@ function harness(t: TestContext, gate?: AdmissionGate) {
     },
   };
 }
-test('CPU override admits one local turn without bypassing hardware, memory or slot limits', async (t) => {
+test('CPU override admits one local turn past the job limit without bypassing hardware or memory', async (t) => {
   const gate = new AdmissionGate({ limit: 2 });
   const h = harness(t, gate);
   h.hold();
@@ -100,7 +100,8 @@ test('CPU override admits one local turn without bypassing hardware, memory or s
   const cpu = create('cpu');
   const gpu = create('gpu');
   const other = create('cpu');
-  const [selected, needsGpu, waiting] = h.engine.list;
+  create('cpu');
+  const [selected, needsGpu, waiting, later] = h.engine.list;
   h.cmd(cpu);
   h.cmd({ ...cpu, skipRecovery: true });
   assert.match(selected.reason!, /CPU pressure/);
@@ -119,12 +120,13 @@ test('CPU override admits one local turn without bypassing hardware, memory or s
   assert.match(waiting.reason!, /CPU pressure/);
   gate.setLimit(1);
   h.cmd({ ...other, overrideCpu: true });
-  assert.match(waiting.reason!, /job limit reached/);
-  assert.equal(h.engine.liveCount, 1);
-  gate.setLimit(2);
+  await until(() => h.holds.length === 2);
+  assert.equal(h.engine.liveCount, 2);
+  assert.match(later.reason!, /CPU pressure/);
+  assert.match(needsGpu.reason!, /GPU required/);
   h.host.cpuPercent = 20;
   h.engine.tick();
-  assert.match(waiting.reason!, /recovering from pressure/);
+  assert.match(later.reason!, /recovering from pressure/);
 });
 
 test('GPU work waits across restarts and only a matching queued item can be changed', async (t) => {

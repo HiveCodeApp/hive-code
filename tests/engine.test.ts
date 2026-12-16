@@ -35,7 +35,7 @@ function harness(
     run,
     autoTitles,
     connected,
-    blocked: (n: number) => (n ? 'slot full' : null),
+    blocked: (n: number) => (n ? { kind: 'limit' as const, reason: 'slot full' } : null),
     now: () => now,
   };
   let e = new Engine(config);
@@ -56,41 +56,39 @@ function harness(
     },
   };
 }
-test('Start now rechecks immediately, prioritizes only the selected head and replays safely', async (ctx) => {
+test('Start now starts only the selected head past the turn limit and replays safely', async (ctx) => {
   const calls: string[] = [];
   const h = harness(ctx, async ({ prompt, signal }) => {
     calls.push(prompt);
     await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
   });
-  const first = h.cmd(create('running'));
+  h.cmd(create('running'));
   h.cmd(create('earlier'));
-  const id = h.cmd(create('priority'));
+  const id = h.cmd(create('selected'));
   h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'follow-up' });
   h.engine.tick();
-  const waiting = h.engine.list[2];
+  const [, earlier, waiting] = h.engine.list;
   const [head, follow] = waiting.queue;
+  assert.equal(waiting.reason, 'slot full');
   const start = command.parse({ kind: 'startNow', id, item: head.id });
   assert.throws(() => h.cmd({ kind: 'startNow', id, item: follow.id }), /no longer first/);
-  h.cmd(start);
-  assert.deepEqual(calls, ['running']);
-  assert.equal(head.priority, true);
-  assert.equal(waiting.reason, 'slot full');
-  h.cmd({ kind: 'stop', id: first });
-  await sleep(0);
-  await h.restart();
   const key = randomUUID();
-  const restored = h.engine.list.find((t) => t.id === id)!;
-  assert.equal(restored.queue[0].priority, true);
   assert.equal(h.engine.command(key, start), id);
   assert.equal(h.engine.command(key, start), id);
   assert.throws(() => h.cmd(start), /no longer first/);
-  assert.deepEqual(calls, ['running', 'priority']);
-  assert.equal(restored.active?.priority, undefined);
+  assert.deepEqual(calls, ['running', 'selected']);
+  assert.equal(waiting.active?.id, head.id);
+  assert.equal(waiting.active?.priority, undefined);
+  assert.equal(head.priority, undefined);
   assert.deepEqual(
-    restored.queue.map((q) => q.id),
+    waiting.queue.map((q) => q.id),
     [follow.id],
   );
-  assert.equal(restored.reason, undefined);
+  assert.equal(waiting.reason, undefined);
+  // The override never carries over to other queued work.
+  h.engine.tick();
+  assert.equal(earlier.status, 'queued');
+  assert.equal(earlier.reason, 'slot full');
 });
 
 test('Start anyway skips only the selected turn’s healthy recovery wait for one attempt', async (ctx) => {
@@ -131,10 +129,10 @@ test('Start anyway skips only the selected turn’s healthy recovery wait for on
   e.tick();
   assert.deepEqual(calls, ['selected']);
   assert.match(other.reason!, /recovering/);
+  // Skipping the wait also passes a full job limit for that one turn.
   gate.setLimit(1);
   e.command(randomUUID(), { ...start, id: other.id, item: other.queue[0].id, skipRecovery: true });
-  assert.match(other.reason!, /job limit reached/);
-  assert.deepEqual(calls, ['selected']);
+  assert.deepEqual(calls, ['selected', 'earlier']);
 });
 
 test('Start now respects account, project and update gates', async (ctx) => {
