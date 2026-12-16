@@ -87,6 +87,12 @@ export function readAgentLibrary(db: DatabaseSync): AgentLibrary {
   throw new Error('Invalid agent library.');
 }
 
+export class AttachmentMismatch extends Error {
+  constructor() {
+    super('Attachment differs in the destination project');
+  }
+}
+
 export class Store {
   private db: DatabaseSync;
   revision = 0;
@@ -343,6 +349,7 @@ export class Store {
     receipt?: [string, string, string],
     usage?: AccountUsage,
     files?: StoredFile[],
+    replaced?: Thread[],
   ) {
     this.db.exec('BEGIN IMMEDIATE');
     let revision = this.revision;
@@ -428,7 +435,25 @@ export class Store {
         );
         for (const id of candidates) discard.run(id);
       }
-      if (files?.length) {
+      if (replaced) {
+        // A transferred family and the rows it supersedes share one commit.
+        // Never let a failed deletion leave two runnable versions on disk.
+        for (const { ref, data } of files ?? []) {
+          if (data.byteLength !== ref.size) throw new AttachmentMismatch();
+          this.supply({ id: ref.id, type: ref.type, data });
+        }
+        if (replaced.length) {
+          const discard = new Set<string>();
+          for (const t of replaced)
+            for (const item of [...t.messages, ...t.queue, t.active, t.preparing, t.schedule])
+              for (const file of item?.attachments ?? []) discard.add(file.id);
+          revision = this.remove(
+            replaced.map((t) => t.id),
+            [...discard],
+            changes[0].updated,
+          );
+        }
+      } else if (files?.length) {
         const insert = this.db.prepare('INSERT INTO attachments VALUES(?,?,?)');
         for (const { ref, data } of files) insert.run(ref.id, ref.type, data);
       }
@@ -447,6 +472,14 @@ export class Store {
     const row = this.db.prepare('SELECT 1 FROM threads WHERE id=?');
     return ids.every((id) => row.get(id));
   }
+  /** Repeated delivery is safe only if the same ID still identifies the same bytes. */
+  supply({ id, type, data }: { id: string; type: string; data: Uint8Array }) {
+    if (this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?,?,?)').run(id, type, data).changes)
+      return;
+    const prior = this.attachment(id);
+    if (!prior || prior.type !== type || !Buffer.from(data).equals(prior.data))
+      throw new AttachmentMismatch();
+  }
   /** Add a family from another project. Keep the newest schema either side needed. */
   receive(
     threads: Thread[],
@@ -456,14 +489,7 @@ export class Store {
   ) {
     this.change(() => {
       if (this.schema < schema) this.db.exec('PRAGMA user_version=' + Number(schema));
-      const file = this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?,?,?)');
-      for (const { id, type, data } of files) {
-        if (file.run(id, type, data).changes) continue;
-        // A repeated ID can only be shared if it still represents the same file.
-        const prior = this.attachment(id);
-        if (!prior || prior.type !== type || !Buffer.from(data).equals(prior.data))
-          throw Error('Attachment differs in the destination project');
-      }
+      for (const file of files) this.supply(file);
       const insert = this.db.prepare('INSERT INTO threads VALUES(?,?)');
       for (const t of threads) insert.run(t.id, JSON.stringify(t));
       return this.mark(threads, 'moved-in', at);
@@ -471,19 +497,20 @@ export class Store {
   }
   /** Remove a family that another project now holds, with files nothing else uses. */
   release(ids: string[], files: string[], at: number) {
-    this.change(() => {
-      const remove = this.db.prepare('DELETE FROM threads WHERE id=?');
-      for (const id of ids) remove.run(id);
-      const discard = this.db.prepare(
-        'DELETE FROM attachments WHERE id=? AND NOT EXISTS (SELECT 1 FROM threads WHERE instr(threads.data, attachments.id)>0)',
-      );
-      for (const id of files) discard.run(id);
-      return this.mark(
-        ids.map((id) => ({ id })),
-        'moved-out',
-        at,
-      );
-    });
+    this.change(() => this.remove(ids, files, at));
+  }
+  private remove(ids: string[], files: string[], at: number) {
+    const remove = this.db.prepare('DELETE FROM threads WHERE id=?');
+    for (const id of ids) remove.run(id);
+    const discard = this.db.prepare(
+      'DELETE FROM attachments WHERE id=? AND NOT EXISTS (SELECT 1 FROM threads WHERE instr(threads.data, attachments.id)>0)',
+    );
+    for (const id of files) discard.run(id);
+    return this.mark(
+      ids.map((id) => ({ id })),
+      'moved-out',
+      at,
+    );
   }
   private mark(threads: { id: string }[], kind: string, at: number) {
     const append = this.db.prepare('INSERT INTO events(thread,kind,at) VALUES(?,?,?)');

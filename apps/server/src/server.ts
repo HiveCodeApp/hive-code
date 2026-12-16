@@ -1,4 +1,11 @@
 import { accountDrainage } from './account-drainage.ts';
+import { hostInfo } from './host-info.ts';
+import type { HostStatus } from '../../../packages/contracts/src/computers.ts';
+import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
+import { openLibrary } from './library.ts';
+import { accountMark } from './library-copies.ts';
+import { moveService } from './moves.ts';
+import { moveStep } from '../../../packages/contracts/src/move-steps.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -13,7 +20,7 @@ import { lstatSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { contextSettings, projectOverview } from './project-context.ts';
 import { workspaceService } from './workspace-service.ts';
 import { recentRepositories } from '../../../packages/core/src/recent-projects.ts';
-import { openPhones, PhoneFault } from './phones.ts';
+import { openPhones, phoneAccess, PhoneFault, type PhoneProject } from './phones.ts';
 import { privatePhoneFile } from './phone-trust.ts';
 import { sharedMemory, sections, type GlobalMemory } from '../../../packages/core/src/personal.ts';
 import { Profiles } from './profiles.ts';
@@ -25,6 +32,7 @@ import {
   projectRoute,
   type HostProjects,
 } from '../../../packages/contracts/src/host-projects.ts';
+import { libraryPrefix } from '../../../packages/contracts/src/library.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { openDeviceLink } from './device-link.ts';
 import { openDeviceSync } from './device-sync.ts';
@@ -54,12 +62,14 @@ import {
   request,
   type Provider,
   type Snapshot,
+  type Thread,
 } from '../../../packages/contracts/src/index.ts';
 import {
   coordinationSettings,
   defaultCoordination,
   isolatesByDefault,
 } from '../../../packages/contracts/src/coordination.ts';
+import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { redact } from '../../../packages/core/src/redact.ts';
 import { chatImage } from './chat-image.ts';
@@ -144,6 +154,12 @@ export async function serve(
     simulation?: ReturnType<typeof demo>;
     /** Encryption for saved keys, held by the desktop sign-in, such as Electron's safeStorage. */
     protector?: Parameters<typeof secretService>[0]['protector'];
+    /** Runs as an always-on service, which the desktop app can update. */
+    service?: boolean;
+    /** Shorter waits for the chat library in offline tests. */
+    library?: { busyMs?: number; settleMs?: number };
+    /** How long a chat waits for a desktop that went away in the middle of a move. */
+    moves?: { patienceMs?: number };
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -246,6 +262,8 @@ export async function serve(
   const abort = new AbortController();
   let encoder: EncodeResult | 'testing' | null = null;
   let draining = false;
+  let closed = false;
+  let activeMoves = 0;
   let specs: Inventory | null = null;
   let inventoryStatus: 'collecting' | 'ready' | 'unavailable' = 'collecting';
   let phoneUpdate: (() => void) | undefined;
@@ -288,6 +306,77 @@ export async function serve(
     }
     return globalMemory;
   }
+  const info = opts.accountRoot ? hostInfo(opts.accountRoot, !!opts.service) : undefined;
+  // Before any engine, because it knows which chats another computer runs now.
+  const library =
+    info &&
+    openLibrary({
+      root: opts.accountRoot!,
+      host: info.host,
+      draining: () => closed || draining,
+      open: () =>
+        [...open.values()].map((w) => ({
+          id: w.id,
+          cwd: w.cwd,
+          db: w.project.db,
+          engine: w.engine,
+          folder: (thread) => w.workspaces.view(thread)?.path ?? null,
+        })),
+      changed: () => broadcast(),
+      stop(thread) {
+        void (async () => {
+          for (const { engine } of open.values())
+            if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
+              // Holding keeps its unfinished turn and queue, so nothing the owner wrote is lost.
+              // Afterwards the library alone keeps the chat from running here.
+              await engine.hold(thread).then(
+                () => engine.letGo(thread),
+                () => {
+                  try {
+                    engine.command(randomUUID(), { kind: 'stop', id: thread });
+                  } catch {
+                    // This project is closing, which stops the turn as well.
+                  }
+                },
+              );
+          moves?.tidy(thread);
+        })();
+      },
+      accounts: () =>
+        profiles.list().map(({ id, provider, email, billing, connected, mismatch }) => ({
+          id,
+          ...(email && connected && !mismatch && { mark: accountMark({ provider, email, billing }) }),
+        })),
+      async supply(thread, file) {
+        const give = () => [...open.values()].some(({ engine }) => engine.supply(thread, file));
+        if (give()) return true;
+        const id = await library?.projectOf(thread);
+        if (id && !open.has(id) && catalog) await openProject({ kind: 'open', id });
+        return give();
+      },
+      arrived: (thread) => moves?.tidy(thread, { arrived: true }),
+      ...opts.library,
+    });
+  const moves = library
+    ? moveService({
+        library,
+        host: info.host,
+        signal: abort.signal,
+        available,
+        accounts: () => profiles.list().filter((a) => a.connected && !a.mismatch),
+        openProject: catalog && ((id) => openProject({ kind: 'open', id })),
+        open: () =>
+          [...open.values()].map((w) => ({
+            id: w.id,
+            cwd: w.cwd,
+            scratch: !!w.scratchWorkspace,
+            engine: w.engine,
+            workspaces: w.workspaces,
+            keys: w.secrets.names,
+          })),
+        ...opts.moves,
+      })
+    : undefined;
   // Everything that belongs to one project. Limits, accounts, measurements and
   // settings above are shared, so several projects never add up to more work
   // than this machine allows.
@@ -296,7 +385,8 @@ export async function serve(
     const clients = new Set<ServerResponse>();
     const broadcast = () => {
       // The engine can report recovered work before it has finished starting.
-      if (main?.id === id) phoneUpdate?.();
+      if (main?.id === id || catalog) phoneUpdate?.();
+      library?.observe(id);
       for (const r of clients) r.write('data: ' + engine.revision + '\n\n');
     };
     const projectRuntimes = projectCheck(cwd, broadcast, opts.checkProjectRuntime, opts.projectStampRuntime);
@@ -358,6 +448,7 @@ export async function serve(
       autoSettle: () => autoSettle,
       projectOverview,
       permission: () => permission,
+      released: library?.released,
       notify: broadcast,
       blocked: (n) =>
         testing() ? 'Checking machine hardware' : gate.assess(host, liveCount() - engine.liveCount + n),
@@ -419,6 +510,13 @@ export async function serve(
         })());
       },
     };
+    library?.opened({
+      id,
+      cwd,
+      db: project.db,
+      engine,
+      folder: (thread) => workspaces.view(thread)?.path ?? null,
+    });
     return workspace;
   }
   // A single read-only question in an empty folder, outside every thread.
@@ -496,20 +594,39 @@ export async function serve(
   const mainId = opts.scratchWorkspace ? scratchProject : basename(opts.db, '.sqlite');
   main = openWorkspace(mainId, opts);
   open.set(mainId, main);
+  moves?.opened(main);
   const { cwd, engine, workspaces, hardware } = main;
-  const phones = openPhones({
+  const phoneProject = (w: Workspace): PhoneProject => ({
+    id: w.id,
+    name: w.scratchWorkspace ? 'Scratch' : basename(w.cwd),
+    engine: w.engine,
+    isolable: () => w.workspaces.isolable(),
+    view: (thread) =>
+      thread.isolated
+        ? (w.workspaces.view(w.engine.workspaceRoot(thread)) ?? undefined)
+        : w.scratchWorkspace
+          ? undefined
+          : { path: w.cwd },
+  });
+  const phoneOptions = {
     root: opts.accountRoot,
-    cwd,
-    engine,
     available,
     accounts: () => profiles.list(),
     permission: () => permission,
-    draining: () => closed || draining || engine.writeFailed,
+    draining: () => closed || draining,
     isolationEnabled: () => coordination.isolate,
-    isolable: () => workspaces.isolable(),
-    view: (thread) =>
-      thread.isolated ? (workspaces.view(engine.workspaceRoot(thread)) ?? undefined) : { path: cwd },
-  });
+  };
+  const startedWith = main;
+  const phones = phoneAccess(
+    openPhones({ ...phoneOptions, cwd, projects: () => [phoneProject(startedWith)] }),
+    catalog &&
+      openPhones({
+        ...phoneOptions,
+        projects: () => [...open.values()].map(phoneProject),
+        saved: () => catalog.list().filter((p) => !p.unavailable),
+        open: (id, guard) => openProject({ kind: 'open', id }, guard),
+      }),
+  );
   phoneUpdate = phones.update;
   const pool = openMachinePool(opts.accountRoot);
   // Explicit allowlist only. Reports never include hostnames, paths, account data,
@@ -658,7 +775,6 @@ export async function serve(
   } catch {
     // Failure of this optional library must not affect project or account access.
   }
-  let closed = false;
   // Starting and stopping happen one at a time, so a project's database is
   // never open twice. Cloning waits outside this line.
   let changing: Promise<unknown> = Promise.resolve();
@@ -667,12 +783,17 @@ export async function serve(
     changing = next.catch(() => {});
     return next;
   }
-  async function openProject(request: Parameters<ProjectCatalog['resolve']>[0]) {
+  async function openProject(request: Parameters<ProjectCatalog['resolve']>[0], guard?: () => void) {
     if (!catalog) throw new CatalogError('This Hive runs one project at a time.');
     const { id, project } = await catalog.resolve(request);
     return change(() => {
+      guard?.();
       if (closed || draining) throw new CatalogError('Update pending');
-      if (!open.has(id)) open.set(id, openWorkspace(id, project));
+      if (!open.has(id)) {
+        const opened = openWorkspace(id, project);
+        open.set(id, opened);
+        moves?.opened(opened);
+      }
       catalog.setOpen(id, true);
       broadcast();
       return { id };
@@ -694,9 +815,40 @@ export async function serve(
       broadcast();
     });
   }
+  const tally = (list: readonly Thread[]) => ({
+    working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
+    waiting: list.filter((t) => t.status === 'approval').length,
+  });
+  const counts = () => tally([...open.values()].flatMap((w) => w.engine.list.filter((t) => !t.retired)));
+  /** What this host can take on now, for choosing where a new chat runs. */
+  const capacity = (): HostCapacity => ({
+    accounts: profiles
+      .list()
+      .filter((a) => a.connected && !a.mismatch)
+      .map(({ id, provider, email, billing }) => ({
+        id,
+        provider,
+        ...(email && { email }),
+        ...(billing && { billing }),
+      })),
+    projects: (catalog?.list() ?? [])
+      .filter((p) => !p.unavailable)
+      .map(({ id, name, repo }) => ({
+        id,
+        name,
+        ...(repo && { repo }),
+        ...(library && !library.shared(id) && { shared: false as const }),
+      })),
+    busy: draining || closed ? 'Update pending' : admission(host, 0, limit),
+    running: liveCount(),
+    limit,
+    gpu: !!host.gpu,
+  });
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
+    const copies = library?.threads() ?? [];
+    const copied = new Set(copies.map((t) => t.id));
     const threads = running
       .flatMap((w) => {
         const waiting = new Set(
@@ -725,6 +877,9 @@ export async function serve(
           .threads(saved.filter((p) => !open.has(p.id)).map((p) => p.id))
           .map((t) => ({ ...t, activityAt: t.activityAt ?? t.created })),
       )
+      // A chat that moved away shows up once, on the computer that has it now.
+      .filter((t) => !copied.has(t.id))
+      .concat(copies.map((t) => ({ ...t, activityAt: t.activityAt ?? t.created })))
       .sort((a, b) => b.activityAt - a.activityAt);
     return {
       machine: hostname(),
@@ -738,8 +893,8 @@ export async function serve(
           ...(unavailable && { unavailable }),
           open: open.has(id),
           current: id === current,
-          working: list.filter((t) => !t.parent && (t.active || t.queue.length)).length,
-          waiting: list.filter((t) => t.status === 'approval').length,
+          ...tally(list),
+          ...(library && !library.shared(id) && { shared: false as const }),
         };
       }),
       threads,
@@ -765,7 +920,7 @@ export async function serve(
   function updateStatus(): NonNullable<Snapshot['service']>['update'] {
     if (![...open.values()].every((w) => w.engine.readyToRestart)) return;
     if (devices?.tasks.busy()) return 'paired';
-    if (workspacesBusy()) return 'workspace';
+    if (workspacesBusy() || library?.writing() || activeMoves) return 'workspace';
     if (testing()) return 'hardware';
     return 'ready';
   }
@@ -806,7 +961,7 @@ export async function serve(
     // Separate loopback forwards can point at desktops with the same port.
     // Only the signed companion and its static dependencies permit a different
     // local port. An owner session, unlock and every owner route stay pinned.
-    const addressOrigin = 'http://' + req.headers.host;
+    let addressOrigin = 'http://' + req.headers.host;
     if (addressOrigin !== origin) {
       const port = Number(/^127\.0\.0\.1:([1-9]\d{3,4})$/.exec(req.headers.host ?? '')?.[1]);
       const companion =
@@ -814,7 +969,11 @@ export async function serve(
         ((req.method === 'GET' && (path === '/phone' || /^\/assets\/[\w-][\w.-]*$/.test(path))) ||
           (req.method === 'POST' &&
             ['/api/phone/join', '/api/phone/challenge', '/api/phone/request'].includes(path)));
-      if (!companion || !(port >= 1024 && port <= 65535)) return send(403, 'Invalid origin');
+      // A private HTTPS proxy on this computer, such as `tailscale serve`, at the
+      // one address the owner entered. It reaches the companion and nothing else.
+      const proxied = 'https://' + req.headers.host;
+      if (companion && req.headers.host && phones.address() === proxied) addressOrigin = proxied;
+      else if (!companion || !(port >= 1024 && port <= 65535)) return send(403, 'Invalid origin');
     }
     if (req.headers.origin !== undefined && req.headers.origin !== addressOrigin)
       return send(403, 'Invalid origin');
@@ -891,6 +1050,35 @@ export async function serve(
           uploading = false;
         }
       }
+      // Copies and bundles can be large, so these read their own bodies, with their own limits.
+      if (path.startsWith(libraryPrefix)) {
+        if (route) return send(404, 'Not found');
+        if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+        if (!library) return send(404, 'Not found');
+        if (req.method === 'POST' && (draining || closed)) return send(503, 'Update pending');
+        const type = req.headers['content-type'];
+        if (
+          req.method === 'POST' &&
+          (req.headers.origin !== origin ||
+            !['application/json', 'application/octet-stream'].includes(type ?? ''))
+        )
+          return send(403, 'Invalid request');
+        const left = new AbortController();
+        res.once('close', () => left.abort());
+        const reply = await library.respond(
+          req.method ?? '',
+          path,
+          req.method === 'POST'
+            ? // Reading can stop early, and the refusal still has to reach the other side.
+              { read: req.iterator({ destroyOnReturn: false }), json: type === 'application/json' }
+            : undefined,
+          left.signal,
+        );
+        if (!req.complete) req.resume();
+        res.writeHead(reply.status, Object.fromEntries(reply.headers));
+        await pipeline(reply.body, res).catch(() => res.destroy());
+        return;
+      }
       let body: unknown;
       if (req.method === 'POST') {
         if (req.headers.origin !== addressOrigin || req.headers['content-type'] !== 'application/json')
@@ -928,12 +1116,25 @@ export async function serve(
       if (path.startsWith('/api/phone/')) {
         if (route) return send(404, 'Not found');
         if (req.method !== 'POST') return send(405, 'POST only');
-        requested = main;
         const disconnect = new AbortController();
         res.once('close', () => disconnect.abort());
         return send(200, await phones.remote(path, body, disconnect.signal));
       }
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+      if (path === '/api/host-info' && req.method === 'GET')
+        return info ? send(200, { ...info, ...counts() } satisfies HostStatus) : send(404, 'Not found');
+      if (path === '/api/placement' && req.method === 'GET') return send(200, capacity());
+      if (path === '/api/move' && req.method === 'POST' && !route) {
+        const parsed = moveStep.safeParse(body);
+        if (!moves || !parsed.success) return send(400, 'Invalid move.');
+        if (draining || closed) return send(503, 'Update pending');
+        activeMoves++;
+        try {
+          return send(200, await moves.act(parsed.data));
+        } finally {
+          if (--activeMoves === 0 && draining) broadcast();
+        }
+      }
       requested = route ? open.get(route.project) : main;
       const target = requested;
       // A tab whose project has closed still needs this list to move on.
@@ -998,14 +1199,16 @@ export async function serve(
             !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop')))
       )
         return send(503, writeError);
+      // For the owner's own terminal on this computer. Pages show names instead.
+      if (req.method === 'GET' && path === '/api/folder') return send(200, { cwd });
       // The reply never repeats the request, which can hold a key.
       if (path === '/api/secrets') {
         const result = secrets.request(req.method, body);
         if (engine.writeFailed && req.method === 'POST') return send(503, writeError);
         return send(result.status, result.body);
       }
-      if ((path === '/api/phones' || path === '/api/transcription') && !primary)
-        return send(409, 'Phones connect to the project Hive started with. Open that project to pair one.');
+      if (!primary && (path === '/api/transcription' || (path === '/api/phones' && !catalog)))
+        return send(409, 'Open the project Hive started with to use this phone feature.');
       if (path === '/api/phones' && (req.method === 'GET' || req.method === 'POST'))
         return send(200, phones.owner(origin + '/phone', body));
       if (path === '/api/transcription' && req.method === 'POST') return send(200, phones.voice(body));
@@ -1542,6 +1745,8 @@ export async function serve(
       );
     }
   });
+  // A checkpoint of a large project can take longer than Node's five minutes on a slow line.
+  http.requestTimeout = 60 * 60000;
   try {
     await new Promise<void>((resolve, reject) => {
       http.once('error', reject);
@@ -1554,6 +1759,8 @@ export async function serve(
     pool.close();
     await render.close();
     await closeWorkspaces();
+    moves?.close();
+    await library?.close();
     extensions?.close();
     globalMemory?.close();
     throw e;
@@ -1623,7 +1830,15 @@ export async function serve(
     get storageFailureSignal() {
       return storageFailure.signal;
     },
+    /** Who this host is to the owner's other computers. */
+    info,
+    counts,
+    capacity,
     threads: () => engine.list,
+    /** Chats on the owner's other computers, as GET /api/host-projects lists them. */
+    copiedThreads: () => library?.threads() ?? [],
+    /** Shared chats: `side` for the sync, and who may run a chat. Absent without a private home. */
+    library,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
       if (!account || engine.writeFailed || draining || testing() || gate.evaluate(host, liveCount()))
@@ -1681,6 +1896,8 @@ export async function serve(
     readyToRestart,
     hasWork: () =>
       testing() ||
+      activeMoves > 0 ||
+      !!library?.writing() ||
       !!devices?.tasks.busy() ||
       !!devices?.snippets.busy() ||
       [...open.values()].some((w) => w.hasWork()),
@@ -1695,20 +1912,37 @@ export async function serve(
     async close(reason?: 'update' | 'suspend') {
       // A desktop update can still be cancelled. Refuse a failed host or
       // propagate a failed desktop checkpoint before closing any service.
-      if (reason === 'update' && storageFailure.signal.aborted) throw Error(writeError);
+      if (reason === 'update') {
+        if (storageFailure.signal.aborted) throw Error(writeError);
+        if (!readyToRestart()) throw Error('Host busy');
+        const restore: (() => void)[] = [];
+        try {
+          for (const w of open.values()) restore.push(w.engine.checkpointForUpdate());
+        } catch (error) {
+          for (const undo of restore.reverse()) {
+            try {
+              undo();
+            } catch {
+              // The engine has halted that project. Still restore the others.
+            }
+          }
+          broadcast();
+          throw error;
+        }
+      }
       devices?.tasks.cancel();
       // A service stop is unavoidable. Save each healthy project even if a
       // different database failed before or during shutdown. Only the failed
       // project's turns should come back as interrupted.
       function checkpoint(project: Engine) {
-        if (!reason || !project.readyToRestart) return;
+        if (reason !== 'suspend' || !project.readyToRestart) return;
         try {
           return project.closeForUpdate();
         } catch {
           return;
         }
       }
-      const stopping = reason === 'update' ? engine.closeForUpdate() : (checkpoint(engine) ?? engine.close());
+      const stopping = checkpoint(engine) ?? engine.close();
       const others = [...open.values()].flatMap((w) => (w === main ? [] : w.close(checkpoint(w.engine))));
       closed = true;
       abort.abort();
@@ -1731,6 +1965,8 @@ export async function serve(
         useMonitor.close(),
         closingDevices,
       ]);
+      moves?.close();
+      await library?.close();
       extensions?.close();
       globalMemory?.close();
       open.clear();

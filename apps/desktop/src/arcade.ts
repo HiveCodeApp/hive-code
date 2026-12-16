@@ -62,6 +62,7 @@ export function arcadeWindow(
       });
       const wc = popup.webContents;
       const session = wc.session;
+      const canLock = arcadePointerLock(wc, (url) => url === page);
       let loaded = false;
       let listening = false;
       let shown = false;
@@ -123,7 +124,7 @@ export function arcadeWindow(
       session.setPermissionCheckHandler(
         (source, permission, from, details) =>
           source === wc &&
-          arcadePointerLock &&
+          canLock() &&
           permission === 'pointerLock' &&
           details.isMainFrame &&
           (from === origin || from === origin + '/' || from === page) &&
@@ -132,11 +133,11 @@ export function arcadeWindow(
       session.setPermissionRequestHandler((source, permission, respond, details) =>
         respond(
           source === wc &&
-            arcadePointerLock &&
             permission === 'pointerLock' &&
             details.isMainFrame &&
             details.requestingUrl === page &&
-            wc.getURL() === page,
+            wc.getURL() === page &&
+            canLock(true),
         ),
       );
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));

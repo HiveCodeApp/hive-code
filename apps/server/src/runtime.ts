@@ -60,6 +60,8 @@ export function checkProject(
     throw Error('Choose a dedicated project folder outside Hive storage');
   }
 }
+export const restoreFolder = 'before-update.restore';
+
 export function openHome(directory = defaultHome()) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const root = realpathSync(directory);
@@ -74,6 +76,15 @@ export function openHome(directory = defaultHome()) {
   } catch {
     lock.close();
     throw Error('This Hive home already has a running service');
+  }
+  // A crash can leave only part of a database and its journal in place. Check
+  // under the lock so a waiting process cannot race a failed restore.
+  try {
+    if (lstatSync(join(root, restoreFolder), { throwIfNoEntry: false }))
+      throw Error('An update could not restore Hive’s databases. Recover them from before-update first');
+  } catch (error) {
+    lock.close();
+    throw error;
   }
   return {
     root,

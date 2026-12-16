@@ -21,6 +21,8 @@ pnpm exec tsx tests/theme-browser.ts
 pnpm exec tsx tests/notices-browser.ts
 pnpm exec tsx tests/secret-browser.ts
 pnpm exec tsx tests/host-projects-browser.ts
+pnpm exec tsx tests/computers-browser.ts
+pnpm exec tsx --test --test-concurrency=2 tests/computer-projects.test.ts tests/thread-order.test.ts
 pnpm exec tsx tests/host-live-browser.ts
 pnpm exec tsx tests/thread-drag-browser.ts
 pnpm exec tsx tests/thread-settle-browser.ts
@@ -75,6 +77,7 @@ pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
 pnpm exec tsx tests/phone-machines-browser.ts
+pnpm exec tsx tests/phone-projects-browser.ts
 pnpm exec tsx tests/background-typing-browser.ts
 pnpm exec tsx tests/specialist-browser.ts
 pnpm exec tsx tests/personal-browser.ts
@@ -166,6 +169,8 @@ Use the following owner checks after building. They run on loopback with scripte
 - `draft-safety-browser.ts` changes permissions in a second session, checks the animated review notice on desktop and phone widths and replaces an attachment while a response is held. The desktop receives only the dirty flag.
 - `queue-browser.ts` rejects a queue action and drops the connection while the CPU is busy. It checks card alignment and spacing at desktop and phone widths, countdowns, pausing on hover and keyboard focus, manual dismissal and automatic expiry. The queue controls, draft and transcript must stay in place.
 - `changes-recovery-browser.ts` uses a disposable Git project. Inspect changes after a failed edit, recover an interrupted approval, stop and retry, and confirm the staged content is preserved.
+- `computers-browser.ts` uses a mock desktop bridge and simulated library routes. It checks fingerprint confirmation, installation progress, switching, connection loss, project isolation, saved conversations and sharing in both themes, including a narrow window and reduced motion. It makes no SSH connection.
+- `computers-ssh.ts` runs the real desktop app over the real OpenSSH. It needs Linux, `sshd` and an Electron for Linux in `HIVE_ELECTRON`, after `pnpm build && node scripts/desktop.mjs`. It starts a private `sshd` on loopback with temporary keys, installs the real server package in a temporary home and works there. It checks the fingerprint, a lost connection, a chat that moves in the middle of a turn, an update in place and a restart of the app. Only systemd is a stand-in. It doesn't use your SSH settings, your services or a Hive that is already running.
 - `projects-browser.ts` covers delayed project responses, closing dialogs, Back and Escape. `browser.ts` exercises update deferral for unsent work.
 
 - `draft-storage-browser.ts` denies browser storage, simulates a full store and checks recovery when writes resume. `draft-restart-browser.ts` restarts the host on the same port. Only the original owner and project can reveal text still in the open tab for copying. No old receipt query, submission, file contents or thread metadata may cross that boundary.
@@ -210,22 +215,39 @@ The owner asks for focused reads above 12 threads, 512 messages or 262,144 messa
 | Agent asks during gameplay | The Arcade header links to the thread while play continues. An answer elsewhere resolves the same question. Game input cannot approve |
 | Database migration interrupted | Recovery uses a verified backup or rollback. No silent reset to an empty project |
 
+## Project storage and updates
+
+Run these checks separately with disposable projects and simulated providers.
+
+```sh
+pnpm exec tsx --test --test-concurrency=2 tests/host-projects.test.ts tests/storage-failure.test.ts tests/store-storage.test.ts tests/update.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/carried-thread.test.ts tests/move-storage.test.ts tests/moves.test.ts tests/library.test.ts tests/library-git.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/runtime.test.ts tests/service-unit.test.ts tests/server-package.test.ts tests/server-setup.test.ts
+```
+
+The host checks interrupt a save in a later project during a desktop update. The update must cancel, keep the earlier approval live and restore its saved turn. If the restore itself fails, only that project stops accepting work. A move saving files and a library write must each delay restart. During an unavoidable service stop, healthy projects must still save independently.
+
+The service tests use a simulated manager. On a disposable installation, also check that the real service has stopped before copying its databases. Exercise a failed migration and a failed restore. Follow the [recovery instructions](always-on.md) and verify the previous version can read every project before resuming work.
+
 ## Phone and machine recovery
 
 Run the following from the repository root, one command at a time. The browser checks need the built client and local Chromium. The suites use test keys, temporary projects, simulated accounts, disposable Git repositories and loopback services. The push transport is replaced in tests.
 
 ```sh
 pnpm build
-pnpm exec tsx --test --test-concurrency=2 tests/phone-trust.test.ts tests/phone-forward.test.ts tests/phone-api.test.ts tests/phone-alerts.test.ts tests/mobile-forward.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/phone-trust.test.ts tests/phone-forward.test.ts tests/phone-api.test.ts tests/phone-alerts.test.ts tests/phone-projects.test.ts tests/phone-transcription.test.ts tests/mobile-forward.test.ts
 pnpm exec tsx --test --test-concurrency=2 tests/paired-checkout.test.ts tests/task-leases.test.ts tests/task-proof.test.ts tests/task-receipt.test.ts tests/task-handoff.test.ts tests/task-recovery.test.ts
 pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
 pnpm exec tsx tests/phone-machines-browser.ts
+pnpm exec tsx tests/phone-projects-browser.ts
 pnpm exec tsx tests/background-typing-browser.ts
 pnpm exec tsx tests/task-handoff-browser.ts
 pnpm exec tsx tests/task-recovery-browser.ts
 ```
+
+The phone projects check pairs a phone with a temporary service, edits its private address, opens closed projects and checks the thread filter, draft destination and remembered choice. It covers narrow screens, both color schemes, reduced motion and reversing a panel mid-transition. Set `HIVE_PHONE_SHOTS` to a temporary directory to save the main views.
 
 The two-forward browser check routes each local port to its own service. It tests a switched destination, independent access during a disconnect, dual alert consent, a generic notification and unsubscription on key removal. The native bridge and push transport are simulated. The typing check compares an entire submitted prompt with the keystrokes received while other work moves in the sidebar.
 
@@ -306,7 +328,7 @@ pnpm exec tsx tests/rush-browser.ts --league-tokenwild
 - **Package lifecycle.** Install, enable and update an Ed25519-signed package. Reject changed bytes and unknown capabilities. Require fresh consent for expanded access. Save the package and minimal report. Roll back once and remove the package. A stale confirmation from another tab must make no change. The planner must stop receiving samples after the last hardware grant is revoked.
 - **Presentation.** Inspect intermediate disclosure and flip frames, keyboard navigation, touch, a narrow viewport, light and dark themes, reduced motion and the dock. Check the gallery art and all 32 Agent Roll course previews. In Floe Fox, watch the melting ice join the water, try stepping back, then undo. Verify the last lighthouse and the reduced-motion trail.
 
-The two-context browser test replaces only the desktop message bridge. The manual [Windows checks workflow](releasing.md) exercises a real packaged window and worker. On a physical Windows desktop, move the pop-out between displays, enter and exit fullscreen, and check audio. Move the pointer out of Aim Relay and Stratos during and after play. Switch to Lock Shift, finish a round and close Arcade. Confirm the pointer can cross the former game area in both directions. Compare CPU and GPU load while playing and docked. Device checks are separate from the loopback tests.
+The two-context browser test replaces only the desktop message bridge. The manual [Windows checks workflow](releasing.md) exercises a real packaged window and worker. On a physical Windows desktop, move the pop-out between displays, enter and exit fullscreen, and check audio. In Aim Relay and Stratos, move the pointer outside the game with default settings. Enable raw mouse input in each game, compare turn distance at the same sensitivity and DPI, and verify mouse release on P, Esc, Alt+Tab and results. Switch to Lock Shift, finish a round and close Arcade. Confirm the pointer can cross the former game area in both directions. Compare CPU and GPU load while playing and docked. Device checks are separate from the loopback tests.
 
 ## Operational measures
 

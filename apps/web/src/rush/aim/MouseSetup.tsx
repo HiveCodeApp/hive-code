@@ -1,10 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronUp, Mouse, X } from 'lucide-react';
+import { rawMouseOptIn } from '../pointer';
 import type { Match } from './play';
-import { mouseScale, validMouse, type MouseSettings } from './sensitivity';
+import { mouseScale, validMouse } from './sensitivity';
 
-function draft(mouse: MouseSettings) {
+function draft({ mouse, raw }: Match) {
   return {
+    raw,
     sensitivity: String(mouse.sensitivity),
     dpi: String(mouse.dpi),
     separate: !!mouse.hiveDpi,
@@ -16,7 +18,7 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const [edit, set] = useState(() => draft(match.mouse));
+  const [edit, set] = useState(() => draft(match));
   const settings = {
     sensitivity: Number(edit.sensitivity),
     dpi: Number(edit.dpi),
@@ -41,7 +43,7 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
         <Mouse size={15} />
         <span>
           <span aria-hidden={direct}>
-            Valorant sens <b>{match.mouse.sensitivity}</b>
+            Valorant sens <b>{match.raw ? match.mouse.sensitivity : 'Off'}</b>
           </span>
           <span aria-hidden={!direct}>Direct aim</span>
         </span>
@@ -55,7 +57,7 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
         className="aim-settings"
         popover="auto"
         onBeforeToggle={(event) => {
-          if (event.newState === 'open') set(draft(match.mouse));
+          if (event.newState === 'open') set(draft(match));
         }}
         onToggle={(event) => {
           if (event.newState === 'open') event.currentTarget.querySelector('input')?.select();
@@ -64,7 +66,7 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid) return;
-          match.setMouse(settings);
+          match.setMouse(settings, edit.raw);
           update();
           event.currentTarget.hidePopover();
           trigger.current?.focus();
@@ -130,7 +132,23 @@ export function MouseSetup({ match, held, update }: { match: Match; held: boolea
           {scale ? Number(scale.edpi.toFixed(3)) : '—'} eDPI <span>·</span>{' '}
           {scale?.cmPerTurn.toFixed(2) ?? '—'} cm/360°
         </output>
-        <p>Use your mouse’s actual DPI. Turn distance assumes raw mouse input.</p>
+        {rawMouseOptIn ? (
+          <>
+            <div className="aim-setting-row">
+              <label className="aim-link-dpi">
+                <input
+                  type="checkbox"
+                  checked={edit.raw}
+                  onChange={(e) => set({ ...edit, raw: e.target.checked })}
+                />
+                Raw mouse input
+              </label>
+            </div>
+            <p>Enable to use Valorant sensitivity during drills. Press P or Esc to release the mouse.</p>
+          </>
+        ) : (
+          <p>Use your mouse’s actual DPI. Turn distance assumes raw mouse input.</p>
+        )}
         <button className="aim-apply" disabled={!valid}>
           Apply settings
         </button>

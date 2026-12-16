@@ -118,8 +118,8 @@ try {
   await page.getByText(/1 waiting elsewhere/).waitFor();
   await button('Settings').click();
   await button('Machines').click();
-  await page.getByText(/Phone pairing and transcription are available only/).waitFor();
-  assert.equal(await button('Pair phone').count(), 0);
+  await page.getByText(/Read chats.*every project on this computer/).waitFor();
+  await button('Pair phone').waitFor();
   await button('Close settings').click();
   await page.locator('dialog[open]').waitFor({ state: 'detached' });
   await button('Projects').click();

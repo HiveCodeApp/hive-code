@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import type { ArcadeCheck } from './check.ts';
 
 const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
-  // Use the Windows preload's policy, even on a browser with working pointer lock.
+  // Older Stratos versions saved direct: false even without an explicit opt-in.
   await page.addInitScript(`
     window.hiveDesktop = { customTitle: true, arcade: {
-      pointerLock: false,
+      prepareRawMouse: async () => true,
       onAction() { return () => {}; }
     }};
     localStorage.setItem('arcade.stratos.v1', JSON.stringify({ settings: { direct: false }, runs: [] }));
@@ -13,19 +13,28 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await page.reload();
   await button('Open Agent Arcade').click();
   const probe = await page.evaluateHandle(() => {
-    const probe = { requests: 0, lock: Element.prototype.requestPointerLock };
-    Element.prototype.requestPointerLock = async () => {
-      probe.requests++;
-      throw new DOMException('Desktop mouse lock disabled', 'SecurityError');
+    const probe = { requests: [] as boolean[], lock: Element.prototype.requestPointerLock, deny: false };
+    Element.prototype.requestPointerLock = async function (options) {
+      probe.requests.push(!!options?.unadjustedMovement);
+      if (probe.deny) throw new DOMException('Raw input unavailable', 'NotSupportedError');
+      // Headless Linux rejects unadjustedMovement. Record the raw request,
+      // then exercise real Chromium lock and release with synthetic movement.
+      return probe.lock.call(this);
     };
     return probe;
   });
+  const free = () => page.waitForFunction(() => !document.pointerLockElement);
+  const locked = () => page.waitForFunction(() => !!document.pointerLockElement);
+  const raw = dialog.getByLabel('Raw mouse input');
+  const mouse = dialog.getByRole('button', { name: /Valorant sens/ });
+  const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
 
   await button('Aim Relay').click();
-  await dialog.getByText('Direct aim').waitFor();
+  await mouse.click();
+  assert.equal(await raw.isChecked(), false);
+  await button('Close sensitivity settings').click();
   await button('Start drill').click();
   const range = dialog.locator('.aim[data-phase="live"] canvas');
-  await range.waitFor();
   await range.click();
   await page.waitForFunction(() => Number(document.querySelector('.aim-top span')?.textContent) > 0);
   await button('Pause').click();
@@ -33,12 +42,11 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await back.click();
 
   await button('Stratos').click();
-  await dialog.locator('[data-do="settings"]').click();
-  await dialog.getByText(/Direct aim keeps/).waitFor();
-  assert.equal(await dialog.getByLabel('Sensitivity scale').count(), 0);
+  await action('settings').click();
+  assert.equal(await raw.isChecked(), false);
   assert.equal(await dialog.getByLabel('Direct cursor').count(), 0);
   await dialog.getByLabel('Score display').click();
-  await dialog.locator('[data-do="apply"]').click();
+  await action('apply').click();
   await dialog.locator('#start').click();
   const field = dialog.locator('#game');
   await field.hover();
@@ -47,16 +55,78 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   assert.ok(await back.evaluate((el) => el.matches(':hover')));
   await page.mouse.up();
   await back.click();
+  assert.deepEqual(await probe.evaluate((p) => p.requests), []);
+
+  await button('Aim Relay').click();
+  await mouse.click();
+  await raw.check();
+  await dialog.getByLabel('In-game sensitivity').fill('0.42');
+  await dialog.getByLabel('Valorant DPI').fill('1600');
+  await dialog.getByLabel('Different DPI in Hive').check();
+  await dialog.getByLabel('Hive mouse DPI').fill('800');
+  await dialog.getByText('672 eDPI · 19.44 cm/360°').waitFor();
+  await button('Apply settings').click();
+  await button('Resume').click();
+  await locked();
+  await page.keyboard.press('p');
+  await free();
+  await mouse.click();
+  assert.ok(await raw.isChecked());
+  assert.equal(await dialog.getByLabel('In-game sensitivity').inputValue(), '0.42');
+  await button('Close sensitivity settings').click();
+  await probe.evaluate((p) => (p.deny = true));
+  await button('Resume').click();
+  await button('Direct aim').waitFor();
+  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true]);
+  await probe.evaluate((p) => (p.deny = false));
+  await back.click();
+
+  await button('Stratos').click();
+  await button('Leave run').click();
+  await action('settings').click();
+  await raw.check();
+  await dialog.getByLabel('Sensitivity scale').selectOption({ label: 'Valorant' });
+  await dialog.getByLabel('Sensitivity', { exact: true }).fill('0.42');
+  await dialog.getByLabel('Mouse DPI').fill('1600');
+  await dialog.getByLabel('Hive DPI').fill('800');
+  await dialog.getByText(/19.44 cm \/ 360°/).waitFor();
+  await action('apply').click();
+  await action('duration').click();
+  await action('seconds-10').click();
+  await dialog.locator('#start').click();
+  await locked();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await free();
+  await button('Resume').click();
+  await locked();
+  // At 0.0588 degrees per count this lands on the first Grid Rush target
+  // (-1.6, 1.28, 10). The uncompensated rotation misses it.
+  await page.waitForFunction(
+    (canvas) => getComputedStyle(canvas).cursor === 'none',
+    await field.elementHandle(),
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new MouseEvent('mousemove', { movementX: -155, movementY: -123 }));
+  });
+  await page.mouse.down();
+  await page.mouse.up();
+  await dialog.locator('#results').waitFor({ timeout: 20000 });
+  await free();
+  const run = await page.evaluate(() => JSON.parse(localStorage.getItem('arcade.stratos.v1')!).runs[0]);
+  assert.equal(run.input, 'Raw mouse input');
+  assert.equal(run.hits, 1);
+  assert.ok(Math.abs(run.config.yaw - 0.0588) < 1e-8);
+  await back.click();
 
   await button('Lock Shift').click();
   await button('Sequences').click();
   await button('Start Lock Shift').click();
   await dialog.getByText('Too late!').waitFor();
-  assert.equal(await probe.evaluate((p) => p.requests), 0);
+  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true, true, true]);
 
   // Simulate a late grant after switching games, bypassing the desktop denial.
   await probe.evaluate((p) => p.lock.call(document.querySelector('.lock-surface')!));
-  await page.waitForFunction(() => !document.pointerLockElement);
+  await free();
   await button('Reset Lock Shift').click();
   await button('Start Lock Shift').waitFor();
   await button('Close game').click();
@@ -64,6 +134,6 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await button('Open Agent Arcade').click();
   await button('Lock Shift').click();
   await button('Close game').click();
-  return 'Windows Arcade kept the mouse free across Aim Relay, Stratos, Lock Shift and reopening';
+  return 'Windows Arcade passed direct aim, opt-in raw sensitivity, denial, pause, blur, results and late lock release';
 };
 export default check;

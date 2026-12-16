@@ -205,6 +205,9 @@ test('projects run side by side and keep their threads apart', async (t) => {
   });
   assert.equal(crossed.status, 409);
 
+  const info = (await host.call(undefined, 'host-info')).body;
+  assert.match(info.host, /^[0-9a-f-]{36}$/);
+  assert.deepEqual([info.api, info.build, info.service], ['dev', 0, false]);
   const { projects, threads } = (await host.call(alpha, 'host-projects')).body;
   assert.deepEqual(
     projects.map((p: { open: boolean; current: boolean; working: number }) => [p.open, p.current, p.working]),
@@ -336,7 +339,8 @@ test('refusals are plain and the list needs an unlocked session', async (t) => {
   for (const body of [{ kind: 'open', id: '../etc' }, { kind: 'clone', repo: 'https://evil.test/a/b' }, {}])
     assert.equal((await host.call(undefined, 'host-projects', body)).status, 400);
   await host.call(undefined, 'host-projects', { kind: 'open', id: f.ids[1] });
-  assert.equal((await host.call(f.ids[1], 'phones')).status, 409);
+  // A phone is paired with the whole computer, so the owner can do that from any project.
+  assert.equal((await host.call(f.ids[1], 'phones')).body.scope, 'computer');
   assert.equal((await host.call(f.ids[1], 'transcription', { kind: 'offer' })).status, 409);
   assert.equal((await host.call(f.ids[1], 'phone/join', {})).status, 404);
 });
@@ -424,6 +428,170 @@ test('a secondary storage fault blocks host updates while other projects keep ru
   assert.equal(f.runs[1].prompt, 'Hold this queue');
   finish(f.runs[1]);
   await until(async () => (await host.threads(beta))[0].status === 'idle');
+});
+
+test('a failed secondary checkpoint cancels the update with both turns still live and durable', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  let stopped = false;
+  t.after(async () => {
+    if (!stopped) await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  await host.send(alpha, 'First project');
+  await host.send(beta, 'Second project');
+  await until(() => f.runs.length === 2);
+  const first = new DatabaseSync(f.entries[0].project.db);
+  const second = new DatabaseSync(f.entries[1].project.db);
+  const durable = (db: DatabaseSync) =>
+    JSON.parse(String(db.prepare('SELECT data FROM threads').get()!.data));
+  try {
+    const decision = f.runs.find((run) => run.cwd === f.entries[0].project.cwd)!.approve('May I continue?');
+    const approval = await until(async () => (await host.threads(alpha))[0].approval);
+    const before = [durable(first), durable(second)];
+    second.exec(`CREATE TRIGGER fail_update BEFORE INSERT ON events WHEN NEW.kind='update'
+      BEGIN SELECT RAISE(ABORT, 'synthetic checkpoint failure'); END`);
+    host.app.setDraining(true);
+    assert.ok(host.app.readyToRestart());
+    await assert.rejects(
+      host.app.close('update').then(() => {
+        stopped = true;
+      }),
+      /checkpoint failure/,
+    );
+    host.app.setDraining(false);
+    assert.deepEqual([durable(first), durable(second)], before);
+    assert.equal(host.app.storageFailureSignal.aborted, false);
+    assert.ok(f.runs.every((run) => !run.signal.aborted));
+    const [live] = await host.threads(alpha);
+    assert.equal(live.approval?.id, approval.id);
+    const command = { kind: 'decide', id: live.id, approval: approval.id, accept: true };
+    assert.equal((await host.call(alpha, 'command', { key: randomUUID(), command })).status, 200);
+    assert.equal(await decision, true);
+    for (const id of [alpha, beta]) assert.equal((await host.threads(id))[0].status, 'running');
+    second.exec('DROP TRIGGER fail_update');
+    host.app.setDraining(true);
+    await host.app.close('update');
+    stopped = true;
+    assert.ok(f.runs.every((run) => run.signal.aborted));
+    for (const db of [first, second]) {
+      const saved = durable(db);
+      assert.equal(saved.active, undefined);
+      assert.equal(saved.queue.length, 1);
+      assert.ok(saved.queue[0].continuation);
+    }
+  } finally {
+    first.close();
+    second.close();
+  }
+});
+
+test('a failed update rollback halts only the project it cannot restore', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta, gamma] = f.ids;
+  for (const id of [beta, gamma]) await host.call(undefined, 'host-projects', { kind: 'open', id });
+  for (const id of f.ids) await host.send(id, 'Run in this project');
+  await until(() => f.runs.length === 3);
+  const second = new DatabaseSync(f.entries[1].project.db);
+  const third = new DatabaseSync(f.entries[2].project.db);
+  try {
+    second.exec(`CREATE TRIGGER fail_restore BEFORE INSERT ON events WHEN NEW.kind='update-cancelled'
+      BEGIN SELECT RAISE(ABORT, 'synthetic restore failure'); END`);
+    third.exec(`CREATE TRIGGER fail_update BEFORE INSERT ON events WHEN NEW.kind='update'
+      BEGIN SELECT RAISE(ABORT, 'synthetic checkpoint failure'); END`);
+    host.app.setDraining(true);
+    await assert.rejects(host.app.close('update'), /checkpoint failure/);
+    host.app.setDraining(false);
+    assert.ok(host.app.storageFailureSignal.aborted);
+    const failed = f.runs.filter((run) => run.signal.aborted);
+    assert.deepEqual(
+      failed.map((run) => run.cwd),
+      [f.entries[1].project.cwd],
+    );
+    assert.equal((await host.send(beta, 'Cannot save')).status, 503);
+    for (const id of [alpha, gamma]) assert.equal((await host.threads(id))[0].status, 'running');
+  } finally {
+    second.close();
+    third.close();
+  }
+});
+
+test('an update waits for a move to finish saving its files', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  t.after(async () => {
+    release();
+    await host.app.close();
+    f.end();
+  });
+  const { body: thread } = await host.send(f.ids[0], 'Take my files too');
+  await until(() => f.runs.length === 1);
+  const checkpoint = t.mock.method(host.app.library!, 'checkpoint', async () => {
+    await gate;
+    return undefined;
+  });
+  const move = host.call(undefined, 'move', { kind: 'hold', thread });
+  await until(() => checkpoint.mock.callCount() === 1);
+  host.app.setDraining(true);
+  assert.equal(host.app.readyToRestart(), false);
+  await assert.rejects(host.app.close('update'), /busy/);
+  release();
+  const reply = await move;
+  assert.equal(reply.status, 200);
+  await until(() => host.app.readyToRestart());
+  host.app.setDraining(false);
+  assert.equal(
+    (await host.call(undefined, 'move', { kind: 'let-go', thread, lease: reply.body.lease })).status,
+    200,
+  );
+});
+
+test('an update waits for library writes and refuses new in-process writes while draining', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  const library = host.app.library!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const body = JSON.stringify({ host: randomUUID(), name: 'Second', entries: [] });
+  const offer = '/api/library/offer';
+  async function* pending() {
+    await gate;
+    yield Buffer.from(body);
+  }
+  const started = library.respond(
+    'POST',
+    offer,
+    { read: pending(), json: true },
+    new AbortController().signal,
+  );
+  t.after(async () => {
+    release();
+    await started;
+    await host.app.close();
+    f.end();
+  });
+  host.app.setDraining(true);
+  assert.equal(host.app.readyToRestart(), false);
+  assert.equal((await library.side.request('POST', offer, body)).status, 503);
+  assert.equal((await host.call(undefined, 'library/offer', JSON.parse(body))).status, 503);
+  release();
+  assert.equal((await started).status, 200);
+  await until(() => host.app.readyToRestart());
+  host.app.setDraining(false);
+  assert.equal((await library.side.request('POST', offer, body)).status, 200);
 });
 
 for (const [fault, failed, alreadyFailed] of [

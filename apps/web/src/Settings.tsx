@@ -1,3 +1,5 @@
+import { ComputerSettings, ProjectSharing } from './Computers';
+import type { Computers } from '../../../packages/contracts/src/computers';
 import { SavedKeys } from './Secrets';
 import { ExtensionsSetting } from './ExtensionsSetting';
 import { AgentLibrarySetting } from './AgentLibrary';
@@ -45,6 +47,7 @@ import {
   Puzzle,
   Search,
   ShieldCheck,
+  Server,
   SlidersHorizontal,
   Sun,
   UsersRound,
@@ -81,6 +84,7 @@ const categories = {
   'Project context': BookOpenText,
   'Isolated workspaces': GitFork,
   Storage: HardDrive,
+  Computers: Server,
   Machines: Monitor,
   Extensions: Puzzle,
 };
@@ -313,6 +317,9 @@ export function SettingsModal({
   saveAutoSettle,
   saveDrainage,
   saveDefaults,
+  computers,
+  showComputers,
+  hostProjects,
   machines,
   health,
   online,
@@ -331,6 +338,9 @@ export function SettingsModal({
   theme: (value: boolean) => void;
   chatText: ChatText;
   setChatText: (next: ChatText) => void;
+  computers?: Computers;
+  showComputers?: boolean;
+  hostProjects?: boolean;
   machines: ReactNode;
   health: ReactNode;
   turnMode?: Snapshot['permission'];
@@ -376,7 +386,7 @@ export function SettingsModal({
   }
 
   const [category, setCategory] = useState<Category>(
-    library ? 'Project context' : extensions ? 'Extensions' : 'General',
+    showComputers ? 'Computers' : library ? 'Project context' : extensions ? 'Extensions' : 'General',
   );
   const [query, setQuery] = useState(library ? 'agent library' : '');
   const search = useRef<HTMLInputElement>(null);
@@ -387,7 +397,8 @@ export function SettingsModal({
   const extensionsVisible = searching
     ? terms.every((term) => ('extensions local extensions ' + extensionKeywords).includes(term))
     : category === 'Extensions';
-  const phoneKeywords = 'phone mobile companion pairing control approvals watch revoke permissions';
+  const phoneKeywords =
+    'phone mobile companion pairing control approvals watch revoke permissions private address tailscale serve ssh tunnel';
   const phonesVisible = searching
     ? terms.every((term) => ('machines connections ' + phoneKeywords).includes(term))
     : category === 'Machines';
@@ -437,6 +448,27 @@ export function SettingsModal({
     state.encoder === 'testing' ||
     isMeasuring(state.render);
   const sections: Section[] = [
+    {
+      category: 'Computers',
+      title: 'Where chats run',
+      items: [
+        {
+          keywords: 'SSH add server preferred rename install update retry remove',
+          control: computers && <ComputerSettings list={computers} />,
+        },
+      ],
+    },
+    {
+      category: computers ? 'Computers' : 'Project context',
+      title: 'Chats in this project',
+      items: [
+        {
+          keywords: 'Keep on this PC computer sharing copies',
+          control: (computers || hostProjects) && <ProjectSharing />,
+        },
+      ],
+    },
+
     {
       category: 'Theme',
       title: 'Appearance',
@@ -880,13 +912,8 @@ export function SettingsModal({
         },
         {
           keywords: phoneKeywords,
-          control: state.secondaryProject ? (
-            <div className="setting">
-              <b>Phone access</b>
-              <p>Phone pairing and transcription are available only in the project this host started with.</p>
-            </div>
-          ) : (
-            <PhoneSettings online={online} visible={phonesVisible} />
+          control: (
+            <PhoneSettings online={online} visible={phonesVisible} canOfferVoice={!state.secondaryProject} />
           ),
         },
       ],
@@ -947,7 +974,9 @@ export function SettingsModal({
             onChange={(value) => select(value as Category)}
             options={[
               ...(searching ? [{ disabled: true, value: current, label: current }] : []),
-              ...Object.keys(categories).map((name) => ({ value: name, label: name })),
+              ...Object.keys(categories)
+                .filter((name) => name !== 'Computers' || computers)
+                .map((name) => ({ value: name, label: name })),
             ]}
           />
         </>
@@ -973,16 +1002,18 @@ export function SettingsModal({
           )}
         </div>
         <div className="settings-categories" role="navigation" aria-label="Settings categories">
-          {Object.entries(categories).map(([name, Icon]) => (
-            <button
-              key={name}
-              aria-current={current === name ? 'page' : undefined}
-              onClick={() => select(name as Category)}
-            >
-              <Icon size={17} />
-              {name}
-            </button>
-          ))}
+          {Object.entries(categories)
+            .filter(([name]) => name !== 'Computers' || computers)
+            .map(([name, Icon]) => (
+              <button
+                key={name}
+                aria-current={current === name ? 'page' : undefined}
+                onClick={() => select(name as Category)}
+              >
+                <Icon size={17} />
+                {name}
+              </button>
+            ))}
         </div>
       </div>
       <ViewTransition update={categoryMotion}>

@@ -64,6 +64,7 @@ try {
           audience,
           machine: 'Desktop',
           project: 'Example',
+          ...(malformed === 'scope' ? { all: 'false' } : data.name === 'Tablet' ? { all: true } : {}),
           role: 'control',
           fingerprint: malformed === 'fingerprint' ? '000000000000' : fingerprint,
           ignored: code,
@@ -110,7 +111,7 @@ try {
       { name, code: code.toUpperCase().match(/.{4}/g)!.join(' - ') },
     );
   const links = () => page.evaluate(() => window.testPhone.links());
-  for (const field of ['id', 'fingerprint']) {
+  for (const field of ['id', 'fingerprint', 'scope']) {
     malformed = field;
     assert.equal(await pair('Phone'), 502);
     assert.deepEqual(await links(), []);
@@ -120,6 +121,8 @@ try {
   const second = await pair('Tablet');
   assert.ok(typeof first !== 'number' && typeof second !== 'number');
   assert.equal(first.name, 'Phone');
+  assert.ok(!('all' in first), 'A saved link from an older computer needs no scope field');
+  assert.equal(second.all, true);
   assert.notEqual(first.id, second.id);
   await page.reload();
   assert.deepEqual(
@@ -166,7 +169,9 @@ try {
             resolve(
               read.result.map((entry) => ({
                 keys: Object.keys(entry).sort(),
-                fields: Object.keys(entry.link).sort(),
+                fields: Object.keys(entry.link)
+                  .filter((key) => key !== 'all')
+                  .sort(),
                 kind: entry.privateKey.type,
                 extractable: entry.privateKey.extractable,
                 usage: entry.privateKey.usages,

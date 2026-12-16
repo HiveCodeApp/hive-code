@@ -1,4 +1,40 @@
 import type { ArcadeReceiver } from '../../../../packages/contracts/src/updates.ts';
 
 const detached = (window as Window & { hiveArcade?: ArcadeReceiver }).hiveArcade;
-export const allowPointerLock = (window.hiveDesktop?.arcade ?? detached)?.pointerLock !== false;
+const prepare = (window.hiveDesktop?.arcade ?? detached)?.prepareRawMouse;
+export const rawMouseOptIn = !!prepare;
+
+let owner: HTMLCanvasElement | undefined;
+
+export function ownsAimLock(canvas = owner) {
+  if (!canvas?.isConnected) return false;
+  // In Stratos the document reports the shadow host, not the locked canvas.
+  const root = canvas.getRootNode() as Document | ShadowRoot;
+  return root.pointerLockElement === canvas;
+}
+
+export function releaseAimLock(canvas?: HTMLCanvasElement) {
+  if (canvas && canvas !== owner) return;
+  owner = undefined;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// Check the current drill again after desktop IPC. Windows raw mode never
+// retries with accelerated cursor movement if unadjusted input is denied.
+export async function requestAimLock(canvas: HTMLCanvasElement, current: () => boolean) {
+  if (prepare && !(await prepare())) throw new Error('Mouse input unavailable');
+  if (!current()) return;
+  if (!canvas.isConnected || !canvas.matches(':focus') || document.hidden) throw new Error('Game inactive');
+  owner = canvas;
+  try {
+    const request = canvas.requestPointerLock({ unadjustedMovement: true });
+    await request;
+    return !!request;
+  } catch (error) {
+    if (prepare || !(error instanceof DOMException && error.name === 'NotSupportedError')) throw error;
+    if (current()) await canvas.requestPointerLock();
+    return false;
+  } finally {
+    if (!current() && owner !== canvas && ownsAimLock(canvas)) document.exitPointerLock();
+  }
+}

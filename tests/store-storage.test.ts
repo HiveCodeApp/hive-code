@@ -81,6 +81,43 @@ for (const operation of ['write', 'receive', 'personal'] as const) {
   });
 }
 
+test('a new family and its old rows commit together even when cleanup or attachment verification fails', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const file = attachment('incoming', 8);
+  const old = thread('original', file);
+  const replacement = thread('replacement', file);
+  store.write([old], 'create', undefined, undefined, [file]);
+  const revision = store.revision;
+  const write = (next: StoredFile) =>
+    store.write([replacement], 'create', undefined, undefined, [next], [old]);
+  function unchanged() {
+    assert.deepEqual(
+      store.read().map((t) => t.id),
+      [old.id],
+    );
+    assert.equal(store.revision, revision);
+    assert.deepEqual(Buffer.from(store.attachment(file.ref.id)!.data), file.data);
+  }
+  assert.throws(() => write({ ...file, data: Buffer.alloc(8) }), /Attachment differs/);
+  unchanged();
+  assert.throws(() => write({ ...file, ref: { ...file.ref, type: 'image/png' } }), /Attachment differs/);
+  unchanged();
+  const db = store['db'];
+  db.exec(
+    "CREATE TRIGGER fail_cleanup BEFORE DELETE ON threads BEGIN SELECT RAISE(ABORT, 'test cleanup failure'); END",
+  );
+  assert.throws(() => write(file), /test cleanup failure/);
+  unchanged();
+  db.exec('DROP TRIGGER fail_cleanup');
+  write(file);
+  assert.deepEqual(
+    store.read().map((t) => t.id),
+    [replacement.id],
+  );
+  assert.deepEqual(Buffer.from(store.attachment(file.ref.id)!.data), file.data);
+});
+
 test('in-memory storage counts stored bytes once, including files shared by queued turns', (t) => {
   const store = new Store(':memory:');
   t.after(() => store.close());

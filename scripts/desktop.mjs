@@ -6,13 +6,18 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path';
 import { checkArchive, ptyFiles } from './archive-check.ts';
 import { licenseFile } from '../packages/contracts/src/notices.ts';
+import { apiVersion, hostDefines } from './api-version.ts';
 import { createNotices, noticeFile, inventoryFile } from './notices.ts';
+import { bundleServer, writeServerManifest } from './server-files.ts';
 const notices = createNotices(process.cwd());
+function track(inputs) {
+  if (!preview && inputs.includes('apps/desktop/src/preview.ts'))
+    throw Error('A release bundle must not include the preview feed.');
+  for (const path of inputs) notices.track(path);
+}
 async function bundle(options) {
   const result = await build({ ...options, metafile: true });
-  if (!preview && 'apps/desktop/src/preview.ts' in result.metafile.inputs)
-    throw Error('A release bundle must not include the preview feed.');
-  for (const path of Object.keys(result.metafile.inputs)) notices.track(path);
+  track(Object.keys(result.metafile.inputs));
 }
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 // Set by the release and preview workflows. Local builds have no updater.
@@ -41,7 +46,11 @@ const options = { platform: 'node', target: 'node24', bundle: true, external: ['
 await bundle({
   ...options,
   entryPoints: ['apps/desktop/src/main.ts'],
-  define: { __HIVE_BUILD__: String(buildNumber), __HIVE_PREVIEW__: String(preview) },
+  define: {
+    __HIVE_BUILD__: String(buildNumber),
+    __HIVE_PREVIEW__: String(preview),
+    ...hostDefines(process.cwd(), buildNumber),
+  },
   format: 'esm',
   outfile: dir + '/main.mjs',
 });
@@ -100,6 +109,9 @@ for (const file of ptyFiles) {
   mkdirSync(dirname(output), { recursive: true });
   cpSync(pty + file, output);
 }
+// What a Linux server needs besides the web client. The app installs it over SSH.
+const server = dir + '/server';
+track(await bundleServer(process.cwd(), server, buildNumber));
 // These are delivered alongside the bundled modules. Electron also supplies
 // the runtime license and Chromium notices in the portable directory.
 for (const name of ['electron', 'node-pty', '@xterm/xterm']) notices.include(name);
@@ -111,6 +123,11 @@ const files = notices.emit({
 });
 writeFileSync(noticesPath, files.text);
 writeFileSync(inventoryPath, files.inventory);
+writeServerManifest(server, dir + '/web', {
+  api: apiVersion(process.cwd()),
+  build: buildNumber,
+  version,
+});
 
 // Use the same three honeycomb cells as the workspace header.
 const cells = [
@@ -184,6 +201,9 @@ if (process.argv.includes('--win')) {
     'web/' + inventoryFile,
     'web/' + licenseFile,
     'web/' + noticeFile,
+    'server/hive.mjs',
+    'server/service.mjs',
+    'server/manifest.json',
   ]) {
     if (!extractFile(file, join(path), false).equals(readFileSync(join(dir, path))))
       throw Error('Packaged runtime or notices do not match the build.');

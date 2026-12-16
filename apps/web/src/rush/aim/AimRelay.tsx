@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type { Flight } from '../activity';
 import type { ArcadeSound } from '../sound';
-import { allowPointerLock } from '../pointer';
 import { Volume } from '../Volume';
 import { MouseSetup } from './MouseSetup';
 import { Match, play } from './play';
@@ -235,11 +234,7 @@ export default function AimRelay({ session, sound, flight, held }: Props) {
           <kbd>A</kbd>
           <kbd>D</kbd> Strafe <kbd>P</kbd> Pause
         </span>
-        {allowPointerLock ? (
-          <MouseSetup match={match} held={held} update={update} />
-        ) : (
-          <span>Direct aim</span>
-        )}
+        <MouseSetup match={match} held={held} update={update} />
         <Volume sound={sound} />
         <button aria-label="Pause" disabled={!active} onClick={() => controller.current?.pause()}>
           <CirclePause size={17} />

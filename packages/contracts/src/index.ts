@@ -182,6 +182,8 @@ export type AgentActivity = {
 };
 export type Message = {
   verdict?: true;
+  /** On the line about a move: marks of the work the chat arrived with. */
+  took?: string[];
   attachments?: Attachment[];
   agent?: AgentActivity & { turn: string };
   provider?: Provider;
@@ -243,6 +245,8 @@ export type Work = {
     pendingApproval: boolean;
     accountId?: string;
     provider: Provider;
+    /** It began on another computer. No session and no process came along. */
+    moved?: true;
   };
 };
 export type Thread = {
@@ -285,8 +289,14 @@ export type Thread = {
   id: string;
   title: string;
   contextPending?: true;
-  scratchHistory?: { accountId: string; provider: Provider; count: number };
-  // Legacy marker. Earlier accounts' messages must never be forwarded.
+  scratchHistory?: {
+    accountId?: string;
+    provider: Provider;
+    count: number;
+    /** It came from another computer, with every message. */
+    computer?: true;
+  };
+  // Legacy marker. Earlier accounts’ messages must never be forwarded.
   drainHistory?: { accountId: string; provider: Provider; count: number };
   provider: Provider;
   model?: string;

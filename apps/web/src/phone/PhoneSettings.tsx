@@ -3,38 +3,32 @@ import { startTransition, useEffect, useRef, useState, ViewTransition } from 're
 import { Check, Copy, Fingerprint, Smartphone } from 'lucide-react';
 import './phone-settings.css';
 import { OfferVoice } from './OfferVoice';
+import {
+  phoneAddress,
+  type PhoneOwnerDevice,
+  type PhoneOwnerState,
+} from '../../../../packages/contracts/src/phone.ts';
 
-type Role = 'watch' | 'control';
-type PhoneDevice = {
-  id: string;
-  name: string;
-  fingerprint: string;
-  role: Role;
-  createdAt: number;
-  alerts?: { enabled: boolean; subscribed: boolean };
-};
-type OwnerState = {
-  project: string;
-  machine: string;
-  path: string;
-  invite: { code: string; expiresAt: number; role: Role } | null;
-  pending: PhoneDevice | null;
-  devices: PhoneDevice[];
-};
+type Role = PhoneOwnerDevice['role'];
 type Action =
   | { kind: 'invite'; role: Role }
+  | { kind: 'address'; address: string | null }
   | { kind: 'cancel' }
-  | { kind: 'approve' | 'reject'; id: string; role: Role; createdAt: number }
+  | { kind: 'approve' | 'reject'; id: string; role: Role; createdAt: number; scope: PhoneOwnerState['scope'] }
   | { kind: 'revoke'; id: string }
   | { kind: 'alerts'; id: string; enabled: boolean };
 type Dispatch = (action: Action) => void;
 
 const labels = { watch: 'Watch', control: 'Control' };
-const scope = {
-  watch: 'Read this project’s chats, approvals and diffs.',
-  control:
-    'Read this project’s chats, approvals and diffs. Send prompts with connected accounts, steer agents, stop swarms and approve commands.',
-};
+function permissions(role: Role, scope: PhoneOwnerState['scope']) {
+  if (scope === 'computer')
+    return role === 'watch'
+      ? 'Read chats, questions and diffs in every project on this computer. Only open projects appear on the phone.'
+      : 'Open and work in every project on this computer. Read chats and diffs, send prompts with connected accounts, steer or stop agents and approve commands.';
+  return role === 'watch'
+    ? 'Read this project’s chats, approvals and diffs.'
+    : 'Read this project’s chats, approvals and diffs. Send prompts with connected accounts, steer agents, stop swarms and approve commands.';
+}
 const group = (hex: string) => hex.replace(/(.{4})(?=.)/g, '$1 ');
 
 function update(change: () => void) {
@@ -44,10 +38,11 @@ function update(change: () => void) {
 
 // One request at a time. A click interrupts an outstanding poll, never another write.
 function usePhones() {
-  const [state, setState] = useState<OwnerState>();
+  const [state, setState] = useState<PhoneOwnerState>();
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [rejectedAddress, rejectAddress] = useState<string>();
   const dispatch = useRef<Dispatch | null>(null);
   useEffect(() => {
     let active = true;
@@ -70,8 +65,12 @@ function usePhones() {
             body: JSON.stringify(action),
           }),
         });
+        if (action?.kind === 'address' && response.status === 400) {
+          update(() => rejectAddress(action.address ?? undefined));
+          return;
+        }
         if (!response.ok) throw Error();
-        const next: OwnerState = await response.json();
+        const next: PhoneOwnerState = await response.json();
         if (!active || controller.signal.aborted) return;
         const snapshot = JSON.stringify(next);
         const changed = previous !== snapshot;
@@ -104,6 +103,7 @@ function usePhones() {
     dispatch.current = (action) => {
       if (write || document.hidden) return;
       write = action;
+      rejectAddress(undefined);
       setFailed(false);
       setBusy(true);
       window.clearTimeout(timer);
@@ -125,10 +125,17 @@ function usePhones() {
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
-  return { state, busy, stale, failed, send: (action: Action) => dispatch.current?.(action) };
+  return {
+    state,
+    busy,
+    stale,
+    failed,
+    rejectedAddress,
+    send: (action: Action) => dispatch.current?.(action),
+  };
 }
 
-function ChooseAccess({ send }: { send: Dispatch }) {
+function ChooseAccess({ send, scope }: { send: Dispatch; scope: PhoneOwnerState['scope'] }) {
   const [role, select] = useState<Role>('watch');
   return (
     <>
@@ -144,20 +151,14 @@ function ChooseAccess({ send }: { send: Dispatch }) {
           Pair phone
         </button>
       </div>
-      <p aria-live="polite">{scope[role]}</p>
+      <ViewTransition>
+        <p aria-live="polite">{permissions(role, scope)}</p>
+      </ViewTransition>
     </>
   );
 }
 
-function Invitation({
-  invite,
-  path,
-  send,
-}: {
-  invite: NonNullable<OwnerState['invite']>;
-  path: string;
-  send: Dispatch;
-}) {
+function Invitation({ invite, send }: { invite: NonNullable<PhoneOwnerState['invite']>; send: Dispatch }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState<'copied' | 'manual'>();
   const [expired, setExpired] = useState(() => Date.now() >= invite.expiresAt);
@@ -181,10 +182,7 @@ function Invitation({
         <b>{labels[invite.role]} invitation</b>
         <small>Expires at {new Date(invite.expiresAt).toLocaleTimeString()}</small>
       </div>
-      <p>
-        On your phone, open <code>{path}</code> through a private SSH tunnel using the phone’s local port.
-        Enter this one-time code.
-      </p>
+      <p>Enter this one-time code on your phone.</p>
       <textarea
         ref={input}
         rows={1}
@@ -208,11 +206,16 @@ function Invitation({
   );
 }
 
-function Identity({ phone }: { phone: PhoneDevice }) {
+function Identity({ phone }: { phone: PhoneOwnerDevice }) {
   return (
     <div className="phone-access-identity">
       <bdi>{phone.name}</bdi>
       <span>{labels[phone.role]}</span>
+      {phone.project && (
+        <span>
+          Only <bdi>{phone.project}</bdi>
+        </span>
+      )}
       <code aria-label={'Phone fingerprint ' + group(phone.fingerprint)}>
         <Fingerprint size={14} aria-hidden />
         {group(phone.fingerprint)}
@@ -221,15 +224,23 @@ function Identity({ phone }: { phone: PhoneDevice }) {
   );
 }
 
-function ConfirmPhone({ phone, send }: { phone: PhoneDevice; send: Dispatch }) {
+function ConfirmPhone({
+  phone,
+  send,
+  scope,
+}: {
+  phone: PhoneOwnerDevice;
+  send: Dispatch;
+  scope: PhoneOwnerState['scope'];
+}) {
   const [matched, confirm] = useState(false);
   const { id, role, createdAt } = phone;
-  const decide = (kind: 'approve' | 'reject') => send({ kind, id, role, createdAt });
+  const decide = (kind: 'approve' | 'reject') => send({ kind, id, role, createdAt, scope });
   return (
     <>
       <b role="status">Check that the fingerprints match on both devices.</b>
       <Identity phone={phone} />
-      <p>{scope[phone.role]}</p>
+      <p>{permissions(phone.role, scope)}</p>
       <label>
         <input type="checkbox" checked={matched} onChange={(event) => confirm(event.target.checked)} />
         Fingerprints match
@@ -244,7 +255,7 @@ function ConfirmPhone({ phone, send }: { phone: PhoneDevice; send: Dispatch }) {
   );
 }
 
-function PairedPhone({ phone, send }: { phone: PhoneDevice; send: Dispatch }) {
+function PairedPhone({ phone, send }: { phone: PhoneOwnerDevice; send: Dispatch }) {
   const [confirm, setConfirm] = useState(false);
   return (
     <ViewTransition default="thread-move">
@@ -287,8 +298,119 @@ function PairedPhone({ phone, send }: { phone: PhoneDevice; send: Dispatch }) {
   );
 }
 
-function Owner() {
-  const { state, send, busy, stale, failed } = usePhones();
+function PhoneAddress({
+  state,
+  send,
+  rejected,
+}: {
+  state: PhoneOwnerState;
+  send: Dispatch;
+  rejected?: string;
+}) {
+  const { address, path } = state;
+  const [editing, edit] = useState(false);
+  const [draft, setDraft] = useState(address ?? '');
+  const [invalid, warn] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const problem = invalid || (!!rejected && phoneAddress(draft) === rejected);
+  function toggle() {
+    setDraft(address ?? '');
+    warn(false);
+    edit(!editing);
+    if (editing) trigger.current?.focus();
+  }
+  useEffect(() => {
+    if (editing) input.current?.focus({ preventScroll: true });
+  }, [editing]);
+  return (
+    <section className="phone-address">
+      <div className="phone-access-row">
+        <b>Open on your phone</b>
+        <button
+          ref={trigger}
+          type="button"
+          className="phone-access-secondary"
+          aria-expanded={editing}
+          onClick={toggle}
+        >
+          {address ? 'Change private address' : 'Set private address'}
+        </button>
+      </div>
+      <code dir="ltr">{path}</code>
+      <p>
+        {address
+          ? 'This private address opens only the phone companion. Changing or removing it disconnects phones using it.'
+          : 'Use a private SSH tunnel and replace the port with the local port on your phone.'}
+      </p>
+      <div className="phone-address-editor" inert={!editing}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const origin = phoneAddress(draft);
+            if (!origin) return update(() => warn(true));
+            if (origin === address) return toggle();
+            send({ kind: 'address', address: origin });
+          }}
+        >
+          <label htmlFor="private-phone-address">Private HTTPS address</label>
+          <input
+            id="private-phone-address"
+            ref={input}
+            autoComplete="off"
+            spellCheck={false}
+            inputMode="url"
+            dir="ltr"
+            maxLength={300}
+            value={draft}
+            placeholder="https://studio.example.test:8443"
+            aria-invalid={problem}
+            aria-describedby={problem ? 'phone-address-error' : undefined}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              if (invalid) update(() => warn(false));
+            }}
+          />
+          {problem && (
+            <p id="phone-address-error" role="alert">
+              Enter a private HTTPS address with a host name and optional port. Leave off any path except
+              /phone.
+            </p>
+          )}
+          {!address && (
+            <>
+              <p>
+                For Tailscale, run this on <bdi>{state.machine}</bdi> and enter the address it prints.
+              </p>
+              <code dir="ltr">tailscale serve --bg --https=8443 http://127.0.0.1:{new URL(path).port}</code>
+            </>
+          )}
+          <p>Use Tailscale Serve. Never use Funnel because it makes the address public.</p>
+          <div className="phone-access-row">
+            <button type="submit" className="gold">
+              Save address
+            </button>
+            <button type="button" onClick={toggle}>
+              Cancel
+            </button>
+            {address && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => send({ kind: 'address', address: null })}
+              >
+                Remove address
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function Owner({ canOfferVoice }: { canOfferVoice: boolean }) {
+  const { state, send, busy, stale, failed, rejectedAddress } = usePhones();
   const pending = state?.pending;
   const controls = state?.devices.filter((p) => p.role === 'control') ?? [];
   return (
@@ -300,14 +422,20 @@ function Owner() {
             <p>
               <bdi>{state.project}</bdi> on <bdi>{state.machine}</bdi>
             </p>
+            <PhoneAddress key={state.address ?? ''} state={state} send={send} rejected={rejectedAddress} />
             {pending ? (
-              <ConfirmPhone key={pending.id + pending.role + pending.createdAt} phone={pending} send={send} />
+              <ConfirmPhone
+                key={state.scope + pending.id + pending.role + pending.createdAt}
+                phone={pending}
+                scope={state.scope}
+                send={send}
+              />
             ) : state.invite ? (
-              <Invitation key={state.invite.expiresAt} invite={state.invite} path={state.path} send={send} />
-            ) : state.devices.length >= 12 ? (
+              <Invitation key={state.invite.expiresAt} invite={state.invite} send={send} />
+            ) : state.devices.filter((phone) => !phone.project).length >= 12 ? (
               <p>Revoke a phone’s access to pair another.</p>
             ) : (
-              <ChooseAccess send={send} />
+              <ChooseAccess scope={state.scope} send={send} />
             )}
           </>
         )}
@@ -319,13 +447,27 @@ function Owner() {
         {state?.devices.map((phone) => (
           <PairedPhone key={phone.id} phone={phone} send={send} />
         ))}
-        {!!controls.length && !stale && <OfferVoice phones={controls} />}
+        {!!controls.length &&
+          !stale &&
+          (canOfferVoice ? (
+            <OfferVoice phones={controls} />
+          ) : (
+            <small>Offer phone transcription from the project Hive started with.</small>
+          ))}
       </fieldset>
     </ViewTransition>
   );
 }
 
-export function PhoneSettings({ online, visible }: { online: boolean; visible: boolean }) {
+export function PhoneSettings({
+  online,
+  visible,
+  canOfferVoice,
+}: {
+  online: boolean;
+  visible: boolean;
+  canOfferVoice: boolean;
+}) {
   if (!visible) return null;
   return (
     <div className="phone-access" role="group" aria-label="Phone access">
@@ -333,7 +475,11 @@ export function PhoneSettings({ online, visible }: { online: boolean; visible: b
         <Smartphone size={16} aria-hidden />
         Phone access
       </div>
-      {online ? <Owner /> : <small>Reconnect to Hive to manage paired phones.</small>}
+      {online ? (
+        <Owner canOfferVoice={canOfferVoice} />
+      ) : (
+        <small>Reconnect to Hive to manage paired phones.</small>
+      )}
     </div>
   );
 }

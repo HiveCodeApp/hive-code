@@ -472,6 +472,17 @@ export async function openDrafts(
     awaitingHandoff(text: string) {
       return paired.has(text);
     },
+    // A placement can commit on a different service, where this tab cannot
+    // look up the receipt after a crash. Save a review marker before IPC.
+    async preparePlacement(text: string) {
+      await this.handoff(text);
+      if (!key || saveFailed || !entries.some((e) => !e.slot && e.text === text && e.review === 'paired')) {
+        await this.handoff(text, 'rejected');
+        throw Error(
+          'Could not save this draft for recovery. Check storage before sending to another computer.',
+        );
+      }
+    },
     handoff(text: string, result?: 'rejected' | 'delivered') {
       if (result) paired.delete(text);
       else {

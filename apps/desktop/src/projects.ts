@@ -8,8 +8,10 @@ import {
   githubRepository,
   scratchProject,
   type ProjectRequest,
+  type ProjectThread,
   type ProjectThreads,
 } from '../../../packages/contracts/src/projects.ts';
+import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
 import { checkProject, type openHome, type Project } from '../../server/src/runtime.ts';
 import {
   CatalogError as ProjectError,
@@ -44,6 +46,12 @@ export class Projects {
   private entries() {
     return this.saved.entries().filter((entry) => entry.cwd !== this.home.scratch);
   }
+  currentId(current: string) {
+    if (current === this.home.scratch) return scratchProject;
+    return this.entries()
+      .find((entry) => entry.cwd === current)
+      ?.id.replace(/\.sqlite$/, '');
+  }
   list(current: string, recent: { repo: string; chats: number }[]) {
     const saved = labeledProjects(this.entries()).map(({ id, cwd, repo, name }) => ({
       id,
@@ -60,15 +68,35 @@ export class Projects {
         .slice(0, 12),
     };
   }
-  /** Every project, with the threads of those that aren't open. */
-  threads(current: string): ProjectThreads {
+  /**
+   * Every project, with the threads of those that aren't open. `copied` holds the
+   * chats of the owner's other computers, from the service's `copiedThreads`.
+   */
+  threads(current: string, copied: ProjectThread[] = []): ProjectThreads {
     const saved = labeledProjects(this.entries());
     const all = [
       ...saved.map(({ id, cwd, name }) => ({ id, cwd, name, db: join(this.home.root, id) })),
       { id: scratchProject, cwd: this.home.scratch, name: 'Scratch', db: this.home.project().db },
     ];
-    const threads = this.read(all.filter(({ cwd }) => cwd !== current));
+    const elsewhere = new Set(copied.map((t) => t.id));
+    const threads = this.read(all.filter(({ cwd }) => cwd !== current))
+      .filter((t) => !elsewhere.has(t.id))
+      .concat(copied)
+      .sort((a, b) => (b.activityAt ?? b.created) - (a.activityAt ?? a.created));
     return { projects: all.map(({ id, name, cwd }) => ({ id, name, current: cwd === current })), threads };
+  }
+  /** For choosing where a chat runs. IDs are the ones other computers see. */
+  shared(shared: (project: string) => boolean = () => true): HostCapacity['projects'] {
+    return [
+      ...this.entries()
+        .filter((entry) => entry.cwd !== this.home.scratch)
+        .map(({ id, cwd, repo }) => ({
+          id: id.replace(/\.sqlite$/, ''),
+          name: basename(cwd),
+          ...(repo && { repo }),
+        })),
+      { id: scratchProject, name: 'Scratch' },
+    ].map((project) => ({ ...project, ...(!shared(project.id) && { shared: false as const }) }));
   }
   moveChats(project: Project) {
     const repo = this.entries().find((e) => e.cwd === project.cwd)?.repo;

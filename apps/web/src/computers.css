@@ -1,0 +1,286 @@
+.computer-toggle div {
+  flex: 1;
+}
+.computer-list button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 9px;
+  gap: 10px;
+  font-size: 12px;
+}
+.computer-list button[aria-current] {
+  background: var(--inset);
+}
+.computer-list div {
+  min-width: 0;
+  flex: 1;
+}
+.computer-list strong {
+  overflow-wrap: anywhere;
+}
+.computer-list small {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.computer-list em,
+.computer-entry em {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--accent-text);
+  font-style: normal;
+}
+.computer-list em {
+  margin-left: 7px;
+}
+.computer-list button:has(+ button:last-child) {
+  margin-top: 6px;
+}
+.computer-settings,
+.computer-form {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.computer-settings p {
+  margin: 0;
+  color: var(--muted);
+}
+.computer-entry {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.computer-heading,
+.computer-actions,
+.copy-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.computer-heading {
+  gap: 11px;
+}
+.computer-heading > span:last-child:not(.machine-icon) {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-entry fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.computer-entry fieldset:has(.computer-actions:empty) {
+  display: none;
+}
+.computer-actions button:not(.gold) {
+  border: 1px solid var(--line);
+}
+.computer-form {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.computer-form label {
+  display: block;
+  font-weight: 550;
+}
+.computer-form input:not([type='checkbox']),
+.computer-form code {
+  display: block;
+  margin-top: 5px;
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+  border-radius: 8px;
+  width: 100%;
+  background: var(--paper);
+  font-weight: 400;
+}
+.computer-form code {
+  font: 12px var(--mono);
+  user-select: all;
+}
+.computer-form input[type='checkbox'] {
+  margin: 0 5px 0 0;
+  accent-color: var(--graph);
+  vertical-align: middle;
+}
+.computer-form span,
+.copy-caption {
+  color: var(--muted);
+  font-size: 12px;
+}
+.computer-settings [role='alert'],
+.computer-form [role='alert'] {
+  color: var(--accent-text);
+}
+.compact-computer {
+  max-width: 31%;
+  font-size: 11px;
+  gap: 4px;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.copy-reader.conversation {
+  --composer-height: 0px;
+}
+.copy-caption {
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.copy-caption button {
+  max-width: 100%;
+}
+.copy-header > span {
+  flex: 1;
+}
+.tools .runs-on {
+  max-width: 190px;
+  font-size: 12px;
+  gap: 5px;
+  padding: 6px 8px;
+}
+.runs-label,
+.runs-on > svg:first-of-type {
+  order: -1;
+  color: var(--muted);
+  flex: none;
+}
+.runs-on > svg:first-of-type {
+  display: none;
+}
+@media (width < 1050px) {
+  .tools .runs-on {
+    max-width: 120px;
+  }
+  .runs-label {
+    display: none;
+  }
+  .runs-on > svg:first-of-type {
+    display: block;
+  }
+}
+.copy-caption .computer-actions {
+  margin-left: auto;
+  min-width: 0;
+}
+.copy-caption .computer-actions button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.copy-confirm {
+  max-width: 410px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.copy-confirm .computer-actions {
+  justify-content: flex-end;
+}
+.send-icon {
+  display: grid;
+  place-items: center;
+}
+.send-icon svg {
+  grid-area: 1 / 1;
+}
+.submit[aria-busy] .send-icon svg:first-child,
+.starting-chat {
+  opacity: 0;
+}
+.submit[aria-busy] .starting-chat {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .send-icon svg {
+    transition: opacity 150ms ease-out;
+  }
+  .submit[aria-busy] .starting-chat {
+    animation: chat-spin 1s linear infinite;
+  }
+}
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@container composer (width < 435px) {
+  .runs-on .dropdown-value,
+  .runs-on > svg:last-child {
+    display: none;
+  }
+  .tools .runs-on {
+    padding-inline: 7px;
+  }
+}
+.chat-notice .move-status strong {
+  display: block;
+}
+.chat-notice .move-status .computer-actions {
+  margin-top: 6px;
+}
+
+/* Let the notice slots grow above the form without covering its Back button. */
+.account-screen:has(.account-notices) {
+  grid-template-rows: auto 1fr;
+  padding-top: 64px;
+}
+.account-screen .account-notices {
+  justify-self: start;
+  width: min(400px, 100%);
+  margin: 0;
+}
+.account-notices .chat-alerts {
+  position: static;
+  max-height: none;
+}
+.account-computers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 20px;
+  font-size: 13px;
+}
+.account-computers > span {
+  color: var(--muted);
+}
+.account-computers .computer-toggle {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.account-computers .computer-toggle > svg {
+  rotate: 180deg;
+}
+.account-computers .computer-list {
+  top: calc(100% + 4px);
+  bottom: auto;
+  max-height: min(40dvh, 400px);
+}
+.account-computers .add-server {
+  color: var(--accent-text);
+  gap: 4px;
+  padding-inline: 5px;
+}
+.tool-dialog[aria-label='Computers'] {
+  height: min(490px, 100dvh - 100px);
+}
+@media (width < 400px) {
+  .account-computers {
+    flex-wrap: wrap;
+  }
+  .account-computers > span {
+    width: 100%;
+  }
+}

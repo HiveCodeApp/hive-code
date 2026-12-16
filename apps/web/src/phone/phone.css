@@ -996,3 +996,99 @@ header {
 ::view-transition-new(.phone-log-end) {
   object-position: left bottom;
 }
+
+.project-filter {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-bottom: 12px;
+}
+.project-filter button {
+  width: 100%;
+  background: transparent;
+  padding: 12px 13px;
+  text-align: left;
+  font-weight: 520;
+}
+.project-filter .grow,
+.chat-project {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-filter svg {
+  color: var(--muted);
+}
+.project-filter small {
+  flex: none;
+  font-size: 0.75rem;
+}
+.project-filter .needs,
+.project-filter [aria-pressed='true'] svg {
+  color: var(--gold);
+  font-weight: 560;
+}
+.project-filter [aria-expanded] svg:last-child {
+  transition: transform 210ms cubic-bezier(0.2, 0.72, 0.2, 1);
+}
+.project-filter [aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.project-options {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 210ms cubic-bezier(0.2, 0.72, 0.2, 1),
+    opacity 170ms ease-in-out;
+}
+.project-options[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.project-options > div {
+  min-height: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.project-options button {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 440;
+  outline-offset: -3px;
+}
+.project-options [aria-pressed='true'] {
+  color: var(--gold);
+  font-weight: 580;
+}
+.thread small .thread-project {
+  max-width: 52%;
+  font-weight: 550;
+  color: var(--ink);
+}
+.thread-project + .phase::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--muted);
+}
+.thread .phase {
+  flex: none;
+}
+.chat-project {
+  font-size: 0.78rem;
+  color: var(--gold);
+  font-weight: 550;
+  margin-bottom: 3px;
+}
+.titlebar:has(.chat-project) {
+  padding-block: 10px;
+}
+.project-choice {
+  margin-bottom: 16px;
+}
+.closed-project {
+  margin-top: 12px;
+}
+.closed-project button {
+  width: 100%;
+}

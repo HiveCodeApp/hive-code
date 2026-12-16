@@ -329,7 +329,13 @@ export class Accounts {
   instructions(id: string) {
     const provider = this.get(id).provider;
     const path = this.path(id);
-    const command = [provider, ...this.loginArgs(id)].join(' ');
+    // Without a screen, Codex would wait for a browser on that computer. A code works anywhere.
+    const headless = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+    const command = [
+      provider,
+      ...this.loginArgs(id),
+      ...(provider === 'codex' && headless ? ['--device-auth'] : []),
+    ].join(' ');
     const env = Object.entries(profileFolders(provider, path));
     if (process.platform === 'win32') {
       const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";

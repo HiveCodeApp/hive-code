@@ -38,6 +38,8 @@ export type HostProject = {
   working: number;
   /** Threads waiting for an approval or a key. Zero when closed. */
   waiting: number;
+  /** The owner chose to keep its chats on this computer. */
+  shared?: false;
 };
 
 export type HostProjects = {
@@ -46,7 +48,7 @@ export type HostProjects = {
   /** Where cloned and created projects go, shortened for display. */
   folder: string;
   projects: HostProject[];
-  /** Leads from every project except the current one, newest first. */
+  /** Leads from every project except the current one and copies from other computers, newest first. */
   threads: ProjectThread[];
 };
 

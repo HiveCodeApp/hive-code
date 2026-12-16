@@ -450,6 +450,8 @@ export function secretService(opts: {
 
   return {
     open,
+    /** Names of this project's saved keys. Never their values. */
+    names: () => store.list().saved.map((key) => key.name),
     /** GET and POST /api/secrets, after the owner's session was checked. */
     request(method: string | undefined, body: unknown): { status: number; body: unknown } {
       try {

@@ -11,10 +11,10 @@ type Connection = 'checking' | 'live' | 'waiting' | 'offline' | 'revoked' | 'awa
 type Receipt = { id: string | null };
 export type Send = (command: PhoneCommand) => Promise<boolean>;
 
-export type Draft = { text: string; destination?: string; dictated?: boolean };
+export type Draft = { text: string; destination?: string; dictated?: boolean; projectName?: string };
 
 // A new WebView can look up an unanswered receipt after the old one is
-// destroyed. Persist only opaque ids scoped to this project and key. Drafts,
+// destroyed. Persist only opaque ids scoped to this pairing and key. Drafts,
 // answers and conversation history stay in memory, never in a replay queue.
 function read(name: string) {
   try {
@@ -40,10 +40,12 @@ function layout(snapshot: PhoneSnapshot) {
     snapshot.writeFailed,
     snapshot.alerts,
     snapshot.voice,
+    snapshot.projects,
     snapshot.accounts.map((a) => a.stamp),
     d
       ? [
           d.id,
+          d.project,
           d.status,
           d.destination,
           d.approval?.id,
@@ -55,13 +57,34 @@ function layout(snapshot: PhoneSnapshot) {
           d.team?.map((member) => [member.id, member.status]),
           d.messages.map((m) => m.id),
         ]
-      : snapshot.threads.map((t) => [t.id, t.status, t.queued, t.question, t.title, t.model, t.chatMode]),
+      : snapshot.threads.map((t) => [
+          t.id,
+          t.project,
+          t.status,
+          t.queued,
+          t.question,
+          t.title,
+          t.model,
+          t.chatMode,
+        ]),
   ]);
 }
 export function useProject(link: Link) {
   const base = 'hive.phone.' + link.audience + '.' + link.id;
   const last = base + '.thread',
-    waiting = base + '.receipt';
+    waiting = base + '.receipt',
+    preference = base + '.project';
+  const [project, setProject] = useState(() => {
+    try {
+      return link.all ? localStorage.getItem(preference) : null;
+    } catch {
+      return null;
+    }
+  });
+  function remember(id: string) {
+    keep(preference, id);
+    setProject(id);
+  }
   const [selected, select] = useState(() => read(last));
   const [snapshot, setSnapshot] = useState<PhoneSnapshot>();
   const [connection, connect] = useState<Connection>('checking');
@@ -102,13 +125,15 @@ export function useProject(link: Link) {
     setSnapshot(undefined);
     keep(waiting);
     keep(last);
+    keep(preference);
+    setProject(null);
     drafts.clear();
     pending.current = undefined;
     pendingDraft.current = undefined;
     setUnknown(false);
     setNotice('');
     connect('revoked');
-  }, [waiting, last, drafts]);
+  }, [waiting, last, preference, drafts]);
   const unpaired = connection === 'revoked';
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -345,6 +370,8 @@ export function useProject(link: Link) {
     (!selected || snapshot?.detail?.id === selected);
   return {
     drafts,
+    project,
+    remember,
     selected,
     open,
     connection,

@@ -4,7 +4,7 @@ import { installed } from './tools.ts';
 import { openProjectCatalog } from './project-catalog.ts';
 import { browserAccess, defaultHome, openHome, turnLimit } from './runtime.ts';
 
-// Defined only by `pnpm host:install`, whose bundle carries its own copy of the web client.
+// Defined only by the bundles that run as a service with their own copy of the web client.
 declare const __HIVE_WEB__: string;
 
 // Under systemd this line is all the owner sees in the journal.
@@ -54,6 +54,7 @@ const app = await serve({
   accountRoot: home.root,
   webRoot: typeof __HIVE_WEB__ === 'undefined' ? undefined : join(import.meta.dirname, __HIVE_WEB__),
   catalog,
+  service,
 }).catch((error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE')
     refuse(`Port ${port} is already in use. Stop the program using it, or set HIVE_PORT.`);

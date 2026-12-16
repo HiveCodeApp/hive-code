@@ -1,5 +1,5 @@
-import { arcadePointerLock } from './arcade-input.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
+import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
 
@@ -15,6 +15,14 @@ function openChatLink(event: MouseEvent) {
 }
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);
+
+// Before the page draws, so it opens in the theme the owner chose on the last computer.
+try {
+  for (const [key, value] of Object.entries(ipcRenderer.sendSync('hive:look') ?? {}))
+    if (typeof value === 'string') localStorage.setItem(key, value);
+} catch {
+  // A page without storage keeps the defaults.
+}
 
 // Child view bounds are in DIPs while the workspace can zoom independently.
 if (process.platform === 'win32') {
@@ -65,8 +73,24 @@ if (windows) {
 }
 // No paths, credentials, filesystem operations or general IPC in the renderer.
 contextBridge.exposeInMainWorld('hiveDesktop', {
+  computer: ipcRenderer.sendSync('hive:computer'),
+  computers: {
+    list: () => ipcRenderer.invoke('hive:computers'),
+    act: (request) => ipcRenderer.invoke('hive:computers-act', request),
+    start: (request) => ipcRenderer.invoke('hive:computers-start', request),
+    move: (request) => ipcRenderer.invoke('hive:computers-move', request),
+    onChange: (listener) => {
+      const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
+      ipcRenderer.on('hive:computers-changed', receive);
+      return () => {
+        ipcRenderer.removeListener('hive:computers-changed', receive);
+      };
+    },
+  },
   arcade: {
-    pointerLock: arcadePointerLock,
+    ...(process.platform === 'win32'
+      ? { prepareRawMouse: () => ipcRenderer.invoke('arcade:prepare-mouse') }
+      : {}),
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
     close: () => ipcRenderer.send('hive:arcade-close'),

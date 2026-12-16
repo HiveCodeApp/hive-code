@@ -86,6 +86,37 @@ function tab() {
   return { scope, storage, receipts, reads, warnings, warn, open, state, input, inspect };
 }
 
+test('an interrupted placement keeps the review marker in its source project without a local receipt', async () => {
+  const t = tab();
+  const id = 'a'.repeat(64);
+  const book = await t.open(id);
+  const text = 'Review this example';
+  await book.capture(t.input({ '': text }));
+  await book.preparePlacement(text);
+  const other = await t.open('scratch');
+  assert.deepEqual(other.restore(t.state).drafts, {});
+  const restored = await t.open(id);
+  assert.deepEqual(t.reads.at(-1), []);
+  assert.equal(restored.restore(t.state).reviews[''], 'paired');
+  assert.ok(restored.awaitingHandoff(text));
+  await restored.capture(t.input({ '': 'A newer unsent draft' }));
+  await restored.handoff(text, 'delivered');
+  assert.equal((await t.open(id)).restore(t.state).drafts[''], 'A newer unsent draft');
+});
+
+test('placement stops before IPC if the source cannot checkpoint the review marker', async () => {
+  const t = tab();
+  const book = await t.open();
+  const text = 'Example';
+  await book.capture(t.input({ '': text }));
+  t.storage.setItem = () => {
+    throw Error('Storage full');
+  };
+  await assert.rejects(book.preparePlacement(text), /Check storage/);
+  assert.equal(book.awaitingHandoff(text), false);
+  assert.equal(book.restore(t.state).drafts[''], text);
+});
+
 test('one tab can revisit several projects without sharing drafts, receipts or discard', async () => {
   const t = tab();
   // Even if a service supplied the same encryption key, the tab should never

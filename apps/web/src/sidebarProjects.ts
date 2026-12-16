@@ -1,5 +1,6 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
-import { tabProject } from './api';
+import { startTransition, useCallback, useMemo, useEffect, useRef, useState } from 'react';
+import { groupCatalog } from './computerProjects';
+import { tabProject, projectDesktop } from './api';
 import type { HostProjects } from '../../../packages/contracts/src/host-projects';
 import { readPreference, savePreference } from './browserPreference';
 import type { ProjectThreads } from '../../../packages/contracts/src/projects.ts';
@@ -20,12 +21,21 @@ export function useSidebarProjects(ready: boolean) {
   }));
   const request = useRef(0);
   const refresh = useCallback(async () => {
-    const desktop = window.hiveDesktop;
+    const desktop = projectDesktop;
     if (desktop && !desktop.projectThreads) return;
     const version = ++request.current;
     let next: ProjectThreads | HostProjects;
-    if (desktop) next = await desktop.projectThreads!();
-    else {
+    if (desktop) {
+      next = await desktop.projectThreads!();
+      if (desktop.computers?.start || next.threads.some((t) => t.copy?.repo)) {
+        const choices = await desktop.projects().catch(() => undefined);
+        if (choices)
+          next = {
+            ...next,
+            projects: next.projects.map((p) => choices.saved.find((item) => item.id === p.id) ?? p),
+          };
+      }
+    } else {
       const response = await fetch(
         '/api/host-projects' + (tabProject ? '?project=' + encodeURIComponent(tabProject) : ''),
       );
@@ -39,14 +49,15 @@ export function useSidebarProjects(ready: boolean) {
     if (version === request.current) startTransition(() => setCatalog(next));
   }, []);
   useEffect(() => {
-    if (!ready && !window.hiveDesktop) return;
+    if (!ready && !projectDesktop) return;
     const load = () => void refresh().catch(() => {}); // Keep the last usable list on a failed focus refresh.
     load();
     const visible = () => {
       if (!document.hidden) load();
     };
-    const timer = window.hiveDesktop ? undefined : window.setInterval(visible, 15000);
-    if (!window.hiveDesktop) document.addEventListener('visibilitychange', visible);
+    const timer =
+      projectDesktop && !projectDesktop.computers ? undefined : window.setInterval(visible, 15000);
+    if (timer) document.addEventListener('visibilitychange', visible);
     window.addEventListener('focus', load);
     return () => {
       clearInterval(timer);
@@ -66,7 +77,7 @@ export function useSidebarProjects(ready: boolean) {
     );
     return () => clearTimeout(timer);
   }, [catalog]);
-  const projects = catalog?.projects ?? [];
+  const { options: projects, group } = useMemo(() => groupCatalog(catalog), [catalog]);
   const filter = projectFilter(choice.saved, choice.chosenIn, projects);
   function choose(id: string) {
     const chosenIn = projects.find((p) => p.current)?.id ?? '';
@@ -77,7 +88,9 @@ export function useSidebarProjects(ready: boolean) {
   return {
     host: catalog && 'machine' in catalog ? catalog : undefined,
     catalog,
-    projects,
+    projects: catalog?.projects ?? [],
+    options: projects,
+    group,
     filter,
     choose,
     refresh,

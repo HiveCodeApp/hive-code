@@ -14,6 +14,7 @@ import {
   useState,
   ViewTransition,
   type Ref,
+  type ReactNode,
 } from 'react';
 import {
   ArrowLeft,
@@ -98,11 +99,15 @@ export function Accounts({
   state,
   done,
   first,
+  computer,
+  offline = false,
   settings,
 }: {
   state: Snapshot;
   done: (account?: Account) => void;
   first: boolean;
+  computer?: ReactNode;
+  offline?: boolean;
   settings?: { back: Ref<() => boolean>; searching: boolean };
 }) {
   const [selected, select] = useState(''),
@@ -110,11 +115,15 @@ export function Accounts({
     [provider, choose] = useState<Account['provider']>(),
     [api, setApi] = useState(false),
     [label, name] = useState(''),
-    [busy, wait] = useState(false),
+    [pending, wait] = useState(false),
     [error, fail] = useState(''),
     [command, show] = useState(''),
     [remove, check] = useState(false),
     [signing, sign] = useState(false);
+  const busy = pending || offline;
+  const desktop = window.hiveDesktop;
+  const remote =
+    desktop?.computers && desktop.computer && desktop.computer !== 'local' ? desktop.computer : undefined;
   const embedded = !!settings;
   const body = useRef<HTMLDivElement>(null);
   const returnTo = useRef('');
@@ -178,6 +187,12 @@ export function Accounts({
     }
   };
   const start = async (id: string) => {
+    if (remote) {
+      const result = await desktop!.computers!.act({ kind: 'sign-in', id: remote, account: id });
+      if (!result.ok) throw Error(result.reason);
+      changePanel(() => sign(true));
+      return;
+    }
     if (state.desktopLogin) {
       try {
         await accountAction({ kind: 'login', id });
@@ -191,7 +206,7 @@ export function Accounts({
     changePanel(() => show(instruction));
   };
   useEffect(() => {
-    if (!signing || !item || item.verified || item.mismatch || item.unconfirmed) return;
+    if (busy || !signing || !item || item.verified || item.mismatch || item.unconfirmed) return;
     const timer = setTimeout(
       () =>
         void run(async () => {
@@ -231,7 +246,7 @@ export function Accounts({
             ? 'Connect your first account'
             : 'Accounts';
   const Heading = embedded ? 'h3' : 'h1';
-  const panel = (
+  return (
     <ViewTransition default="account-panel">
       <div
         ref={body}
@@ -245,7 +260,7 @@ export function Accounts({
         }}
       >
         {item || provider ? (
-          <button className="previous" onClick={back} disabled={busy}>
+          <button className="previous" onClick={back} disabled={pending}>
             <ArrowLeft size={15} /> Accounts
           </button>
         ) : (
@@ -260,6 +275,7 @@ export function Accounts({
           {settings?.searching && <span>Providers / </span>}
           {title}
         </Heading>
+        {computer}
         {item ? (
           <>
             <div className="profile-summary">
@@ -307,7 +323,9 @@ export function Accounts({
               <p>
                 {signing
                   ? 'Follow the terminal and browser prompts. Hive checks your sign-in automatically.'
-                  : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
+                  : remote
+                    ? 'Open a terminal to sign in on this computer.'
+                    : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
               </p>
             )}
             {!item.connected && (
@@ -323,9 +341,18 @@ export function Accounts({
                     </button>
                   </div>
                 )}
-                {!item.verified && (
+                {remote && !item.verified && (
                   <button
                     className="gold primary"
+                    disabled={busy}
+                    onClick={() => void run(() => start(item.id))}
+                  >
+                    Sign in
+                  </button>
+                )}
+                {!item.verified && (
+                  <button
+                    className={remote ? undefined : 'gold primary'}
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
@@ -334,14 +361,16 @@ export function Accounts({
                       })
                     }
                   >
-                    <RuntimeText text={busy ? 'Checking…' : 'Check sign-in'} />
+                    <RuntimeText text={pending ? 'Checking…' : 'Check sign-in'} />
                   </button>
                 )}
-                <button disabled={busy} onClick={() => void run(() => start(item.id))}>
-                  {item.verified ? 'Use another login' : 'Start sign-in again'}
-                  <ExternalLink size={14} />
-                </button>
-                {!command && (
+                {(!remote || item.verified) && (
+                  <button disabled={busy} onClick={() => void run(() => start(item.id))}>
+                    {item.verified ? 'Use another login' : 'Start sign-in again'}
+                    <ExternalLink size={14} />
+                  </button>
+                )}
+                {!remote && !command && (
                   <button
                     disabled={busy}
                     onClick={() =>
@@ -434,7 +463,7 @@ export function Accounts({
                   />
                 </label>
                 <button className="gold primary" disabled={busy} type="submit">
-                  <RuntimeText text={busy ? 'Preparing sign-in…' : 'Sign in with ' + signInTarget} />
+                  <RuntimeText text={pending ? 'Preparing sign-in…' : 'Sign in with ' + signInTarget} />
                   <ArrowRight size={16} />
                 </button>
               </form>
@@ -523,5 +552,4 @@ export function Accounts({
       </div>
     </ViewTransition>
   );
-  return embedded ? panel : <main className="account-screen">{panel}</main>;
 }

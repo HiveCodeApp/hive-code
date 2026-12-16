@@ -3,10 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { chromium, type Locator } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
 import type { Command } from '../packages/contracts/src/index.ts';
 
 const secret = randomUUID();
-const app = await serve({ secret, cwd: tmpdir(), db: ':memory:', port: 0, limit: 1, available: ['demo'] });
+const app = await serve({
+  secret,
+  cwd: tmpdir(),
+  db: ':memory:',
+  port: 0,
+  limit: 1,
+  available: ['demo'],
+  sampleHost: () => syntheticSample(),
+});
 const browser = await chromium
   .launch({ args: ['--disable-gpu'], ignoreDefaultArgs: ['--hide-scrollbars'] })
   .catch(async (error) => {

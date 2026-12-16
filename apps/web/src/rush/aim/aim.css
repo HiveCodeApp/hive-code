@@ -424,6 +424,9 @@
   padding: 10px 0;
   border-block: 1px solid #ffffff24;
 }
+.aim-settings output + .aim-setting-row {
+  margin-top: 12px;
+}
 .aim-settings output span {
   margin: 0 6px;
   color: #7999b2;

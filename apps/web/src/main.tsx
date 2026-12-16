@@ -1,7 +1,20 @@
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
 import { HostPicker, changeProject, projectStatus } from './HostProjects';
-import { apiPath, visitProject, tabProject } from './api';
+import {
+  AccountComputers,
+  ComputerSwitcher,
+  useComputers,
+  computerName,
+  openComputer,
+  ComputerNotice,
+} from './Computers';
+import { useChatMoves, usePlacement } from './ChatMoves';
+import { hostProjectId } from '../../../packages/contracts/src/host-projects';
+import { placementIdentities, startReply } from '../../../packages/contracts/src/placement';
+import { ownerOf, moveLabel, placementError, placementProject } from './computerProjects';
+import { CopyReader } from './CopyReader';
+import { projectDesktop, apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
 import { DraftTextarea } from './DraftField';
@@ -41,7 +54,7 @@ import { ProjectPicker } from './ProjectPicker';
 import { TimeDialog, type Schedule } from './TimeDialog';
 import { QueueStatus, RemoteStatus, SteerButton, ThreadStatus } from './ThreadStatus';
 import { ContextMeter, CompactionNotice } from './ContextMeter';
-import { ChatAlerts, ChatNotice, ConnectionNotice } from './ChatNotice';
+import { ChatAlerts, ChatNotice } from './ChatNotice';
 import {
   busy,
   placeThread,
@@ -107,6 +120,8 @@ import {
   Menu,
   Mic,
   Monitor,
+  Ellipsis,
+  LoaderCircle,
   Moon,
   Pencil,
   RefreshCw,
@@ -248,7 +263,7 @@ const HistoryRow = memo(function HistoryRow({
   dictating,
 }: {
   item: Thread['messages'][number] | ToolGroup;
-  thread: string;
+  thread?: string;
   provider: Provider;
   parent: boolean;
   streaming: boolean;
@@ -312,10 +327,10 @@ async function call(path: string, data?: unknown, signal?: AbortSignal, headers?
   return body;
 }
 // Crossfade the chat only when entering or leaving the draft. Keep streaming updates live.
-function ChatWorkspace({ children }: { children: ReactNode }) {
+function ChatWorkspace({ children, reader }: { children: ReactNode; reader?: ReactNode }) {
   return (
     <ViewTransition update={{ default: 'none', draft: 'chat-change' }}>
-      <main className="workspace">{children}</main>
+      <main className="workspace">{reader ?? children}</main>
     </ViewTransition>
   );
 }
@@ -516,7 +531,7 @@ function App() {
   const [separateDraft, setSeparateDraft] = useState(false);
   const [worktreeChoice, setWorktreeChoice] = useState<boolean>();
   const [version, setVersion] = useState<string>();
-  const [settings, showSettings] = useState<boolean | 'library' | 'extensions'>(false);
+  const [settings, showSettings] = useState<boolean | 'library' | 'extensions' | 'computers'>(false);
   const arcade = useRef<ArcadeHandle>(null);
   const [contextChoice, setContextChoice] = useState<ContextChoice>();
   const [profileRef, setProfileRef] = useState<DraftProfile>();
@@ -542,7 +557,7 @@ function App() {
   const [snapshot, setSnapshot] = useState<HistorySnapshot>(),
     [failedScope, markFailed] = useState<string>(),
     [locked, lock] = useState(false),
-    [connected, setOnline] = useState(false),
+    [snapshotOnline, setOnline] = useState(false),
     [error, fail] = useState('');
   // The command can report a storage failure before its status event. Don't
   // let an older in-flight snapshot re-enable writes on that service.
@@ -551,6 +566,12 @@ function App() {
     return { ...snapshot, service: { ...snapshot.service, writeFailed: true } };
   }, [snapshot, failedScope]);
   const writeFailed = !!state?.service?.writeFailed;
+  const computers = useComputers();
+  const placement = usePlacement(computers, keepHere, () => setKeepHere(false));
+  const [placing, setPlacing] = useState(false);
+  const [placed, setPlaced] = useState<{ computer: string; project: string; thread: string }>();
+  const current = computers?.computers.find((c) => c.current);
+  const connected = snapshotOnline && (!current || current.phase === 'connected');
   const online = connected && !writeFailed && !replacement;
   const rhythm = useRhythmImports(online && !locked ? state?.threads : undefined);
   const [selected, pick] = useState(openingThread),
@@ -605,8 +626,9 @@ function App() {
     arrived ? moving?.order : undefined,
   );
   const [missingProject, setMissingProject] = useState(false);
+  const [copyRow, readCopy] = useState<ProjectThread>();
   const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
-  const canSwitch = !!window.hiveDesktop || !!sidebar.host;
+  const canSwitch = !!projectDesktop || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
@@ -1136,7 +1158,7 @@ function App() {
     chatNotices: true,
     draftId: selected,
     hasDraft,
-    disabled: !state || showAccounts || !!t?.retired || pending || !!replacement,
+    disabled: !!copyRow || !state || showAccounts || !!t?.retired || pending || !!replacement,
     locked: locked || !!replacement,
     onText: (id, text) =>
       setDrafts((d) => ({
@@ -1146,17 +1168,52 @@ function App() {
   });
   const draftSlots = useMemo(() => Object.keys(drafts).filter((slot) => drafts[slot].trim()), [drafts]);
   const unsent = draftSlots.length > 0;
-  const dirty = unsent || pending || dictating;
-  const confirmProject = () =>
-    !!window.hiveDesktop?.draftsChanged ||
+  const dirty = unsent || pending || dictating || Object.values(attachments.drafts).some((f) => f.length);
+  const moveBlocker = (id: string) => {
+    if (!online || pending || sending.current) return 'Wait for Hive to reconnect and finish saving.';
+    // The menu, a retry and the copy confirmation can each begin a move.
+    // A hidden agent's editor can still hold the only copy of a file or text.
+    const family = new Set([id]);
+    for (const member of family) {
+      if (
+        draftSlots.includes(member) ||
+        draftSlots.includes('team:' + member) ||
+        attachments.drafts[member]?.length ||
+        reviews[member] ||
+        reviews['team:' + member] ||
+        (dictating && destination === member)
+      )
+        return 'Send or clear unsent work in this thread and its team before moving. Find drafts in Settings → General → Workspace health.';
+      for (const thread of state?.threads ?? []) if (thread.parent === member) family.add(thread.id);
+    }
+  };
+  const moves = useChatMoves(computers, fail, moveBlocker);
+  const blockedByMove = !!t && moves.busy(t.parent ?? t.id);
+  const confirmPageChange = () =>
     !dirty ||
     confirm('Switch projects? Copy any unsent work first. Unsaved edits and attachments may be lost.');
+  const confirmProject = () => !!window.hiveDesktop?.draftsChanged || confirmPageChange();
   // Retain the last signal while locked, offline, or restoring the editor.
   // A renderer reload must not silently clear the native quit safeguard.
   useLayoutEffect(() => {
     if (state?.workspaceScope && book.current?.scope === state.workspaceScope)
       window.hiveDesktop?.draftsChanged?.(dirty);
-  }, [state?.workspaceScope, dirty]);
+  }, [state?.workspaceScope, dirty, drafts, attachments.drafts, dictating]);
+  // Follow only after the composer has cleared the accepted draft and the
+  // native leave guard has seen the result. Stay put for any newer work.
+  useEffect(() => {
+    if (!placed) return;
+    setPlaced(undefined);
+    const target = computers?.computers.find((c) => c.id === placed.computer);
+    const explain = () =>
+      fail(
+        'Chat started on ' +
+          (target ? computerName(target) : 'the other computer') +
+          '. Open it from the sidebar.',
+      );
+    if (dirty || !online || editorThread || copyRow || target?.phase !== 'connected') return explain();
+    void openComputer(placed.computer, placed.project, placed.thread).catch(explain);
+  }, [placed, computers, dirty, online, editorThread, copyRow]);
   const pickerReady = !!state && !state.checkingAccounts && !locked && !showAccounts && !dictating;
   useLayoutEffect(
     () =>
@@ -1176,8 +1233,19 @@ function App() {
       {controls}
     </div>
   );
+  const viewCopy = (row?: ProjectThread) => {
+    showMenu(false);
+    showAgent(undefined);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) readCopy(row);
+    else
+      startTransition(() => {
+        addTransitionType('draft');
+        readCopy(row);
+      });
+  };
   const navigate = (id = '') => {
     setReviewSlot(undefined);
+    if (copyRow) viewCopy();
     showAgent(undefined);
     editThread(id);
     if (!!id !== !!selected && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
@@ -1234,7 +1302,7 @@ function App() {
       setShowJump(!follow.current);
     }
     if (follow.current) followToEnd(el);
-  }, [selected, t?.id, loadingHistory, followToEnd]);
+  }, [selected, t?.id, loadingHistory, followToEnd, copyRow]);
   useLayoutEffect(() => {
     if (reviewSlot === undefined || loadingHistory || state?.checkingAccounts) return;
     const team = reviewSlot.startsWith('team:');
@@ -1279,6 +1347,102 @@ function App() {
     const signature = JSON.stringify([command, files?.map((f) => f.id)]);
     let accepted = false;
     try {
+      const recovery = book.current;
+      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
+      // A retry with an unresolved local receipt must go back to the same service.
+      if (command.kind === 'create' && window.hiveDesktop?.computers?.start) {
+        if (!computers || !current || current.id !== moves.here)
+          return fail('Wait for Hive to confirm the current computer before sending.');
+        if (placement?.missing) return fail('Choose an available computer before sending.');
+        if (placement && placement.choice !== moves.here) {
+          const explicit = placement.choice !== 'auto';
+          const localReceipt = previouslyUnconfirmed || uncertain.current.has(signature);
+          if (localReceipt && explicit)
+            return fail('Check the earlier delivery on this computer before choosing another.');
+          const reason = placementError(placement.list, placement.choice, moves.here, !!files?.length);
+          if (reason) return fail(reason);
+          // The order contains local account IDs. Applying a different computer's
+          // defaults would grant access to subscriptions the owner never selected.
+          if (command.drainOrder && explicit)
+            return fail('Choose one account before running on another computer.');
+          if (!localReceipt && !files?.length && !command.drainOrder) {
+            const project = sidebar.projects.filter((p) => p.current);
+            if (
+              project.length !== 1 ||
+              !recovery ||
+              !state.workspaceScope ||
+              recovery.scope !== state.workspaceScope
+            )
+              return fail('Could not confirm this project. Reopen it before sending.');
+            const origin = placementProject(project[0]);
+            if (
+              !hostProjectId.safeParse(origin.id).success ||
+              (moves.here !== 'local' && state.hostProjectId !== origin.id)
+            )
+              return fail('The current project changed. Reopen it before sending.');
+            const accounts = placementIdentities(
+              command,
+              state.accounts.filter((a) => a.connected && a.verified && !a.mismatch && !a.unconfirmed),
+            );
+            if (!accounts) return fail('Choose a verified account for each agent before sending.');
+            const destinations = placement.list.computers.flatMap((c) =>
+              c.host && c.phase === 'connected' && c.id !== moves.here
+                ? [{ computer: c.id, host: c.host }]
+                : [],
+            );
+            const key = crypto.randomUUID();
+            const text = drafts[''];
+            setPlacing(true);
+            try {
+              await recovery.preparePlacement(text);
+            } catch (error) {
+              return fail(error instanceof Error ? error.message : 'Could not save this draft for recovery.');
+            }
+            if (!unchanged() || book.current !== recovery || latestDraft.current.selected !== '') {
+              await recovery.handoff(text, 'rejected');
+              return fail('The draft changed. Review it before sending.');
+            }
+            try {
+              const reply = startReply.parse(
+                await window.hiveDesktop.computers.start({
+                  kind: 'start',
+                  key,
+                  source: moves.here,
+                  scope: state.workspaceScope,
+                  permission: state.permission,
+                  accounts,
+                  destinations,
+                  computer: placement.choice,
+                  project: origin,
+                  command,
+                }),
+              );
+              if (reply.key !== key || (!reply.ok && reply.uncertain)) throw Error();
+              if (!reply.ok) {
+                await recovery.handoff(text, 'rejected');
+                return fail(reply.reason);
+              }
+              if (!reply.here) {
+                if (
+                  reply.computer === moves.here ||
+                  (explicit && reply.computer !== placement.choice) ||
+                  !destinations.some((d) => d.computer === reply.computer)
+                )
+                  throw Error();
+                await recovery.handoff(text, 'delivered');
+                return { id: reply.thread, elsewhere: reply };
+              }
+              if (explicit) throw Error();
+              await recovery.handoff(text, 'rejected');
+              if (!unchanged() || book.current !== recovery || latestDraft.current.selected !== '')
+                return fail('The draft changed. Review it before sending.');
+            } catch {
+              if (unchanged()) setReviews((prev) => ({ ...prev, '': 'paired' }));
+              return fail('Could not confirm delivery. Check both computers before sending again.');
+            }
+          }
+        }
+      }
       let payload = command;
       if (files?.length && (command.kind === 'create' || command.kind === 'send')) {
         try {
@@ -1288,8 +1452,6 @@ function App() {
           return;
         }
       }
-      const recovery = book.current;
-      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
       let key: string;
       try {
         key = recovery
@@ -1373,6 +1535,7 @@ function App() {
         'Delivery unconfirmed. Check the thread before retrying. Sending the same command again here will reuse its receipt.',
       );
     } finally {
+      setPlacing(false);
       if (move && !accepted) setMoving(undefined);
       sending.current = false;
       wait(false);
@@ -1425,7 +1588,7 @@ function App() {
         <div>
           <h2>Project unavailable</h2>
           <p>This project is closed or no longer available.</p>
-          <button className="gold" onClick={() => confirmProject() && visitProject()}>
+          <button className="gold" onClick={() => confirmPageChange() && visitProject()}>
             Return to workspace
           </button>
           {sidebar.host && (
@@ -1436,7 +1599,7 @@ function App() {
                   host={sidebar.host}
                   close={() => showProjects(undefined)}
                   refresh={sidebar.refresh}
-                  confirmSwitch={confirmProject}
+                  confirmSwitch={confirmPageChange}
                 />
               )}
             </>
@@ -1652,12 +1815,46 @@ function App() {
       setAutomatic({ provider: 'demo', accountId: '' });
     }
   };
+  const switchTo = (id: string) => {
+    if (!dictating && confirmProject()) void openComputer(id).catch((e) => fail(e.message));
+  };
+  const connection = (
+    <ComputerNotice
+      current={current}
+      online={connected}
+      home={() => switchTo('local')}
+      disabled={dictating}
+    />
+  );
   if (showAccounts)
     return (
       <>
         <SetupBar theme={theme} />
         {floatingVoice}
-        <Accounts state={state} first={!entered} done={finishAccounts} />
+        <main className="account-screen">
+          {computers && (
+            <div className="chat-notices account-notices">
+              <ChatAlerts inactive={false}>
+                {connection}
+                <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                  {error && <div role="alert">{error}</div>}
+                </ChatNotice>
+              </ChatAlerts>
+            </div>
+          )}
+          <Accounts
+            state={state}
+            first={!entered}
+            done={finishAccounts}
+            offline={!!computers && !online}
+            computer={
+              computers &&
+              current && (
+                <AccountComputers list={computers} current={current} open={switchTo} disabled={dictating} />
+              )
+            }
+          />
+        </main>
         <div className="setup-update">
           <UpdateButton hold="Return to the workspace to finish updating." />
         </div>
@@ -1718,6 +1915,7 @@ function App() {
   const handoffBusy = !!handoff && handoff.phase !== 'done' && handoff.phase !== 'failed';
   const routableDraft =
     editorThread === selected &&
+    (!placement || placement.choice === 'auto') &&
     !missingThread &&
     !reviewRequired &&
     !book.current?.hasPending('', draft) &&
@@ -1853,6 +2051,7 @@ function App() {
   };
   const submit = async () => {
     if (
+      blockedByMove ||
       editorThread !== selected ||
       missingThread ||
       loadingHistory ||
@@ -1932,7 +2131,8 @@ function App() {
           },
       attachments.files,
     );
-    if (result) rhythm.submitted(draft, result.id);
+    if (result?.elsewhere) setPlaced(result.elsewhere);
+    else if (result) rhythm.submitted(draft, result.id);
     if (result && unchanged()) {
       setModes((old) => {
         const next = { ...old };
@@ -1957,14 +2157,14 @@ function App() {
         resetContext();
         setSeparateDraft(false);
         setSchedule(undefined);
-        if (latestDraft.current.selected === '') navigate(result.id);
+        if (!result.elsewhere && latestDraft.current.selected === '') navigate(result.id);
       }
     }
   };
   const query = search.toLowerCase();
   const missingFiles = (slot: string) => (reviews[slot] === 'files' ? 'Reattach files' : '');
   const preview = attachments.preview(drafts[''])?.trim() || missingFiles('');
-  const includeLocal = !sidebar.filter || sidebar.projects.some((p) => p.current && p.id === sidebar.filter);
+  const includeLocal = !sidebar.filter || sidebar.options.some((p) => p.current && p.id === sidebar.filter);
   const showDraft = includeLocal && !!preview && preview.toLowerCase().includes(query);
   const orphanDrafts = (includeLocal ? Object.keys(drafts) : []).filter(
     (id) =>
@@ -1974,7 +2174,14 @@ function App() {
       !state.threads.some((row) => row.id === id) &&
       (drafts[id].trim() || missingFiles(id)).toLowerCase().includes(query),
   );
-  const rows = sidebarRows(state.threads, sidebar.catalog, sidebar.filter, query, Date.now());
+  const rows = sidebarRows(
+    state.threads,
+    { projects: sidebar.options, threads: sidebar.catalog?.threads ?? [] },
+    sidebar.filter,
+    query,
+    Date.now(),
+    sidebar.group,
+  );
   const { working, settled, snoozed } = threadGroups(rows, order);
   const settledDrop = arrived && moving?.settled && moving.order ? moving.id : undefined;
   const previewSettled = !search && !showAllSettled && settled.length > settledPreviewSize;
@@ -2009,7 +2216,7 @@ function App() {
   const projectName = state.project.split(/[\\/]/).at(-1);
   const threadProject =
     sidebar.projects.find((p) => p.current)?.name ??
-    (window.hiveDesktop && projectName === 'scratch' ? undefined : projectName);
+    (projectDesktop && projectName === 'scratch' ? undefined : projectName);
   const projectLabel = projectName === 'scratch' ? 'Scratch' : projectName || 'Project';
   const agents = threadAgents(state.threads);
   // Show an interrupted turn once, with its controls on the resume notice.
@@ -2088,21 +2295,42 @@ function App() {
       threads={state.threads}
       navigate={navigate}
       send={send}
-      pending={pending || !online || loadingHistory}
+      pending={pending || !online || loadingHistory || blockedByMove}
       reviewDraft={!!reviews['team:' + t.id]}
       draft={drafts['team:' + t.id] ?? ''}
       write={(text) => setDrafts((prev) => ({ ...prev, ['team:' + t.id]: text }))}
     />
   );
+  const machineName = (row?: ProjectThread) => {
+    const owner = row?.copy ? ownerOf(computers, row.copy.host) : current;
+    return owner ? computerName(owner) : (row?.copy?.computer ?? sidebar.host?.machine ?? state.machine);
+  };
+  const multiple = (computers?.computers.length ?? 0) > 1 || sidebar.catalog?.threads.some((t) => t.copy);
   const openOther = async (x: ProjectThread) => {
-    if (dictating || !confirmProject()) return;
+    if (dictating) return;
+    const owner = x.copy && ownerOf(computers, x.copy.host);
+    if (x.copy && owner?.phase !== 'connected') return viewCopy(x);
+    if (!(sidebar.host && !owner ? confirmPageChange() : confirmProject())) return;
     try {
-      if (sidebar.host) {
-        const id = await changeProject({ kind: 'open', id: x.project });
-        if (id) visitProject(id, x.id);
+      if (owner) {
+        await openComputer(owner.id, x.project, x.id);
         return;
       }
-      const reason = await window.hiveDesktop!.openProject(
+      if (sidebar.host) {
+        const before = latestDraft.current;
+        const id = await changeProject({ kind: 'open', id: x.project });
+        if (id !== x.project) return reportSidebar('Could not confirm the destination project.');
+        const after = latestDraft.current;
+        if (
+          after.drafts !== before.drafts ||
+          after.files !== before.files ||
+          after.selected !== before.selected
+        )
+          return reportSidebar('The draft changed. Review it before switching projects.');
+        visitProject(id, x.id);
+        return;
+      }
+      const reason = await projectDesktop!.openProject(
         x.project === scratchProject
           ? { kind: 'scratch', thread: x.id }
           : { kind: 'saved', id: x.project, thread: x.id },
@@ -2113,24 +2341,12 @@ function App() {
     }
   };
   const relocate = async (id: string, project: string) => {
-    const family = state.threads.filter((x) => x.id === id || x.parent === id);
-    const hasInput = family.some(
-      ({ id }) =>
-        draftSlots.includes(id) ||
-        draftSlots.includes('team:' + id) ||
-        attachments.drafts[id]?.length ||
-        reviews[id] ||
-        reviews['team:' + id] ||
-        (dictating && destination === id),
-    );
-    if (hasInput)
-      return reportSidebar(
-        'Send or clear unsent work in this thread and its team before moving. Find drafts in Settings → General → Workspace health.',
-      );
-    if (!online || pending || !family.length) return;
+    const blocker = moveBlocker(id);
+    if (blocker) return reportSidebar(blocker);
+    if (!state.threads.some((x) => x.id === id)) return;
     reportSidebar('');
     try {
-      const reason = await window.hiveDesktop!.moveThread!(id, project);
+      const reason = await projectDesktop!.moveThread!(id, project);
       if (reason) return reportSidebar(reason);
       if (focus.current === id) navigate();
       await sidebar.refresh();
@@ -2150,14 +2366,20 @@ function App() {
     }
   };
   const target = context.target;
-  const menuThread = target && rows.find((t) => t.id === target.id);
+  const menuThread =
+    target && (rows.find((t) => t.id === target.id) ?? (target.id === t?.id ? t : undefined));
+  const copyOwner = copyRow?.copy && ownerOf(computers, copyRow.copy.host);
   const threadRow = (x: SidebarThread) => {
     const remote = 'project' in x;
-    const name = remote ? sidebar.projects.find((p) => p.id === x.project)?.name : threadProject;
+    const progress = moves.progress(x.id);
+    const machine = progress ? moveLabel(progress, computers!) : machineName(remote ? x : undefined);
+    const name = remote
+      ? (x.copy?.projectName ?? sidebar.projects.find((p) => p.id === x.project)?.name)
+      : threadProject;
     const tip = remote ? name : state.project;
     const compact = !!(x.settled || x.snoozedUntil);
     const draggable = !remote && !x.snoozedUntil;
-    const chosen = !remote && x.id === selected;
+    const chosen = copyRow ? x.id === copyRow.id : !remote && x.id === selected;
     const changing = renaming === x.id && !remote;
     const generating = writing.includes(x.id);
     const editing = !remote && !!(drafts[x.id]?.trim() || drafts['team:' + x.id]?.trim());
@@ -2225,13 +2447,15 @@ function App() {
             ) : (
               !x.snoozedUntil && <ThreadStatus thread={x} />
             )}
-            {!remote && !compact && (
+            {(!remote || multiple) && !compact && (
               <span className="thread-footer">
-                <span className="thread-machine" data-tip={state.machine}>
+                <span className="thread-machine" data-tip={machine}>
                   <Monitor size={13} />
-                  <span>{state.machine}</span>
+                  <ViewTransition default="thread-heading">
+                    <span>{machine}</span>
+                  </ViewTransition>
                 </span>
-                {!x.parent && x.provider !== 'demo' && (
+                {!remote && !x.parent && x.provider !== 'demo' && (
                   <span className="thread-lead" data-tip={'Lead · ' + names[x.provider]}>
                     <AgentIcon provider={x.provider} />
                   </span>
@@ -2265,6 +2489,14 @@ function App() {
                 </span>
               )
             )}
+            {compact && multiple && (
+              <span className="thread-machine compact-computer" data-tip={machine}>
+                <Monitor size={12} />
+                <ViewTransition default="thread-heading">
+                  <span>{machine}</span>
+                </ViewTransition>
+              </span>
+            )}
             {compact && name && (
               <span className="thread-project" data-tip={tip}>
                 {name}
@@ -2297,11 +2529,16 @@ function App() {
   };
   return (
     <div className="app" data-browser-project={tabProject ?? undefined} style={chatTextStyle(chatText)}>
+      {moves.dialog}
       {target && menuThread && (
         <ThreadMenu
           key={target.opened}
           target={target}
           thread={menuThread}
+          destinations={
+            moves.busy(target.id) ? [] : moves.destinations.map((c) => ({ id: c.id, name: computerName(c) }))
+          }
+          continueOn={(to) => moves.run({ kind: 'move', thread: target.id, from: moves.here, to })}
           projects={sidebar.projects}
           close={context.close}
           disabled={'project' in menuThread ? dictating : pending || !online}
@@ -2339,12 +2576,12 @@ function App() {
           refresh={sidebar.refresh}
           close={() => showProjects(undefined)}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
-          confirmSwitch={confirmProject}
+          confirmSwitch={confirmPageChange}
         />
       )}
-      {projectsOpen && window.hiveDesktop && (
+      {projectsOpen && projectDesktop && (
         <ProjectPicker
-          desktop={window.hiveDesktop}
+          desktop={projectDesktop}
           accounts={accounts}
           selected={chosen?.id}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
@@ -2383,7 +2620,7 @@ function App() {
             <Pencil size={16} />
           </button>
         </div>
-        {sidebar.projects.length > 1 && (
+        {sidebar.options.length > 1 && (
           <ViewTransition default="thread-heading">
             <Dropdown
               aria-label="Filter by project"
@@ -2397,13 +2634,14 @@ function App() {
                     ? 'All projects · ' + waitingElsewhere + ' waiting elsewhere'
                     : 'All projects',
                 },
-                ...sidebar.projects.map((p) => ({
-                  value: p.id,
-                  label: p.name,
-                  description: sidebar.host
-                    ? projectStatus(sidebar.host.projects.find((item) => item.id === p.id)!)
-                    : undefined,
-                })),
+                ...sidebar.options.map((p) => {
+                  const hostProject = sidebar.host?.projects.find((item) => item.id === p.id);
+                  return {
+                    value: p.id,
+                    label: p.name,
+                    description: hostProject && projectStatus(hostProject),
+                  };
+                }),
               ]}
             />
           </ViewTransition>
@@ -2493,7 +2731,18 @@ function App() {
           )}
         </ThreadNav>
         <div className="sidebar-tools">
-          <MachineControl state={state} online={online} open={openMachine} />
+          {computers && current ? (
+            <ComputerSwitcher
+              list={computers}
+              current={current}
+              disabled={dictating}
+              open={switchTo}
+              activity={() => openMachine('local')}
+              manage={() => showSettings('computers')}
+            />
+          ) : (
+            <MachineControl state={state} online={online} open={openMachine} />
+          )}
           <UsageButton
             accounts={accounts}
             chosen={chosen}
@@ -2522,7 +2771,74 @@ function App() {
           </button>
         </div>
       </aside>
-      <ChatWorkspace>
+      <ChatWorkspace
+        reader={
+          copyRow && (
+            <CopyReader
+              key={copyRow.id}
+              row={copyRow}
+              name={machineName(copyRow)}
+              actions={
+                copyOwner &&
+                copyOwner.id !== moves.here && (
+                  <div className="computer-actions">
+                    {copyOwner.phase === 'connected' && hostProjectId.safeParse(copyRow.project).success && (
+                      <button
+                        className="gold"
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() => {
+                          if (confirmProject())
+                            void openComputer(copyOwner.id, copyRow.project, copyRow.id).catch((e) =>
+                              fail(e.message),
+                            );
+                        }}
+                      >
+                        Open on {computerName(copyOwner)}
+                      </button>
+                    )}
+                    {window.hiveDesktop?.computers?.move && (
+                      <button
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() =>
+                          moves.run({ kind: 'move', thread: copyRow.id, from: copyOwner.id, to: moves.here })
+                        }
+                      >
+                        Continue here
+                      </button>
+                    )}
+                  </div>
+                )
+              }
+              menu={() => showMenu(true)}
+              close={() => viewCopy()}
+              theme={theme}
+              notice={
+                <>
+                  {connection}
+                  {moves.notice(copyRow.id)}
+                  <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                    {error && <div role="alert">{error}</div>}
+                  </ChatNotice>
+                </>
+              }
+            >
+              {(thread) =>
+                groupToolActivity(thread.messages).map((item) => (
+                  <HistoryRow
+                    key={item.id}
+                    item={item}
+                    provider={thread.provider}
+                    parent={false}
+                    streaming={false}
+                    speak={false}
+                    dictating={false}
+                  />
+                ))
+              }
+            </CopyReader>
+          )
+        }
+      >
         <header inert={state.checkingAccounts}>
           <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
             <Menu size={19} />
@@ -2600,6 +2916,18 @@ function App() {
           >
             <GitBranch size={16} />
           </button>
+          {t && !t.parent && moves.destinations.length > 0 && (
+            <ViewTransition default="thread-heading">
+              <button
+                aria-label="Thread actions"
+                data-tip="Thread actions"
+                aria-haspopup="menu"
+                onClick={(e) => context.header(t.id, e.currentTarget, !e.detail)}
+              >
+                <Ellipsis size={17} />
+              </button>
+            </ViewTransition>
+          )}
           <TerminalButton />
           {t &&
             !activeThread &&
@@ -2684,7 +3012,8 @@ function App() {
               }
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
-              <ConnectionNotice online={connected} />
+              {connection}
+              {moves.notice(t?.parent ?? selected)}
               <ChatNotice>
                 {(writeFailed || error === projectStorageError) && (
                   <div className="storage-failure" role="alert">
@@ -3405,6 +3734,7 @@ function App() {
                     )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
+                    {!selected && placement?.picker(pending)}
                     <div className="composer-project-slot">
                       {canSwitch ? (
                         <button
@@ -3445,21 +3775,27 @@ function App() {
                         <button
                           key={stopThread ? 'stop' : 'send'}
                           className="submit"
-                          aria-label={stopThread ? stopLabel : 'Send'}
+                          aria-busy={(placing && !selected) || undefined}
+                          aria-label={
+                            placing && !selected ? 'Starting chat' : stopThread ? stopLabel : 'Send'
+                          }
                           data-tip={
                             writeFailed
                               ? 'Unable to save changes · work stopped'
-                              : !connected
-                                ? 'Disconnected · commands paused'
-                                : stopThread
-                                  ? stopLabel
-                                  : destinationMachine
-                                    ? 'Send to ' + destinationMachine.name
-                                    : activeThread
-                                      ? 'Queue follow-up'
-                                      : 'Send'
+                              : placing && !selected
+                                ? 'Starting chat…'
+                                : !connected
+                                  ? 'Disconnected · commands paused'
+                                  : stopThread
+                                    ? stopLabel
+                                    : destinationMachine
+                                      ? 'Send to ' + destinationMachine.name
+                                      : activeThread
+                                        ? 'Queue follow-up'
+                                        : 'Send'
                           }
                           disabled={
+                            blockedByMove ||
                             editorThread !== selected ||
                             !!missingThread ||
                             loadingHistory ||
@@ -3475,7 +3811,10 @@ function App() {
                           {stopThread ? (
                             <Square size={15} fill="currentColor" rx={3} />
                           ) : (
-                            <ArrowUp size={19} />
+                            <span className="send-icon">
+                              <ArrowUp size={19} />
+                              {placement && !selected && <LoaderCircle className="starting-chat" size={18} />}
+                            </span>
                           )}
                         </button>
                       )}
@@ -3529,6 +3868,9 @@ function App() {
       )}
       {settings && (
         <SettingsModal
+          computers={computers}
+          showComputers={settings === 'computers'}
+          hostProjects={!!sidebar.host}
           version={version}
           library={settings === 'library'}
           extensions={settings === 'extensions'}
