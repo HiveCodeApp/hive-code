@@ -40,6 +40,7 @@ pnpm exec tsx tests/overnight-run.ts --quick
 node scripts/desktop.mjs
 pnpm exec tsx tests/chat-links-browser.ts
 pnpm exec tsx tests/terminal-browser.ts
+pnpm exec tsx tests/window-controls-browser.ts
 pnpm exec tsx tests/account-session-browser.ts
 pnpm exec tsx tests/reconnect-browser.ts
 pnpm exec tsx tests/draft-recovery-browser.ts

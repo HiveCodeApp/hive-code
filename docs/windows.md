@@ -41,7 +41,7 @@ When a thread is queued, choose **Start now** to check immediately and give the 
 
 Hive opens in dark mode. Use the sun or moon in the top bar or open **Settings → Theme** to switch modes. Under **Chat text**, choose a font and adjust its size with **−** and **+**. The preview updates as you go. Hive remembers your choices on this device. **Reset** restores Inter at 14 px without changing the color mode.
 
-Drag an empty part of the top bar to move the window. The minimize, maximize and close buttons use the native Windows controls.
+Drag an empty part of the top bar to move the window, or double-click it to maximize or restore Hive. The buttons in the upper-right corner stay available while a dialog is open. On Windows 11, press **Windows + Z** to open Snap layouts.
 
 ## Terminal
 

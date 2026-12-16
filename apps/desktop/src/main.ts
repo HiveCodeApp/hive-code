@@ -9,6 +9,7 @@ import { textMenu } from './text-menu.ts';
 import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
+import { windowControls } from './window-controls.ts';
 import { terminalDock } from './terminal.ts';
 import { download, latest, openUrl } from './feed.ts';
 import { latestPreview, newest, openPreview } from './preview.ts';
@@ -45,11 +46,7 @@ import { installed } from '../../server/src/tools.ts';
 declare const __HIVE_BUILD__: number;
 declare const __HIVE_PREVIEW__: boolean;
 let updater: Updater | undefined;
-const overlay = (dark: boolean) => ({
-  height: 48,
-  color: dark ? '#151619' : '#fffefa',
-  symbolColor: dark ? '#d9dadf' : '#49483f',
-});
+const backgroundColor = (dark: boolean) => (dark ? '#151619' : '#fffefa');
 const smoke = process.argv.includes('--hive-smoke');
 const updating = process.argv.includes('--hive-update-window');
 const folder = fileURLToPath(new URL('.', import.meta.url));
@@ -136,9 +133,8 @@ async function showUpdateWindow() {
     title: 'Hive',
     show: false,
     icon: join(folder, 'icon.png'),
-    backgroundColor: overlay(previous.dark).color,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: overlay(previous.dark),
+    backgroundColor: backgroundColor(previous.dark),
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const } : {}),
     skipTaskbar: testing,
     opacity: testing ? 0 : 1,
     webPreferences: {
@@ -150,6 +146,7 @@ async function showUpdateWindow() {
   });
   win.on('close', (e) => e.preventDefault());
   const painted = new Promise<void>((resolve) => win!.once('ready-to-show', () => resolve()));
+  if (process.platform === 'win32') await windowControls(win, folder, previous.dark);
   await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(updatePage(previous.dark)));
   await painted;
   if (previous.maximized) win.maximize();
@@ -431,10 +428,8 @@ async function start() {
     minHeight: 540,
     ...(smoke && previous ? { skipTaskbar: true, opacity: 0 } : {}),
     show: false,
-    backgroundColor: overlay(isDark).color,
-    ...(process.platform === 'win32'
-      ? { titleBarStyle: 'hidden' as const, titleBarOverlay: overlay(isDark) }
-      : {}),
+    backgroundColor: backgroundColor(isDark),
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const } : {}),
     icon: join(folder, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -446,6 +441,7 @@ async function start() {
       webviewTag: false,
     },
   });
+  const controls = process.platform === 'win32' ? await windowControls(win, folder, isDark) : undefined;
   ipcMain.on('hive:appearance', (event, dark) => {
     if (
       process.platform !== 'win32' ||
@@ -458,8 +454,8 @@ async function start() {
       return;
     isDark = dark;
     dock?.theme(dark);
-    win.setTitleBarOverlay(overlay(dark));
-    win.setBackgroundColor(overlay(dark).color);
+    controls?.theme(dark);
+    win.setBackgroundColor(backgroundColor(dark));
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());

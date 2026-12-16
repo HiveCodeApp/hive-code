@@ -107,7 +107,8 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     if (isLogin) login = panel;
     else shell = panel;
     view.setVisible(false);
-    win.contentView.addChildView(view);
+    // Keep the window controls above both terminal views.
+    win.contentView.addChildView(view, 0);
     const [width, height] = win.getContentSize();
     view.setBounds({ x: 0, y: height, width, height: Math.min(420, Math.round(height * 0.38)) });
     wc.session.setPermissionRequestHandler((_wc, _perm, done) => done(false));

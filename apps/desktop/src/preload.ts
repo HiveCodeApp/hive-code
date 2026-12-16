@@ -1,5 +1,6 @@
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { captionHeight, captionWidth } from './caption.ts';
+import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
 
 // Only forward a real click, keyboard activation or middle click. Keep the
 // renderer without a general-purpose browser launcher and deny all popups.
@@ -13,6 +14,18 @@ function openChatLink(event: MouseEvent) {
 }
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);
+
+// Child view bounds are in DIPs while the workspace can zoom independently.
+if (process.platform === 'win32') {
+  function reserveCaption() {
+    const zoom = webFrame.getZoomFactor();
+    const style = document.documentElement.style;
+    style.setProperty('--controls', Math.ceil(captionWidth / zoom) + 'px');
+    style.setProperty('--controls-height', Math.ceil(captionHeight / zoom) + 'px');
+  }
+  document.addEventListener('DOMContentLoaded', reserveCaption);
+  window.addEventListener('resize', reserveCaption);
+}
 
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {

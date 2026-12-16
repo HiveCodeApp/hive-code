@@ -21,7 +21,9 @@ export async function checkTerminal(win: BrowserWindow) {
   await check('open', () =>
     workspace.executeJavaScript("document.documentElement.hasAttribute('data-terminal-visible')"),
   );
-  const view = win.contentView.children.find((v) => v instanceof WebContentsView);
+  const view = win.contentView.children.find(
+    (v) => v instanceof WebContentsView && v.webContents.getURL().endsWith('/terminal/terminal.html'),
+  );
   if (!(view instanceof WebContentsView)) throw Error('No terminal panel');
   const panel = view.webContents;
   await check('isolated view', () =>

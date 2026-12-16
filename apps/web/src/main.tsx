@@ -158,7 +158,13 @@ const root = document.documentElement;
 const [threadHash, openingOffset] = location.hash.slice(1).split('@');
 const openingThread = openingDraft(threadHash);
 if (openingOffset !== undefined) history.replaceState(null, '', '#' + openingThread);
-if (window.hiveDesktop?.customTitle) root.classList.add('desktop-frame');
+if (window.hiveDesktop?.customTitle) {
+  root.classList.add('desktop-frame');
+  // Keep the caption out of every drag region, even on the loading screen.
+  const caption = document.createElement('div');
+  caption.id = 'window-caption';
+  document.body.append(caption);
+}
 function subscribeTerminal(listener: () => void) {
   window.addEventListener('hive-terminal', listener);
   return () => window.removeEventListener('hive-terminal', listener);

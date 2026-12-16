@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'" />
+    <title>Hive window controls</title>
+    <link rel="stylesheet" href="caption.css" />
+  </head>
+  <body>
+    <button id="minimize" aria-label="Minimize">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5h11" /></svg>
+    </button>
+    <button id="maximize" aria-label="Maximize">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect
+          class="front"
+          vector-effect="non-scaling-stroke"
+          x="2.5"
+          y="2.5"
+          width="11"
+          height="11"
+          rx="2.25"
+        />
+        <path
+          class="back"
+          d="M5 3.25a1.75 1.75 0 0 1 1.75-1.75h6a1.75 1.75 0 0 1 1.75 1.75v6A1.75 1.75 0 0 1 12.75 11"
+        />
+      </svg>
+    </button>
+    <button id="close" aria-label="Close">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" /></svg>
+    </button>
+  </body>
+</html>
