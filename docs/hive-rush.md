@@ -16,7 +16,10 @@ Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge co
 - Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
 - **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
 - Stratos locks the mouse during a run. **Esc** or **P** pauses and releases it. If capture fails or the game loses focus, choose **Resume** to try again. Enable **Direct cursor** in **Settings** to play without mouse lock.
-- In **Settings**, change the sensitivity scale, field of view, reticle or frame limit. **Apply** appears at the bottom of the panel as soon as you make a change and stays there while you scroll. The DPI value only changes the distance estimate.
+- **Carbon Grid** is the default arena. It skips scenic image loading and WebGL. Use the arena picker to change it. Saved drill overrides and challenge codes retain their own arenas.
+- In **Settings**, enter your mouse's hardware DPI. Choose a sensitivity scale and type your usual unzoomed sensitivity, or enter the distance you want for a full turn in **cm / 360°**. Changing scales preserves your rotation. For example, at 800 DPI, Valorant 0.4, CS2 1.2727 and The Finals 28 each give about 40.82 cm per turn.
+- DPI helps calculate physical distance. Changing it here does not reprogram your mouse. If you double your hardware DPI, halve sensitivity to keep the same distance. Browser pointer acceleration can affect the estimate when raw input is unavailable. Direct cursor uses screen positions and bypasses these settings.
+- **Apply** stays at the bottom of the panel while you have unsaved changes. You can also adjust the field of view, reticle and frame limit.
 - **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
 
 ## Rush League
