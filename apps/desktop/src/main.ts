@@ -37,6 +37,7 @@ import {
 import { z } from 'zod';
 import { forgetMoveRequest, moveRequest } from '../../../packages/contracts/src/moves.ts';
 import { MoveProblem, openMoves, type Moves } from './moves.ts';
+import { relayAgents } from './agent-relay.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { deliverPlacedChat, placeChat, placementScope } from './placement.ts';
 import { shellEnvironment, projectShell } from './terminal-runtime.ts';
@@ -103,6 +104,7 @@ let arcade: ReturnType<typeof arcadeWindow> | undefined;
 let preferences: ReturnType<typeof background> | undefined;
 let computers: ComputerLinks | undefined;
 let moves: Moves | undefined;
+let agents: ReturnType<typeof relayAgents> | undefined;
 /** Every computer, with the chats on their way between them. */
 function computerList() {
   const list = computers!.list();
@@ -231,6 +233,7 @@ async function quit(code = 0) {
   try {
     await disposeDesktop();
     await moves?.close();
+    await agents?.close();
     await computers?.close();
     await service?.close();
     projects?.close();
@@ -447,6 +450,21 @@ async function projectOn(id: string, project: { id: string; name: string; repo?:
       );
   }
   return target;
+}
+/**
+ * The project on this PC for an agent that a lead on another computer sends here. It
+ * never changes what the window shows, so the project has to be open already.
+ */
+async function openHere(project: { id: string; name: string; repo?: string }) {
+  const here = await capacityOf(thisComputer);
+  const found = here?.projects.find((p) =>
+    project.id === scratchProject
+      ? p.id === scratchProject
+      : p.repo && p.repo.toLowerCase() === project.repo?.toLowerCase(),
+  );
+  if (!found || projects?.currentId(current) !== found.id)
+    throw new MoveProblem(`Open ${project.name} on this PC to run its agents here.`);
+  return found.id;
 }
 /** What the window showed when the owner asked for a move, by chat. */
 const followed = new Map<string, string>();
@@ -927,6 +945,7 @@ async function start() {
         try {
           await service?.close('update');
           await moves?.close();
+          await agents?.close();
           await computers?.close();
           await disposeDesktop();
           projects?.close();
@@ -1251,6 +1270,7 @@ async function start() {
       connected: (id, remoteHost, upstream, signal) => {
         syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
         signal.addEventListener('abort', () => syncs.delete(id), { once: true });
+        agents?.poke();
       },
       local: () => ({
         name: hostname(),
@@ -1272,6 +1292,16 @@ async function start() {
       project: projectOn,
       notify: computersChanged,
       done: (move) => void finishMove(move),
+    });
+    agents = relayAgents({
+      computers: () => computers?.list().computers ?? [],
+      side: (id) => {
+        if (id === thisComputer) return ownLibrary;
+        const upstream = computers?.upstream(id);
+        return upstream && tunnelSide(upstream);
+      },
+      ask: (id, method, path, body, signal) => askComputer(id, method, path, body, signal),
+      project: (id, project) => (id === thisComputer ? openHere(project) : projectOn(id, project)),
     });
   }
   const first = computers?.first(!!previous) ?? { id: thisComputer };

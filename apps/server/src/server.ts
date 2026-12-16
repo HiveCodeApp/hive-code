@@ -6,6 +6,13 @@ import { openLibrary } from './library.ts';
 import { accountMark } from './library-copies.ts';
 import { moveService } from './moves.ts';
 import { moveStep } from '../../../packages/contracts/src/move-steps.ts';
+import {
+  agentUpdate,
+  agentVisit,
+  agentVisitStop,
+  outgoingAgents,
+} from '../../../packages/contracts/src/remote-agents.ts';
+import { remoteAgentService } from './remote-agents.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -364,6 +371,25 @@ export async function serve(
         ...opts.moves,
       })
     : undefined;
+  const remoteAgents =
+    library && info
+      ? remoteAgentService({
+          library,
+          host: info.host,
+          signal: abort.signal,
+          available,
+          accounts: () => profiles.list(),
+          openProject: catalog && ((id) => openProject({ kind: 'open', id })),
+          open: () =>
+            [...open.values()].map((w) => ({
+              id: w.id,
+              cwd: w.cwd,
+              scratch: !!w.scratchWorkspace,
+              engine: w.engine,
+              workspaces: w.workspaces,
+            })),
+        })
+      : undefined;
   // Everything that belongs to one project. Limits, accounts, measurements and
   // settings above are shared, so several projects never add up to more work
   // than this machine allows.
@@ -434,6 +460,7 @@ export async function serve(
       projectOverview,
       permission: () => permission,
       released: library?.released,
+      host: info?.host,
       notify: broadcast,
       // A sent turn starts at once. Only a running hardware test holds it back.
       blocked: () => (testing() ? 'Checking machine hardware' : null),
@@ -1120,6 +1147,34 @@ export async function serve(
         } finally {
           if (--activeMoves === 0 && draining) broadcast();
         }
+      }
+      if (path.startsWith('/api/agents/') && !route) {
+        if (!remoteAgents || !info) return send(404, 'Not found');
+        if (draining || closed) return send(503, 'Update pending');
+        if (path === '/api/agents/out' && req.method === 'GET')
+          return send(200, outgoingAgents.parse({ host: info.host, agents: await remoteAgents.outgoing() }));
+        const seen = /^\/api\/agents\/visit\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/.exec(path);
+        if (seen && req.method === 'GET') return send(200, remoteAgents.status(seen[1], seen[2]));
+        if (req.method !== 'POST') return send(405, 'POST only');
+        if (path === '/api/agents/visit') {
+          const parsed = agentVisit.safeParse(body);
+          return parsed.success
+            ? send(200, await remoteAgents.visit(parsed.data))
+            : send(400, 'Invalid agent.');
+        }
+        if (path === '/api/agents/visit-stop') {
+          const parsed = agentVisitStop.safeParse(body);
+          return parsed.success
+            ? send(200, remoteAgents.stop(parsed.data.from, parsed.data.agent))
+            : send(400, 'Invalid agent.');
+        }
+        if (path === '/api/agents/update') {
+          const parsed = agentUpdate.safeParse(body);
+          return parsed.success
+            ? send(200, remoteAgents.update(parsed.data.agent, parsed.data.name, parsed.data.progress))
+            : send(400, 'Invalid update.');
+        }
+        return send(404, 'Not found');
       }
       requested = route ? open.get(route.project) : main;
       const target = requested;

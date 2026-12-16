@@ -1,6 +1,7 @@
 import { changeSchedule, timing, validTiming, type ScheduleTiming } from './scheduling.ts';
 import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.ts';
 import { z } from 'zod';
+import { prerequisiteSlots } from './agents.ts';
 import { subscriptionOrder } from './account-drainage.ts';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
@@ -66,6 +67,8 @@ const reviewer = z.strictObject({
   provider,
   accountId: id.optional(),
   model,
+  /** The host that runs this agent, when it isn't the lead's own computer. */
+  computer: z.uuid().lowercase().optional(),
   focus: z
     .string()
     .trim()
@@ -79,7 +82,22 @@ export type ChatMode = z.infer<typeof chatMode>;
 const team = {
   delegate: z.boolean().optional(),
   chatMode: chatMode.optional(),
-  reviewers: z.array(reviewer).min(1).max(maxTurns).optional(),
+  reviewers: z
+    .array(reviewer)
+    .min(1)
+    .max(maxTurns)
+    // An agent on another computer works from the lead's files and reports back. It can't
+    // wait for another agent's report, and none waits for its own.
+    .refine(
+      (list) =>
+        list.every(
+          (r) =>
+            !(r.computer && r.after) &&
+            prerequisiteSlots(r.after ?? []).every((slot) => !list[slot - 1]?.computer),
+        ),
+      'An agent on another computer can’t wait for another agent, and none can wait for it.',
+    )
+    .optional(),
 };
 /** The longest a thread can stay snoozed. */
 export const snoozeLimit = 366 * 86400000;
@@ -286,6 +304,11 @@ export type Thread = {
    * when a session starts. Never shown or copied to another computer.
    */
   arrivalBrief?: string;
+  /**
+   * This agent runs on another computer, named by its host ID. `there` is its chat
+   * on that computer, once it has one. `done` means its report, or its end, came back.
+   */
+  elsewhere?: { host: string; there?: string; done?: true };
   scratchHistory?: {
     accountId?: string;
     provider: Provider;

@@ -58,6 +58,7 @@ import {
   type FactsByWorkspace,
 } from '../../contracts/src/coordination.ts';
 import { maxTurns, snoozeLimit, threadTitle } from '../../contracts/src/index.ts';
+import type { AgentProgress } from '../../contracts/src/remote-agents.ts';
 import type { HistoryThread } from '../../contracts/src/thread-history.ts';
 import { initialTitle, titleInstruction, titlePrompt, titleReply, titleStream } from './thread-title.ts';
 import { accountBoundary, recentProjects } from './recent-projects.ts';
@@ -133,6 +134,8 @@ type Config = {
   permission?: () => Permission;
   /** Another computer owns this chat, named by its lead. Only that one may run it. */
   released?: (lead: string) => boolean;
+  /** This host's ID. An agent that names another one runs there. */
+  host?: string;
   uid?: () => string;
 };
 
@@ -1029,6 +1032,70 @@ export class Engine {
     return this.held.has(id);
   }
   /** Takes a chat from another computer. It replaces what this project still had of it. */
+  /**
+   * Agents that run on another computer and that the desktop still has to carry there,
+   * follow or stop. `ask` keeps the lead's stricter permission.
+   */
+  outgoing() {
+    const out: {
+      agent: Thread;
+      lead: Thread;
+      prompt: string;
+      ask: boolean;
+      stop: boolean;
+    }[] = [];
+    for (const t of this.threads.values()) {
+      const away = t.elsewhere;
+      if (!away || away.done || !t.parent || t.retired) continue;
+      const stop = t.status !== 'queued';
+      // Stopped before it went anywhere: there is nothing to stop.
+      if (stop && !away.there) continue;
+      const job = t.queue[0];
+      if (!stop && !job) continue;
+      out.push({
+        agent: t,
+        lead: this.find(this.teamRoot(t)),
+        prompt: job ? this.workerInstructions(t, undefined) + job.prompt : '',
+        ask: !!job?.requireAsk,
+        stop,
+      });
+    }
+    return out;
+  }
+  /** What the computer that runs an agent says about it. Repeating it is harmless. */
+  agentUpdate(id: string, name: string, progress: AgentProgress) {
+    check(!this.closed && !this.draining, 'Hive is updating. Try again in a moment.');
+    const t = this.threads.get(id);
+    const away = t?.elsewhere;
+    if (!t || !away || away.done) return false;
+    if (progress.state === 'absent') return true;
+    if (progress.thread && away.there && away.there !== progress.thread) return false;
+    if (progress.state === 'working') {
+      if (away.there) return true;
+      away.there = progress.thread;
+      if (t.status === 'queued') this.note(t, 'Working on ' + name + '.');
+    } else {
+      if (progress.thread) away.there = progress.thread;
+      away.done = true;
+      if (t.status === 'queued') {
+        t.queue = [];
+        delete t.reason;
+        if (progress.state === 'finished') {
+          const answer = this.note(t, progress.report, 'assistant');
+          answer.provider = t.provider;
+          if (t.model) answer.model = t.model;
+          t.reviewResult = progress.report;
+          t.status = 'idle';
+        } else {
+          this.note(t, progress.reason);
+          t.status = 'failed';
+        }
+      }
+    }
+    this.save('elsewhere', [t]);
+    this.config.notify?.();
+    return true;
+  }
   receive(family: Thread[], files: StoredFile[]) {
     check(!this.closed && !this.draining, 'Hive is updating. Try again in a moment.');
     const id = family[0].id;
@@ -2761,6 +2828,13 @@ export class Engine {
       child.accountId = reviewer.accountId;
       child.model = reviewer.model;
       child.status = 'queued';
+      if (reviewer.computer && reviewer.computer !== this.config.host) {
+        child.elsewhere = { host: reviewer.computer };
+        this.note(
+          child,
+          'Runs on another computer in its own worktree from the lead’s files. Its edits stay there, and its report comes back here.',
+        );
+      }
       if (working) {
         child.swarmWorker = true;
         const policy = reviewer.profile && t.personal?.workers?.[reviewer.profile.id];
@@ -2962,6 +3036,7 @@ export class Engine {
         (t) =>
           !t.retired &&
           t.status === 'queued' &&
+          !t.elsewhere &&
           !this.live.has(t.id) &&
           (!t.prerequisite || ready.has(t.id)) &&
           !this.released(t),
@@ -3330,9 +3405,11 @@ export class Engine {
         : []),
       'Team assignments in order: ' + JSON.stringify(batch.map((id) => this.find(id).focus)),
       'Do your assigned part of the user request and verify it. For implementation tasks, make the necessary edits directly. Respect requests for advice or analysis only. Do not invent unrelated work.',
-      t.separateWorkers
-        ? 'You have a separate Git worktree at the team’s original commit. Other workers’ files are absent. Report your changed paths, checks and any missing dependencies. Do not access other worktrees, delegate, commit, push, deploy or publish. The user will review integration.'
-        : 'You share a checkout. Limit edits to files clearly owned by your assignment. Re-read before editing, preserve other changes, and leave overlaps to the lead. Do not delegate, commit, push, deploy or publish. The lead integrates and performs final actions.',
+      t.elsewhere
+        ? 'You work on another computer than the lead, in your own Git worktree made from the lead’s files when it handed out this work. Only your report reaches the lead, not your edits. Report your changed paths, checks and any missing dependencies. Do not delegate, commit, push, deploy or publish. The user will review integration.'
+        : t.separateWorkers
+          ? 'You have a separate Git worktree at the team’s original commit. Other workers’ files are absent. Report your changed paths, checks and any missing dependencies. Do not access other worktrees, delegate, commit, push, deploy or publish. The user will review integration.'
+          : 'You share a checkout. Limit edits to files clearly owned by your assignment. Re-read before editing, preserve other changes, and leave overlaps to the lead. Do not delegate, commit, push, deploy or publish. The lead integrates and performs final actions.',
       'End with a concise handoff listing edits, checks and remaining issues. If your assignment does not apply, report that briefly.',
       ...(Array.isArray(report) ? report : report ? [report] : []).flatMap(({ slot, text }) => [
         'Prerequisite report from agent ' +
