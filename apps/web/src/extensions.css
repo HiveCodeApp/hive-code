@@ -177,7 +177,7 @@
 .hive-tip.plug-tip[popover] {
   --tint: var(--muted);
   width: 252px;
-  max-height: calc(100vh - 16px);
+  max-height: calc(100vh - 16px - var(--tip-inset, 0px));
   padding: 11px 13px;
 }
 .plug-tip .plug-chips > span:not(.plug-chip) {

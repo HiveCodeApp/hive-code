@@ -21,6 +21,9 @@ export const ptyFiles = [
 
 const required = [
   'arcade-preload.cjs',
+  'caption-preload.cjs',
+  'caption.css',
+  'caption.html',
   'console-runtime/host.cjs',
   ...ptyFiles.map((name) => 'console-runtime/node_modules/node-pty/' + name),
   'icon.ico',
