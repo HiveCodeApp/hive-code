@@ -124,8 +124,22 @@ type Config = {
   autoSettle?: () => { since: number | null; minutes: number };
   projectOverview?: (cwd: string, signal: AbortSignal) => Promise<string>;
   permission?: () => Permission;
+  /** Another computer owns this chat, named by its lead. Only that one may run it. */
+  released?: (lead: string) => boolean;
   uid?: () => string;
 };
+
+// What an owner can still do with a chat that another computer runs. None of it starts work.
+const tidies = new Set<Command['kind']>([
+  'stop',
+  'stopAll',
+  'cancelSchedule',
+  'deleteQueued',
+  'settle',
+  'pin',
+  'snooze',
+  'rename',
+]);
 
 export class Conflict extends Error {}
 // Continuations Hive may queue by itself before the user speaks again.
@@ -689,6 +703,9 @@ export class Engine {
   private teamRoot(t: Thread) {
     while (t.parent) t = this.find(t.parent);
     return t.id;
+  }
+  private released(t: Thread) {
+    return !!this.config.released?.(this.teamRoot(t));
   }
   workspaceRoot(t: Thread) {
     return t.separateWorkers ? t.id : this.teamRoot(t);
@@ -1339,6 +1356,8 @@ export class Engine {
       check(prev.command === fingerprint, 'Request ID already used');
       return String(prev.result);
     }
+    if ('id' in c && !tidies.has(c.kind))
+      check(!this.released(this.find(c.id)), 'This chat is on another computer now. Open it there.');
     defaults.guard?.();
     if ((c.kind === 'create' || c.kind === 'send') && defaults.guard)
       check(
@@ -2396,7 +2415,11 @@ export class Engine {
     return this.list
       .filter(
         (t) =>
-          !t.retired && t.status === 'queued' && !this.live.has(t.id) && (!t.prerequisite || ready.has(t.id)),
+          !t.retired &&
+          t.status === 'queued' &&
+          !this.live.has(t.id) &&
+          (!t.prerequisite || ready.has(t.id)) &&
+          !this.released(t),
       )
       .sort((a, b) => a.queue[0].at - b.queue[0].at)
       .map((t) => ({ t, rank: rank(t) }))
@@ -2483,7 +2506,7 @@ export class Engine {
         this.returnToWorking(t);
         awake.push(t);
       }
-      if (t.retired) continue;
+      if (t.retired || this.released(t)) continue;
       if (
         t.autoSettleFrom !== undefined &&
         setting?.since != null &&
@@ -2531,7 +2554,8 @@ export class Engine {
         t.retired ||
         t.delegate ||
         t.status !== 'queued' ||
-        (t.chatMode !== 'swarm' && t.chatMode !== 'zerg')
+        (t.chatMode !== 'swarm' && t.chatMode !== 'zerg') ||
+        this.released(t)
       )
         continue;
       const job = t.queue[0];

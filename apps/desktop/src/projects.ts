@@ -8,6 +8,7 @@ import {
   githubRepository,
   scratchProject,
   type ProjectRequest,
+  type ProjectThread,
   type ProjectThreads,
 } from '../../../packages/contracts/src/projects.ts';
 import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
@@ -60,14 +61,21 @@ export class Projects {
         .slice(0, 12),
     };
   }
-  /** Every project, with the threads of those that aren't open. */
-  threads(current: string): ProjectThreads {
+  /**
+   * Every project, with the threads of those that aren't open. `copied` holds the
+   * chats of the owner's other computers, from the service's `copiedThreads`.
+   */
+  threads(current: string, copied: ProjectThread[] = []): ProjectThreads {
     const saved = this.entries().filter((entry) => entry.cwd !== this.home.scratch);
     const all = [
       ...saved.map(({ id, cwd }) => ({ id, cwd, name: basename(cwd), db: join(this.home.root, id) })),
       { id: scratchProject, cwd: this.home.scratch, name: 'Scratch', db: this.home.project().db },
     ];
-    const threads = this.read(all.filter(({ cwd }) => cwd !== current));
+    const elsewhere = new Set(copied.map((t) => t.id));
+    const threads = this.read(all.filter(({ cwd }) => cwd !== current))
+      .filter((t) => !elsewhere.has(t.id))
+      .concat(copied)
+      .sort((a, b) => (b.activityAt ?? b.created) - (a.activityAt ?? a.created));
     return { projects: all.map(({ id, name, cwd }) => ({ id, name, current: cwd === current })), threads };
   }
   /** For choosing where a chat runs. IDs are the ones other computers see. */

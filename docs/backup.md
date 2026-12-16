@@ -25,6 +25,7 @@ The tool exits with 0 on success, 1 when it refuses or fails and 2 for a mistype
 | Project notes, specialists, agent roles and project memories | Your project's files and Git history                   |
 | Project task preferences and dictation dictionary | Global memory, local voice choice, models and microphone settings |
 | Recent usage figures for the project                                  | Other projects, preferences and device sync folders    |
+|                                                                       | [Copies of chats on other computers](computers.md#shared-chats), checkpoints and the record of chats that moved |
 |                                                                       | [Saved keys](secrets.md) and anything typed into a key request |
 
 A backup holds your prompts and the agents' replies. Treat it like the project itself. The tool excludes provider credential files. Anything you pasted into a conversation can still appear in a backup. Sign in again after restoring on another machine.
@@ -72,6 +73,8 @@ Restore writes a new database file. It never replaces one.
 5. Start Hive and open the project.
 
 You can also restore to any other new file to inspect a backup without touching Hive's state.
+
+Keep the home's own `library.sqlite` in place when you restore. It stops a chat that has since [moved to another computer](computers.md#moving-a-chat) from running here again. In a new home, an old backup can bring such a chat back, so check it before you continue it.
 
 Restoring starts no work. When Hive next opens that database, it dispatches queued messages, runs overdue schedules and marks previously running threads interrupted. Read the restored threads before you leave Hive unattended.
 
