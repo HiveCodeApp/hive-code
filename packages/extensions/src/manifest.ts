@@ -40,7 +40,20 @@ export const parallelSchema = z.strictObject({
 });
 export const bundledGame = z.strictObject({
   template: z.literal('bundled'),
-  game: z.enum(['roll', 'signal', 'lock', 'survival', 'midway', 'aim', 'vault', 'floe', 'rhythm', 'stratos']),
+  game: z.enum([
+    'roll',
+    'signal',
+    'lock',
+    'survival',
+    'midway',
+    'aim',
+    'vault',
+    'floe',
+    'rhythm',
+    'league',
+    'tokenwild',
+    'stratos',
+  ]),
 });
 const game = z.strictObject({
   ...common,

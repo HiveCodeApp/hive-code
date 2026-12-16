@@ -18,6 +18,14 @@ Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge co
 - Open **Settings** for a sensitivity scale, field of view, reticle, frame limit and direct cursor. The browser requests unadjusted mouse movement where supported and falls back to regular capture or direct aiming. The DPI value only changes the distance estimate.
 - **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
 
+## Rush League
+
+Choose basketball or football and press Play. Move between lanes with Left and Right, jump with Space and slide with Down. Watch for timed sports moves. Press P to pause and adjust graphics quality. Docking keeps a paused run in browsers with state-preserving DOM moves. Other browsers keep the coins and high score when leaving a run.
+
+## Tokenwild
+
+Collect resources from farms, place buildings, train bots and choose Raid to attack a base. Drag to pan and scroll to zoom. Press 0 to reset the camera. Tokenwild saves the village and battle checkpoints locally. Use the main window for lasting progress in either game. Both games require WebGL 2 and have their own sound controls.
+
 ## Rooftop Rhythm
 
 Choose **Peach Soda** (96 BPM), **Night Bus** (120 BPM) or **Star Chaser** (148 BPM). The play icon beside each song previews a phrase. Choose Easy, Normal or Hard and start. Each track has an original arrangement and an animated scene generated locally. No streaming account or media download is needed.
@@ -178,7 +186,7 @@ Agent Roll uses WebGL 2. Hovering over its tile or focusing it with the keyboard
 
 ## Sound
 
-The speaker and 0–100% volume slider control games with audio. Pulse Pairs is silent. The initial level is 30%. Click the speaker to mute or restore your level. When local storage is available, the setting survives a reload. Arrow keys adjust the focused slider. Select the course again to steer with arrows.
+The speaker and 0–100% volume slider control games using the shared audio system. Pulse Pairs is silent. The initial level is 30%. Click the speaker to mute or restore your level. When local storage is available, the setting survives a reload. Arrow keys adjust the focused slider. Select the course again to steer with arrows.
 
 The browser synthesizes sounds locally. In Floe Fox, the fox plays a melody as it moves. Thick ice, stars, portals, bumps and splashes have distinct sounds. In Agent Roll, wind rushes in at 36 km/h and grows louder with speed. During jumps the rolling sound drops out and the wind continues. Crossing the finish gate plays a chime before the victory tune. Collecting gems, braking and connecting circuit nodes each have their own cue. In Lock Shift a quiet synth loop plays during a run. Each hit adds a snap and a chime that rises in pitch as the locks open. Pausing, changing games or reviewing a request stops active sounds.
 
@@ -199,6 +207,8 @@ A lost connection still pauses play, including when the pop-out stops hearing fr
 Only the selected game mounts. The host passes a provider palette, work mode, active count, frame budget flag and pause signal. Prompts, code, paths, identities and approval actions stay outside those props. All executable implementations ship with Hive. Local JSON packages configure a built-in worker. They cannot add JavaScript, native renderers or new approvals. See the [runtime boundary](extensions.md#runtime-boundary).
 
 ## Verification
+
+After building, run `pnpm exec tsx tests/rush-browser.ts --league-tokenwild` to exercise both sports, pause, dock recovery and village saves.
 
 Run `pnpm exec tsx --test tests/rooftop-rhythm.test.ts` for song rendering, timing, scoring, maps and agent instructions. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts --rhythm` for keyboard and touch play, motion, audio, local video storage, map changes and unsent drafts. It generates a short test video in memory and uses no live provider.
 

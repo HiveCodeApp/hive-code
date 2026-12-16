@@ -1,0 +1,192 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  style="position: absolute; width: 0; height: 0; overflow: hidden"
+  aria-hidden="true"
+>
+  <defs>
+    <linearGradient id="goldMetal" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fffde4" />
+      <stop offset=".32" stop-color="#ffe768" />
+      <stop offset=".63" stop-color="#ffaf00" />
+      <stop offset="1" stop-color="#ffdb46" />
+    </linearGradient>
+    <radialGradient id="leather" cx=".28" cy=".19" r=".84">
+      <stop stop-color="#ffcd65" />
+      <stop offset=".54" stop-color="#ff8434" />
+      <stop offset="1" stop-color="#df400b" />
+    </radialGradient>
+    <symbol id="shirt" viewBox="0 0 24 24">
+      <path d="M8 3 2 6l2 6 3-1v10h10V11l3 1 2-6-6-3a4 4 0 0 1-8 0Z" />
+    </symbol>
+    <symbol id="target" viewBox="0 0 24 24">
+      <path d="M21 11a9 9 0 1 1-8-8M16 12a4 4 0 1 1-4-4M12 12l6-6m0 0V4l3-2v3h2l-3 2Z" />
+    </symbol>
+    <symbol id="speed" viewBox="0 0 24 24">
+      <path d="M4 19a10 10 0 1 1 16 0H4Zm8-5 5-6m-5-2v1M6 9l1 1" />
+      <circle cx="12" cy="14" r="1" fill="currentColor" />
+    </symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6" /></symbol>
+    <symbol id="audio" viewBox="0 0 24 24">
+      <path d="M3 9h4l5-5v16l-5-5H3Z" fill="currentColor" />
+      <path d="M16 8q4 4 0 8M19 5q7 7 0 14" />
+    </symbol>
+    <symbol id="mute" viewBox="0 0 24 24">
+      <path d="M3 9h4l5-5v16l-5-5H3Z" fill="currentColor" />
+      <path d="m16 9 6 6m0-6-6 6" />
+    </symbol>
+    <symbol id="help" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9 9a3 3 0 1 1 4.7 2.5Q12 12 12 14m0 3v.2" />
+    </symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor" /></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" /></symbol>
+    <symbol id="cup" viewBox="0 0 24 24">
+      <path d="M6 3h12v5q0 7-6 7T6 8ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v5m-5 1h10" />
+    </symbol>
+    <symbol id="bolt" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M11 1H22L13 10H20L3 24L9 14H3Z" />
+    </symbol>
+    <symbol id="coin" viewBox="0 0 32 32">
+      <circle fill="#df7900" stroke="#dc7300" cx="16" cy="17" r="14" />
+      <circle fill="url(#goldMetal)" stroke="#ffe994" cx="16" cy="15" r="13.6" />
+      <circle fill="none" stroke="#e68b07" stroke-width="1" cx="16" cy="15" r="11.25" />
+      <path d="m17 5-10 12h7l-1 8 11-13h-8z" fill="#b55e07" stroke="none" />
+    </symbol>
+    <symbol id="ball" viewBox="0 0 32 32">
+      <g stroke="#391c16" stroke-width="1.8">
+        <circle fill="url(#leather)" cx="16" cy="16" r="14.5" />
+        <path d="M3 10q15 1 21 18M7 27Q14 14 28 7M4 23Q12 22 10 3M29 21Q18 17 19 2" />
+      </g>
+    </symbol>
+    <symbol id="egg" viewBox="0 0 32 32">
+      <g transform="rotate(-40 16 16)">
+        <path fill="#b95b31" stroke="#4a2217" d="M0 16Q4 6 16 6T32 16Q28 26 16 26T0 16Z" />
+        <path stroke="#fff8e1" d="M7 9v14m18 0V9M12 14h8m-6-2v4m4-4v4" />
+      </g>
+    </symbol>
+    <symbol id="perkshield" viewBox="0 0 24 24">
+      <path d="M12 2 21 5Q22 17 12 22 2 17 3 5Z" />
+      <path d="m7.5 11.6 3.1 3.3L16.6 9" />
+    </symbol>
+    <symbol id="perkmagnet" viewBox="0 0 24 24">
+      <path d="M3 4H9V14A3 3 0 0 0 15 14V4H21V14 A9 9 0 0 1 3 14ZM4 8H8M16 8H20" />
+    </symbol>
+    <symbol id="perkdouble" viewBox="0 0 24 24">
+      <path d="M3 7C4 2 14 2 12 9C11 12 3 13 3 19H12M15 9L22 18M22 9L15 18" />
+    </symbol>
+    <symbol id="perkflight" viewBox="0 0 24 24">
+      <path d="M10 19C4 19 1 9 1 5L10 9ZM14 19C20 19 23 9 23 5L14 9ZM4 12L9 14M15 14L20 12" />
+    </symbol>
+  </defs>
+</svg>
+<div id="stage"></div>
+<main id="home">
+  <div id="showcase">
+    <button id="court" class="la hero" aria-pressed="true" aria-label="Select basketball">
+      <span class="name"
+        ><span><small>Los Angeles</small>Blaze</span></span
+      >
+      <span class="sport"
+        ><svg><use href="#ball" /></svg>Basketball<i></i
+      ></span>
+    </button>
+    <button id="field" class="kc hero" aria-pressed="false" aria-label="Select football">
+      <span class="name"
+        ><span><small>Kansas City</small>Storm</span></span
+      >
+      <span class="sport"
+        ><svg><use href="#egg" /></svg>Football<i></i
+      ></span>
+    </button>
+  </div>
+  <div id="launch">
+    <div class="mast"><span></span>Prime Time<span></span></div>
+    <div class="wordmark" aria-label="Rush League"><strong>RUSH</strong><em>LEAGUE</em></div>
+    <div id="record">
+      <svg><use href="#cup" /></svg>Personal best <b id="best">0</b>
+    </div>
+    <button id="play"><span class="triangle"></span><span id="playLabel">Play Basketball</span></button>
+    <button id="cupOpen">
+      <svg><use href="#cup" /></svg>Daily Cup<span id="cupStatus"></span>
+    </button>
+  </div>
+  <div class="corner left">
+    <div class="wallet">
+      <svg><use href="#coin" /></svg><b id="bank">0</b>
+    </div>
+    <button id="tour" aria-label="League Tour">
+      <svg><use href="#cup" /></svg><span>League Tour</span>
+    </button>
+    <button id="locker" aria-label="Locker">
+      <svg><use href="#shirt" /></svg><span>Locker</span>
+    </button>
+    <button id="challenges" aria-label="Missions">
+      <svg><use href="#target" /></svg><span>Missions</span>
+    </button>
+  </div>
+  <div class="keys">
+    <div><kbd>A</kbd><kbd>D</kbd> Move</div>
+    <div><kbd>W</kbd> / <kbd>Space</kbd> Jump</div>
+    <div><kbd>S</kbd> Slide</div>
+    <div><kbd>Shift</kbd> Rush</div>
+    <div><kbd>E</kbd> Special</div>
+    <div><kbd>Q</kbd> Shoot / Pass</div>
+  </div>
+  <div class="touch">Swipe to move, jump &amp; slide</div>
+</main>
+<div id="tools" class="corner right">
+  <button id="guide" aria-label="How to play">
+    <svg><use href="#help" /></svg></button
+  ><button id="sound" aria-label="Sound">
+    <svg><use id="speaker" href="#audio" /></svg></button
+  ><button id="full" aria-label="Full screen">
+    <svg><use href="#expand" /></svg></button
+  ><button id="stop" aria-label="Pause" hidden>
+    <svg><use href="#pause" /></svg>
+  </button>
+</div>
+<div id="hud" hidden>
+  <div id="wash"></div>
+  <div id="liveBoard">
+    <div class="board">
+      <span class="crest"
+        ><svg><use href="#bolt" /></svg
+      ></span>
+      <div id="score">000000</div>
+      <b id="multiplier" hidden></b>
+    </div>
+    <div id="lineStats">
+      <div>
+        <svg><use href="#coin" /></svg><b id="cash">0</b>
+      </div>
+      <div>
+        <svg><use href="#speed" /></svg><span id="meters">0 M</span>
+      </div>
+    </div>
+    <div id="streak" hidden></div>
+  </div>
+  <div id="drive">
+    <div><b id="chapter"></b><span id="targetText"></span></div>
+    <i></i>
+  </div>
+  <div id="powers"></div>
+  <div id="toast"></div>
+  <div id="playCue" hidden>
+    <span id="cueKey"></span><span id="cueLabel"></span>
+    <div class="timing"></div>
+  </div>
+  <div id="starCue" hidden><span></span><b></b></div>
+  <button id="callPlay" hidden>
+    <span id="callKey"></span><span id="callLabel"></span><span class="timing"></span>
+  </button>
+  <button id="special">
+    <span>Bank shot</span><svg><use id="skillIcon" href="#ball" /></svg><b>E</b>
+  </button>
+  <button id="charge">
+    <i></i><svg><use href="#bolt" /></svg><span>Rush</span><small>0/30</small>
+  </button>
+</div>
+<div id="modal" hidden>
+  <section id="panel" role="dialog" aria-modal="true" aria-label="Rush League menu"></section>
+</div>
+<div id="notice" hidden></div>

@@ -81,6 +81,40 @@ async function testArcade() {
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
   await grid.waitFor();
+  if (process.argv.includes('--league-tokenwild')) {
+    const tokens = () => page.evaluate(() => JSON.parse(localStorage.getItem('tokenwild.save')!).game.tokens);
+    for (const mode of ['village', 'court', 'field', 'restore']) {
+      const village = mode === 'village' || mode === 'restore';
+      const name = village ? 'Tokenwild' : 'Rush League';
+      await search.fill(name);
+      await button(name).click();
+      const game = dialog.frameLocator('iframe[title="' + name + '"]');
+      if (village) {
+        await game.locator('#hud').waitFor();
+        await game.locator('#loading').waitFor({ state: 'detached' });
+        if (mode === 'village') await game.locator('.quickHarvest button').click();
+        assert.ok((await tokens()) > 1800, 'harvest persists across games');
+      } else {
+        await game.locator('#' + mode).click();
+        await game.locator('#play').click();
+        await game.locator('#stop').waitFor({ timeout: 45000 });
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('p');
+        await game.locator('#resume').waitFor();
+        if (mode === 'court') {
+          await button('Dock activity').click();
+          await button('Resume Arcade').click();
+          await game.locator('#resume').waitFor();
+        }
+        await game.locator('#quit').click();
+      }
+      await back.click();
+      await grid.waitFor();
+    }
+    assert.deepEqual(issues, []);
+    console.log('Rush League and Tokenwild passed both sports, dock recovery and harvest persistence');
+    return;
+  }
   if (process.argv.includes('--stratos')) {
     const { checkStratos } = await import('./stratos-browser.ts');
     await checkStratos(page);
@@ -418,7 +452,7 @@ async function testArcade() {
     console.log('Swarm Survival passed class selection, pause, upgrade, gear preview and equipment');
     return;
   }
-  assert.equal(await grid.getByRole('button').count(), 10);
+  assert.equal(await grid.getByRole('button').count(), 12);
   const scenes = await grid.locator('[data-art]').evaluateAll(async (tiles) => {
     const sources = new Set<string>();
     for (const tile of tiles) {
@@ -429,7 +463,7 @@ async function testArcade() {
     }
     return sources.size;
   });
-  assert.equal(scenes, 10, 'each game has its own gameplay preview');
+  assert.equal(scenes, 12, 'each game has its own gameplay preview');
   assert.equal(await canvas.count(), 0);
   await page.waitForTimeout(300);
   assert.ok(await grid.evaluate((el) => el.scrollHeight <= el.clientHeight + 1));

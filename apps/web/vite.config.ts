@@ -13,8 +13,11 @@ function attribution(worker = false): Plugin {
       if (worker) return;
       // Stylesheet-only font inputs can be absent from the JS chunk graph.
       for (const name of [
+        '@fontsource/anton',
         '@fontsource/barlow',
         '@fontsource/barlow-condensed',
+        '@fontsource/lilita-one',
+        '@fontsource/nunito',
         '@fontsource-variable/inter',
         '@fontsource-variable/jetbrains-mono',
         'vite',

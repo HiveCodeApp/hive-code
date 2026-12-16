@@ -1,0 +1,439 @@
+/* Bots, crews and first-time guidance */
+.crewPill,
+.jobMarker {
+  position: absolute;
+  gap: 0.43rem;
+  padding: 0.23rem 0.68rem 0.32rem 0.21rem;
+  border-radius: 0.96rem;
+  color: var(--milk);
+  background: var(--panel);
+  box-shadow: var(--seam), var(--shadow);
+  border: 0.17rem solid var(--ink);
+}
+.crewPill {
+  left: calc(var(--edge) + 1rem);
+  top: calc(var(--edge) + 6.17rem);
+  text-align: left;
+}
+.crewPill > .i {
+  width: 3.1rem;
+  height: 3.1rem;
+  margin: -0.4rem -0.29rem -0.32rem -0.6rem;
+}
+.crewPill b {
+  font-size: 1.12rem;
+  color: #caff90;
+}
+.crewPill.busy b {
+  color: #ffdb82;
+}
+.crewPill small {
+  font-size: 0.79rem;
+  color: #f9f9dc;
+}
+.jobMarker {
+  display: flex;
+  align-items: center;
+  transform: translate(-50%, -100%);
+  font: 1rem var(--d);
+  padding: 0.2rem 0.53rem 0.21rem 0.12rem;
+  border-radius: 0.63rem;
+}
+.jobMarker .i {
+  margin: -0.24rem;
+}
+.upgradeTime {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 0.22rem;
+  right: 0.22rem;
+  border-radius: 0.54rem;
+  background: #122d3ee6;
+  color: #ffedae;
+  font-size: 0.92rem;
+  padding: 0.14rem 0.35rem;
+  gap: 0.19rem;
+}
+.upgradeTime .i {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.jobCard .modelMini {
+  width: 5.5rem;
+  margin: -0.55rem -0.2rem;
+}
+.jobCard .grow {
+  flex: 1;
+  min-width: 7rem;
+}
+.jobCard .row {
+  gap: 0.3rem;
+}
+.jobCard .grow small {
+  margin: 0.2rem 0 0.3rem;
+}
+.jobProgress {
+  border-radius: 0.4rem;
+  background: #213e48;
+  padding: 0.14rem;
+}
+.jobProgress i {
+  display: block;
+  height: 0.58rem;
+  border-radius: 0.36rem;
+  background: linear-gradient(#fff075, #ffad23);
+  transition: width 0.5s linear;
+}
+.jobCard.idle {
+  background: #eff2cd;
+}
+.jobCard.idle > .i {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.sandboxTag {
+  position: absolute;
+  left: calc(var(--edge) + 1rem);
+  top: calc(var(--edge) + 10.15rem);
+  min-height: 2.2rem;
+  font-size: 0.93rem;
+  padding: 0.42rem 0.55rem 0.57rem;
+}
+.adminTools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.48rem;
+}
+.adminCard {
+  text-align: left;
+  justify-content: start;
+}
+.adminCard > .i {
+  width: 3.35rem;
+  height: 3.35rem;
+}
+.adminCard:first-child {
+  background: linear-gradient(120deg, #ffe095, #ffefbf 67%, #ffe6a0);
+}
+.firstSteps {
+  position: absolute;
+  bottom: var(--edge);
+  left: 45%;
+  transform: translateX(-50%);
+  width: min(34rem, 43vw);
+  padding: 0.62rem 0.67rem 0.73rem;
+  gap: 0.58rem;
+}
+.firstSteps > .i {
+  width: 3.95rem;
+  height: 3.95rem;
+  margin: -0.32rem -0.19rem -0.34rem -0.52rem;
+}
+.firstSteps h3 {
+  font-size: 1.27rem;
+}
+.firstSteps small {
+  font-size: 0.8rem;
+}
+.firstSteps small:first-child {
+  color: #ffdd74;
+  margin: 0 0 0.19rem;
+}
+.firstSteps .btn {
+  flex: none;
+  flex-direction: column;
+  font-size: 1.06rem;
+  gap: 0.16rem;
+  min-height: 2.75rem;
+  padding: 0.48rem 0.6rem 0.55rem;
+}
+.firstSteps .money {
+  font-size: 0.94rem;
+  margin: 0 0.1rem;
+}
+.firstSteps .money .i {
+  height: 1rem;
+  width: 1rem;
+}
+.skipTour {
+  position: absolute;
+  right: 0.43rem;
+  top: -1.53rem;
+  border: 0.14rem solid var(--ink);
+  color: #fff7e2;
+  background: #254652;
+  border-radius: 0.5rem 0.5rem 0 0;
+  padding: 0.12rem 0.57rem;
+  font-size: 0.83rem;
+}
+.orderDeck {
+  --unit: min(5.25rem, calc((94vw - 1.3rem) / var(--slots) - 0.47rem));
+  gap: 0.64rem;
+}
+.botDeck,
+.skillDeck {
+  gap: 0.42rem;
+}
+.orderDeck .tile {
+  width: var(--unit);
+  height: calc(var(--unit) * 1.16);
+  font-size: clamp(0.75rem, calc(var(--unit) * 0.2), 1rem);
+  padding: 0.08rem 0.02rem 0.45rem;
+}
+.orderDeck .tile > .i {
+  width: calc(var(--unit) * 0.82);
+  height: calc(var(--unit) * 0.8);
+}
+.orderDeck .captainTile {
+  font-size: clamp(0.66rem, calc(var(--unit) * 0.178), 0.94rem);
+}
+.orderDeck .tile b {
+  font-size: clamp(0.8rem, calc(var(--unit) * 0.235), 1.21rem);
+}
+.orderDeck .i-mend,
+.orderDeck .i-surge {
+  padding: 0.18rem;
+}
+[data-do='choose:mend'] {
+  --hi: #92f7bb;
+  --mid: #2ecf90;
+  --lo: #138058;
+}
+[data-do='choose:surge'] {
+  --hi: #ffce8c;
+  --mid: #ff7847;
+  --lo: #b93745;
+}
+@media (max-width: 1060px) {
+  .firstSteps {
+    width: min(32rem, 46vw);
+    left: 43%;
+  }
+  .firstSteps > .i {
+    display: none;
+  }
+  .firstSteps h3 {
+    font-size: 1.12rem;
+  }
+  .firstSteps .btn {
+    padding-inline: 0.45rem;
+  }
+  .crewPill {
+    top: calc(var(--edge) + 5.1rem);
+  }
+  .sandboxTag {
+    top: calc(var(--edge) + 8.87rem);
+  }
+}
+@media (max-width: 925px) and (min-height: 521px) {
+  .orderDeck {
+    flex-direction: column;
+    gap: 0.8rem;
+    --unit: min(4.35rem, calc(93vw / max(6, var(--bots)) - 0.28rem));
+  }
+  .skillDeck,
+  .botDeck {
+    gap: 0.29rem;
+    margin: 0;
+  }
+  .orderDeck .tile {
+    height: min(4.64rem, calc(var(--unit) * 1.25));
+    padding-bottom: 0.26rem;
+    border-radius: 0.6rem;
+  }
+  .orderDeck .tile > .i {
+    height: min(3.24rem, calc(var(--unit) * 0.85));
+  }
+  .orderDeck .tile.picked {
+    translate: 0 -0.24rem;
+  }
+}
+@media (max-width: 820px) and (min-height: 521px) {
+  .firstSteps {
+    width: min(30rem, 84vw);
+    top: calc(var(--edge) + 10rem);
+    bottom: auto;
+    left: 50%;
+    padding: 0.52rem;
+    flex-wrap: nowrap;
+  }
+  .firstSteps:where(.panel) small {
+    font-size: 0.78rem;
+  }
+  .sandboxTag {
+    top: calc(var(--edge) + 8.46rem);
+  }
+  .crewPill {
+    top: calc(var(--edge) + 5.1rem);
+    padding: 0.14rem 0.56rem;
+  }
+  .crewPill > .i {
+    width: 2.56rem;
+    height: 2.56rem;
+  }
+  .crewPill b {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 560px) {
+  .jobCard {
+    flex-wrap: wrap;
+  }
+  .jobCard .row {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+  .orderDeck .tile {
+    font-size: clamp(0.58rem, calc(var(--unit) * 0.21), 0.8rem);
+  }
+  .orderDeck .skillDeck .tile {
+    width: 14vw;
+    height: 15.2vw;
+    max-height: 4.52rem;
+    font-size: 0.73rem;
+  }
+  .orderDeck .skillDeck .tile > .i {
+    height: min(10vw, 3.2rem);
+    width: min(10vw, 3.2rem);
+  }
+  .orderDeck .skillDeck .captainTile {
+    font-size: min(0.73rem, 2.4vw);
+  }
+  .orderDeck .tile b {
+    right: -0.13rem;
+  }
+  .firstSteps {
+    width: 92vw;
+  }
+}
+@media (max-height: 520px) {
+  .orderDeck {
+    flex-direction: row;
+    gap: 0.35rem;
+    --unit: min(3.9rem, calc((96vw - 0.5rem) / var(--slots) - 0.18rem));
+  }
+  .skillDeck,
+  .botDeck {
+    gap: 0.18rem;
+    margin: 0;
+  }
+  .orderDeck .tile {
+    height: calc(var(--unit) * 1.08);
+    font-size: calc(var(--unit) * 0.196);
+    padding-bottom: 0.23rem;
+  }
+  .orderDeck .tile > .i {
+    height: calc(var(--unit) * 0.72);
+  }
+  .firstSteps {
+    top: var(--edge);
+    bottom: auto;
+    width: min(38vw, 24rem);
+    left: 47%;
+    flex-wrap: nowrap;
+    padding: 0.38rem;
+  }
+  .firstSteps > .i,
+  .firstSteps small:first-child {
+    display: none;
+  }
+  .firstSteps h3 {
+    font-size: 1rem;
+  }
+  .firstSteps small {
+    font-size: 0.7rem;
+  }
+  .firstSteps .btn {
+    font-size: 0.85rem;
+  }
+  .skipTour {
+    top: auto;
+    bottom: -1.45rem;
+    border-radius: 0 0 0.55rem 0.55rem;
+  }
+  .crewPill {
+    top: calc(var(--edge) + 3.74rem);
+    padding: 0.1rem 0.55rem 0.2rem;
+  }
+  .crewPill .i {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+  .crewPill small {
+    display: none;
+  }
+  .sandboxTag {
+    top: var(--edge);
+    left: 36%;
+  }
+}
+
+.hintPoint,
+.hintAction {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: absolute;
+  transform: translate(-50%, -100%);
+  gap: 0;
+  z-index: 1;
+  filter: drop-shadow(0 0.16rem 0.1rem #14232c66);
+  white-space: nowrap;
+}
+.hintAction {
+  pointer-events: auto;
+}
+.hintPoint {
+  pointer-events: none;
+}
+.hintPoint b,
+.hintAction b {
+  background: linear-gradient(#fff5a1, #ffb228);
+  box-shadow: inset 0 0.12rem #fff9;
+  border: 0.16rem solid var(--ink);
+  color: var(--ink);
+  padding: 0.24rem 0.54rem 0.3rem;
+  font: 1.02rem var(--d);
+  border-radius: 0.61rem;
+}
+.hintPoint i,
+.hintAction i {
+  display: block;
+  width: 1.43rem;
+  height: 0.94rem;
+  background: #ffcf38;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  animation: lessonNudge 0.74s infinite alternate ease-in-out;
+}
+@keyframes lessonNudge {
+  to {
+    translate: 0 0.31rem;
+  }
+}
+@media (max-width: 580px) {
+  .hintPoint b,
+  .hintAction b {
+    font-size: 0.89rem;
+  }
+  .hintPoint i,
+  .hintAction i {
+    height: 0.7rem;
+  }
+  .firstSteps {
+    top: calc(var(--edge) + 9.48rem);
+  }
+}
+@media (max-width: 820px) and (min-height: 521px) and (max-height: 710px) {
+  .firstSteps {
+    top: auto;
+    bottom: 6.86rem;
+    width: min(65vw, 29rem);
+  }
+}
+@media (max-width: 510px) and (min-height: 521px) {
+  .quickUndo {
+    bottom: calc(var(--edge) + 6.35rem);
+  }
+}
