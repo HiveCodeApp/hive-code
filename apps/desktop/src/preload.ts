@@ -1,3 +1,4 @@
+import { arcadePointerLock } from './arcade-input.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
 import { captionHeight, captionWidth } from './caption.ts';
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
@@ -65,6 +66,7 @@ if (windows) {
 // No paths, credentials, filesystem operations or general IPC in the renderer.
 contextBridge.exposeInMainWorld('hiveDesktop', {
   arcade: {
+    pointerLock: arcadePointerLock,
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
     close: () => ipcRenderer.send('hive:arcade-close'),

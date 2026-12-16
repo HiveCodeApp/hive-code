@@ -859,12 +859,16 @@ h1 {
 :is(.timeline article, .timeline .agent-answer, .chat-sample) :is(pre, code) {
   font-size: max(12px, calc(var(--chat-size) - 1px));
 }
+/* While the first paragraph is buffered, the activity row is the entire reply. */
+.timeline article[data-streaming]:has(> .by:only-child) {
+  display: none;
+}
 .timeline article {
   margin-bottom: 26px;
   line-height: 1.65;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .timeline article[data-streaming] > :not(.by) {
+  .timeline article[data-streaming] > * {
     transition: opacity 320ms ease-out;
     @starting-style {
       opacity: 0;

@@ -16,6 +16,7 @@ export type Game = {
   dispose?: () => void;
   // The detached window keeps a private session, so its saves vanish on close.
   temporarySaves?: boolean;
+  usesPointerLock?: boolean;
   play: (props: GameProps, roll: RollModule, draftVideo?: DraftVideo) => ReactNode;
 };
 // Each file in this folder default-exports the player for the bundled game of the same name.

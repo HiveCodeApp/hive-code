@@ -58,6 +58,7 @@ import {
   type AutoSettleSettings,
   type Snapshot,
 } from '../../../packages/contracts/src/index.ts';
+import { AccountDrainage } from './AccountDrainage';
 import { Accounts } from './Accounts';
 import { Modal, type ModalControls } from './Tools';
 import { arcadeGames } from '../../../packages/extensions/src/games.ts';
@@ -309,6 +310,7 @@ export function SettingsModal({
   permission,
   autoTitles,
   saveAutoSettle,
+  saveDrainage,
   saveDefaults,
   machines,
   health,
@@ -333,6 +335,7 @@ export function SettingsModal({
   turnMode?: Snapshot['permission'];
   permission: (mode: Snapshot['permission']) => Promise<unknown>;
   autoTitles: (enabled: boolean) => Promise<unknown>;
+  saveDrainage: (value: Snapshot['drainage']) => Promise<unknown>;
   saveAutoSettle: (value: AutoSettleSettings) => Promise<unknown>;
   saveDefaults: (values: CoordinationSettings) => Promise<unknown>;
 }) {
@@ -640,6 +643,10 @@ export function SettingsModal({
               settings={{ back: accountBack, searching }}
             />
           ),
+        },
+        {
+          keywords: 'account drainage order usage limit switch accounts automatically ChatGPT Codex Claude',
+          control: <AccountDrainage state={state} online={online} save={saveDrainage} />,
         },
       ],
     },

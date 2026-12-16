@@ -71,6 +71,7 @@ try {
   });
   await child.addInitScript(`
     window.hiveArcade = {
+      pointerLock: false,
       onFrame(listener) {
         const receive = event => listener(event.detail);
         addEventListener('arcade-frame', receive);
@@ -116,6 +117,9 @@ try {
     0,
   );
   await button(child, 'Stratos').click();
+  await child.locator('[data-do="settings"]').click();
+  await child.getByText(/Direct aim keeps/).waitFor();
+  await child.locator('[data-do="apply"]').click();
   await child.locator('#start').click();
   await child.locator('#game').waitFor();
   await child.keyboard.press('p');

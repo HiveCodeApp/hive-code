@@ -56,7 +56,7 @@ import { latestReviews, threadAgents } from './threadAgents';
 import { AgentButton, AgentChat, AgentRow } from './AgentActivity';
 import { AgentReplies } from './AgentReplies';
 import { ToolActivity } from './ToolActivity';
-import { groupAgentSpawns, groupToolActivity, type ToolGroup } from './groupToolActivity';
+import { groupAgentSpawns, groupToolActivity, turnActivity, type ToolGroup } from './groupToolActivity';
 import { WorkspaceChoice } from './Workspaces';
 import {
   memo,
@@ -83,6 +83,7 @@ import {
   type DraftFile,
 } from './Attachments';
 import { AttachmentEditor, type MessageField } from './AttachmentEditor';
+import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
 import { loadingArt } from '../../shared/updateArt';
 import {
@@ -275,7 +276,6 @@ const HistoryRow = memo(function HistoryRow({
         )}
         <small>{time(m.at)}</small>
         {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
-        {streaming && <small>Writing…</small>}
       </div>
       {m.attachments?.length ? (
         <AttachedText text={m.text} files={m.attachments} />
@@ -2846,11 +2846,6 @@ function App() {
               scrollingFrom.current = null;
             }}
           >
-            <div className="team-collapse" hidden={!loadingHistory}>
-              <p role="status" className="muted">
-                Loading conversation…
-              </p>
-            </div>
             {!t ? (
               <Intro
                 demo={provider === 'demo'}
@@ -2902,6 +2897,15 @@ function App() {
                   ),
                 )}
                 {!reviewAnchor && board}
+                <ChatActivity
+                  phase={
+                    loadingHistory
+                      ? 'Loading'
+                      : online && t.status === 'running'
+                        ? turnActivity(t.messages.at(-1))
+                        : undefined
+                  }
+                />
                 {queued.map((q) => (
                   <ViewTransition key={q.id} default="thread-move">
                     <div className="queued-message">
@@ -3516,6 +3520,7 @@ function App() {
           turnMode={restricted ? undefined : active?.permission}
           permission={savePermission}
           autoTitles={(enabled) => call('auto-titles', enabled)}
+          saveDrainage={(value) => call('account-drainage', value)}
           saveAutoSettle={(value) => call('auto-settle', value)}
           saveDefaults={(values) => call('coordination', values)}
         />

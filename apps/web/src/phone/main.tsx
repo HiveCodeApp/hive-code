@@ -43,6 +43,8 @@ import type {
 import Markdown from 'react-markdown';
 import { Alerts } from './Alerts';
 import { ComputerVoice } from './ComputerVoice';
+import { ChatActivity } from '../ChatActivity';
+import { turnActivity, workspacePreparation } from '../groupToolActivity';
 import { Mark } from '../Mark';
 import { useDictation } from '../Dictation';
 import { forget, invoke, links, pair, PhoneError, type Link } from './keyring';
@@ -826,6 +828,7 @@ function Conversation({
   useLayoutEffect(() => {
     if (log.current && following) log.current.scrollTop = log.current.scrollHeight;
   });
+  const messages = t.messages.filter((message) => !workspacePreparation(message));
   const canRead = t.workspace === 'isolated' || t.workspace === 'project';
   const mode = t.restricted === 'read-only' ? 'Read-only' : t.permission === 'ask' ? 'Ask' : 'Auto';
   const assigned = t.restricted ? mode : snapshot.permission === 'ask' ? 'Ask' : 'Auto';
@@ -881,7 +884,7 @@ function Conversation({
               Showing the latest messages. Open Hive on your computer for the full thread.
             </p>
           )}
-          {t.messages.map((message) => (
+          {messages.map((message) => (
             <article key={message.id} className={'message ' + message.role}>
               {message.role !== 'system' && (
                 <small>
@@ -909,6 +912,7 @@ function Conversation({
               )}
             </article>
           ))}
+          <ChatActivity phase={live && t.status === 'running' ? turnActivity(t.messages.at(-1)) : undefined} />
           {t.parent && (
             <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
               <ArrowLeft />
@@ -1208,7 +1212,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         return (
           <div className="empty">
             <Back label="Threads" go={back} />
-            Opening thread…
+            <ChatActivity phase="Loading" />
           </div>
         );
       if (diff)

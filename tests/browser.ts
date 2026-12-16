@@ -1138,7 +1138,9 @@ try {
   await owner.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
   // The permission changes below broadcast snapshots of the same live reply.
   const live = owner.locator('.assistant[data-streaming]');
-  await live.getByText('Writing…').waitFor();
+  const activityRow = owner.locator('.log .chat-activity');
+  await activityRow.getByText('Working…').waitFor();
+  assert.ok(await live.isHidden(), 'No empty assistant header before the first paragraph');
   const workerRow = owner.locator('.timeline .agent-replies');
   await workerRow.getByText(/Running/).waitFor();
   assert.match(await workerRow.locator('.agent-disclosure').innerText(), /Subagent/);
@@ -1180,6 +1182,7 @@ try {
     .waitFor();
   assert.deepEqual(await replyAtOpen.jsonValue(), [false, false]);
   await inspector.locator('article.assistant strong').getByText('lockfile').waitFor();
+  await inspector.locator('.chat-activity').getByText('Working…').waitFor();
   assert.equal(await owner.locator('dialog[open]').count(), 0);
   assert.ok(await owner.locator('.composer').isHidden());
   await inspector.locator('summary').click();
@@ -1273,6 +1276,7 @@ try {
   await chooseAsk();
   assert.equal(turnMode, 'ask');
   await live.getByText('Second paragraph.').waitFor();
+  assert.equal(await activityRow.innerText(), 'Working…');
   await owner.waitForFunction(() => {
     const el = document.querySelector('.log')!;
     return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
@@ -1290,6 +1294,7 @@ try {
   testingPermissions = false;
   await chooseAsk();
   await owner.locator('.assistant').getByText('Final fragment').waitFor();
+  await activityRow.waitFor({ state: 'hidden' });
   assert.equal(await owner.locator('.log').evaluate((el) => el.scrollTop), 0);
   testingQuota = true;
   await permission.click();

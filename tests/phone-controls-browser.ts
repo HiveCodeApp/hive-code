@@ -214,7 +214,12 @@ try {
   await button(phone, 'New thread').tap();
   await input.fill(prompt);
   await button(phone, 'Start thread').tap();
+  const progress = phone.locator('.log .chat-activity');
+  await button(phone, 'Allow once').waitFor();
+  assert.ok(await progress.isHidden());
   await button(phone, 'Allow once').tap();
+  await progress.getByText('Working…').waitFor();
+  assert.equal(await progress.evaluate((row) => row.getAnimations({ subtree: true }).length), 0);
   const steer = button(phone, 'Steer');
   await steer.waitFor();
   const draft = 'Check the narrow screen';
@@ -253,6 +258,7 @@ try {
   await phone.getByText('Steering received: ' + instruction, { exact: true }).waitFor();
   await phone.getByText(followUp, { exact: true }).waitFor();
   await phone.getByText('Done', { exact: true }).waitFor();
+  await progress.waitFor({ state: 'hidden' });
   const { status, messages, queue: remaining } = current();
   assert.equal(status, 'idle');
   assert.equal(remaining.length, 0);
