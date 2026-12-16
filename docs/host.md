@@ -48,13 +48,13 @@ All sizes are bytes. CPU and memory figures include other applications on the ma
 
 `hostReport(cwd)` is the slower, read-only report for the CLI. It takes two samples 250 ms apart for a real CPU figure, then adds the cgroup v2 state, battery, `nvidia-smi` and FFmpeg probes (3 s cap each, no shell), and a list of what this host cannot measure. It writes nothing and changes no configuration.
 
-The service refreshes load every three seconds. Slower device discovery runs at startup and on request. On Windows this uses PowerShell and CIM with a 7.5 second timeout. NVIDIA tools can supply dedicated memory. Missing values remain unknown. On Linux, PCI addresses can reconcile adapter names across discovery tools and stay local. Separate samplers check GPU load roughly every 12 seconds and power every 30 seconds. Load expires after 20 seconds and charge readings after 75 seconds. Electron supplies current power and idle state at admission. A configured idle rule withholds offers without this signal. Idle duration and exact charge stay on the computer. Network throughput and per-device I/O remain outside this sample.
+The service refreshes load every three seconds. Slower device discovery runs at startup and on request. On Windows this uses PowerShell and CIM with a 7.5 second timeout. NVIDIA tools can supply dedicated memory. Missing values remain unknown. On Linux, PCI addresses can reconcile adapter names across discovery tools and stay local. Separate samplers check GPU load roughly every 12 seconds and power every 30 seconds. Load expires after 20 seconds and charge readings after 75 seconds. Electron supplies current power state. Exact charge stays on the computer. Network throughput and per-device I/O remain outside this sample.
 
 In Machine activity, **Test H.264 encoding** checks an idle machine with FFmpeg. A listed encoder must finish twelve generated frames for Hive to report success. This result establishes local codec support only. It does not predict render speed or authorize remote work.
 
 ## Admission
 
-`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process. Your own turns skip it and start at once. It decides whether this machine takes a task from a paired computer, offers itself as a worker, runs a render trial or starts a benchmark.
+`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process. Your own turns skip it and start at once. It decides whether this machine runs a hardware check, starts a benchmark or searches for a project.
 
 Checks run in this order: job limit, sample age, memory headroom, memory stalls, disk headroom, I/O stalls, CPU.
 
@@ -74,7 +74,7 @@ Checks run in this order: job limit, sample age, memory headroom, memory stalls,
 
 Hive starts every local turn as soon as it is sent. It sets no limit on simultaneous or demanding turns and doesn't wait for CPU, memory or disk to recover. A turn queues only for a connected account, another thread writing the same folder, a GPU the task requires, a hardware check in progress or an update. Hive reserves one GPU turn at a time. A team message requesting builds, tests or GPU work queues separately for each writable recipient.
 
-A paired worker still uses admission and refuses a task that cannot start immediately, so the sender can run it somewhere else. `HIVE_LIMIT` and the saved limit cap how many running turns this machine allows before it refuses paired work.
+`HIVE_LIMIT` and the saved limit cap how many running turns this machine allows before admission declines hardware checks, benchmarks and project search.
 
 Limits are advisory. Nothing here enforces a memory or CPU cap on a running job. `hostReport` shows whether cgroup v2 is present and looks delegated, but creating bounded groups is untested, so jobs that need hard isolation should be declined.
 

@@ -64,7 +64,7 @@ Hive sends the end of each selected report in roster order, dividing a total of 
 
 ## Add a computer to the team
 
-The computer running the lead coordinates the round. A [phone](companion.md) can start a Swarm on a selected computer. During an active Swarm or Zerg round, the desktop owner can [add one paired agent](task-hardware.md#add-a-paired-agent) with an explicit assignment. The worker has its own isolated checkout and account. The coordinator receives a verified text report. Files stay on the worker. The first use requires database version 10 on the coordinator.
+The computer running the lead coordinates the round. A [phone](companion.md) can start a Swarm on a selected computer. A slot in the roster can [run its agent on another computer](computers.md#agents-on-another-computer). The lead receives that agent's report. Files stay on the other computer.
 
 ## Reading replies
 

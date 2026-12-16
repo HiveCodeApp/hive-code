@@ -66,7 +66,7 @@ Neither adapter passes a bypass flag, and neither ever answers "approve for the 
 
 ## Private key requests
 
-An interactive turn that can edit files is offered Hive's two [key tools](secrets.md) over streamable HTTP on loopback. Read-only runs, reviewers and work from a paired computer are not.
+An interactive turn that can edit files is offered Hive's two [key tools](secrets.md) over streamable HTTP on loopback. Read-only runs and reviewers are not.
 
 | | Codex | Claude Code |
 | --- | --- | --- |

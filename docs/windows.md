@@ -49,7 +49,7 @@ Click the terminal icon in the top bar or press **Ctrl + backtick**. The bottom 
 
 Use the down arrow or the shortcut to hide the panel without ending the session. A dot on the icon means a hidden session is still running. Use the trash button or type `exit` to end it. The panel asks before pasting text containing line breaks or control characters. Hive keeps up to 3,000 lines of scrollback in memory. PowerShell and tools you run can maintain their own history.
 
-ChatGPT, Claude and GitHub sign-in use a separate terminal in this panel. Finish or end the current sign-in before starting another one. A successful login closes its panel automatically. Reopen the project terminal with the same shortcut. Browser authentication can still open a browser tab. Chat, the local web client and paired devices have no terminal input or output API.
+ChatGPT, Claude and GitHub sign-in use a separate terminal in this panel. Finish or end the current sign-in before starting another one. A successful login closes its panel automatically. Reopen the project terminal with the same shortcut. Browser authentication can still open a browser tab. Chat, the local web client and paired phones have no terminal input or output API.
 
 An update waits for terminal sessions to end before restarting. Project changes and quitting stop them after the leave prompt. Hive does not restore interactive shell processes after quitting.
 
@@ -63,7 +63,7 @@ In **Settings → General → Desktop**, turn on **Keep Hive running when closed
 
 After refreshing the workspace, open the conversation marked **Editing**. A new chat has its own Editing entry. Hive keeps separate message drafts for each thread and its team. Select team recipients again. If settings or permissions changed, check the destination before choosing **Review complete**. Reattach files and check the text before sending. A recovered new chat stays on this computer until you choose a worker again.
 
-When a reply to Send goes missing, Hive checks the host for a receipt. A confirmed message can reopen its existing thread. An unconfirmed draft stays in the editor. Check the thread before trying the same message again. If a paired send was interrupted, check both computers. Clearing the draft starts a new message. If 64 messages are still unconfirmed, check the threads and resolve a draft before sending a new one. Stop and approval controls remain available.
+When a reply to Send goes missing, Hive checks the host for a receipt. A confirmed message can reopen its existing thread. An unconfirmed draft stays in the editor. Check the thread before trying the same message again. If a send to another computer was interrupted, check both computers. Clearing the draft starts a new message. If 64 messages are still unconfirmed, check the threads and resolve a draft before sending a new one. Stop and approval controls remain available.
 
 Hive encrypts draft text in the current tab with a key held by the running service. This covers a reload or an unlock in that tab while the service is still running. A reload during a save can lose the latest keystrokes. Recovery excludes file contents and recorded audio. If storage is unavailable, keep the tab open until you send or copy your work.
 
@@ -83,12 +83,12 @@ Under **Unsent drafts**, select a draft to return to its editor or copy the text
 
 ### If Hive cannot save changes
 
-Hive stops starting work in this project and asks running agents to stop. A tool or paired computer may already have made changes.
+Hive stops starting work in this project and asks running agents to stop. A tool or an agent on another computer may already have made changes.
 
 1. Copy unsent text and keep the original attachments. Check the free space and write permissions for the project and Hive state folders.
 2. Quit Hive fully from the tray, or stop the browser service. Keep the database and its companion files together. If a move was interrupted, preserve **both** project databases. Hive checks the copied history, team and attachments before removing the original.
 3. Correct the storage problem before reopening. Saved queued work can start again. If Hive still cannot verify a move, preserve both copies and get help before changing either one.
-4. Inspect the thread, changed files and any paired computer before retrying an interrupted turn. Pending approvals expire. Waking a failed turn brings it back for review.
+4. Inspect the thread, changed files and any other computer that ran an agent before retrying an interrupted turn. Pending approvals expire. Waking a failed turn brings it back for review.
 
 ## Attach files
 
@@ -96,7 +96,7 @@ Place the cursor in **Message** and press **Ctrl+V**, click the paperclip or dro
 
 Hive sends PNG, JPEG and WebP images as image inputs in message order. It inserts UTF-8 text files inline up to a shared 128 KiB budget. Other files get a temporary local path at the reference for the provider to inspect during that turn. Model support, file limits and tool permissions vary. The local demo displays attachments without interpreting them.
 
-You can attach up to eight nonempty files totaling 12 MB per message. Queued follow-ups keep their files when you steer them. Paired-computer handoff accepts text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
+You can attach up to eight nonempty files totaling 12 MB per message. Queued follow-ups keep their files when you steer them. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
 
 ## Connect accounts
 
@@ -198,13 +198,13 @@ Dollar values estimate the API equivalent in USD using [OpenAI](https://develope
 
 ## What Hive discovers
 
-When you type a request, select the [task hardware indicator](task-hardware.md) beside the composer controls. Compare the local computer with paired machines, check why Auto picked CPU or GPU, or change the hardware choice. For a safe preview, type “Explain CUDA” and then “Train the model with CUDA” without sending either request. Locally queued GPU tasks wait until this computer qualifies or you change the task's preference.
+When you type a request, select the [task hardware indicator](task-hardware.md) beside the composer controls. Check why Auto picked CPU or GPU, or change the hardware choice. For a safe preview, type “Explain CUDA” and then “Train the model with CUDA” without sending either request. Locally queued GPU tasks wait until this computer qualifies or you change the task's preference.
 
-To [send a new task to a paired machine](task-hardware.md#send-one-task), open **Machine activity → Paired tasks** on the worker and allow one task. On this PC select the hardware indicator and choose **Send to**. Both apps need the same clean Git revision and a private folder synced in both directions. Files stay on the worker. To let Hive pick that worker for GPU work this PC would otherwise run on its CPU, turn it on under **Settings → Machines → Automatic routing**. CPU work never moves automatically. The worker still authorizes one task at a time.
+To run work on another computer, add it in **Settings → Computers**. With **Auto** in **Runs on**, a new GPU task this PC would run on its CPU starts on a connected computer with a free GPU that passed its checks. See [other computers](task-hardware.md#other-computers) and [one Hive on several computers](computers.md).
 
-Select your computer name at the bottom of the sidebar to open **Machine activity**. Use the arrow beside the computer name or **Settings → Machines** for the pool and active Hive agent counts. A stale report shows no live data. Hive asks the computer for system and processor details, memory, graphics adapters and battery information where available. It samples CPU, free memory and project drive space during execution. On supported NVIDIA cards, Hive also shows current utilization and free GPU memory. Select **Test H.264 encoding** to try compatible FFmpeg hardware encoders against twelve generated frames. The result applies only to that test, with no estimate of real project speed. Select **Render planner → Run benchmark** to [compare measured speeds](render-planning.md) across machines. This requires FFmpeg on PATH. To compare a real short video on two machines, open **Video trial** and follow the [paired trial guide](render-trial.md). Windows detection reads local CIM data and uses NVIDIA tooling where available. Hive leaves VRAM unknown when it lacks a reliable measurement.
+Select your computer name at the bottom of the sidebar to open **Machine activity**. Hive asks the computer for system and processor details, memory, graphics adapters and battery information where available. It samples CPU, free memory and project drive space during execution. On supported NVIDIA cards, Hive also shows current utilization and free GPU memory. Select **Test H.264 encoding** to try compatible FFmpeg hardware encoders against twelve generated frames. The result applies only to that test, with no estimate of real project speed. Select **Render planner → Run benchmark** to [estimate render times](render-planning.md). This requires FFmpeg on PATH. Windows detection reads local CIM data and uses NVIDIA tooling where available. Hive leaves VRAM unknown when it lacks a reliable measurement.
 
-This app runs on the PC itself. Installing it does not pair the PC with another computer, import credentials, expose a port on your network or move projects to the PC. To monitor another computer, open **Settings → Machines → Machine pairing**. Follow the [pairing and automatic reports guide](device-sync.md) on both machines. Sharing is optional and uses a dedicated private sync folder. Anyone with folder access can read the reports. Pairing alone enables monitoring. After pairing in both directions you can opt into a one-time [encrypted snippet check](snippet.md).
+This app runs on the PC itself. Installing it does not pair the PC with another computer, import credentials, expose a port on your network or move projects to the PC. To work with another computer, add it in **Settings → Computers**. See [one Hive on several computers](computers.md).
 
 ## Licenses and removal
 

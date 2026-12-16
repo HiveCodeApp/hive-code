@@ -31,7 +31,7 @@ When other threads are relevant, Hive adds a short thread board to the start of 
 
 The board also lists uncommitted files in the project folder when a listed thread works there, and names the files that this thread and another one both changed. It asks agents in separate checkouts to keep working in parallel. Agents in the same project folder are asked to re-read files before editing and preserve each other's work.
 
-A thread working alone gets no board and pays no extra tokens. A thread with an idle worktree appears only while that worktree still holds changes, for up to seven days after its last activity and until you settle it. Reviewers, the local demo, scratch chats and paired tasks neither receive the board nor appear on it.
+A thread working alone gets no board and pays no extra tokens. A thread with an idle worktree appears only while that worktree still holds changes, for up to seven days after its last activity and until you settle it. Reviewers, the local demo and scratch chats neither receive the board nor appear on it.
 
 Hive builds the board from thread titles, states, the first 140 characters of the active request and Git file lists. It omits the rest of the conversation and file contents. Titles and requests pass through the same credential filter as the rest of Hive, but keep secrets out of prompts and filenames. The board goes to whichever account runs the turn, so two threads on different accounts each learn the other's title and changed filenames.
 

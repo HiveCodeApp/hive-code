@@ -11,7 +11,7 @@ An always-on server does most of the work. The desktop app shows it, shows this 
 - **Owner**: the one host that may run a chat. Every other host has a copy that can only be read.
 - **Epoch**: a number on each chat that goes up when it moves. The highest epoch owns the chat.
 
-Paired computers in **Settings → Machines** are a separate, older feature that exchanges single tasks through a sync folder. They never own a chat. [Agents on another computer](#agents-on-another-computer) do the same over the connection below, without a sync folder.
+Computers replaced the older machine pairing in **Settings → Machines**, which exchanged single tasks through a sync folder. [Agents on another computer](#agents-on-another-computer) and GPU work in [Choosing a computer](#choosing-a-computer) now take that role over the connection below. Chats from that feature still open. One that was waiting on a paired machine shows as stopped with its messages intact.
 
 ## Connection
 
@@ -60,7 +60,7 @@ A checkpoint holds a chat's files at the end of its last turn: its commits and i
 
 ## Choosing a computer
 
-**Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer. It goes to another connected one only when the preferred one can't take the chat, or would keep it waiting while another one is free. A computer can take a chat when it has the project, or its GitHub repository is known, and the same provider accounts are signed in there. The rules are in [placement.ts](../apps/desktop/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
+**Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer. It goes to another connected one only when the preferred one can't take the chat, or would keep it waiting while another one is free. A computer can take a chat when it has the project, or its GitHub repository is known, and the same provider accounts are signed in there. Work that wants a GPU goes to a connected computer whose GPU is free and passed its [runtime check](task-hardware.md#check-gpu-runtimes-on-a-host) when the chosen one would run it on its processor. The rules are in [placement.ts](../apps/desktop/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
 
 A project that isn't on the chosen server yet is cloned there from its GitHub repository with the server's own Git sign-in.
 
@@ -86,7 +86,7 @@ Before **Release** a failed move leaves the chat on its original computer. The d
 
 **Files.** A chat with its own worktree gets a new one from the checkpoint. A chat in the project folder also gets a worktree, so files the owner has open there don't change.
 
-**What can't move.** Chats that use a saved specialist, worked with a paired machine or have separate team worktrees stay where they are. The message says why.
+**What can't move.** Chats that use a saved specialist or have separate team worktrees stay where they are. The message says why.
 
 If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, queued messages or schedules, it becomes a separate chat named "… (from here)" with its own worktree. What was queued only there stays queued, and a schedule is paused, until the owner resumes them. Otherwise it goes, but not before the new owner has every attachment. Nothing is thrown away and nothing is merged without the owner.
 

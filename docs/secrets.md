@@ -23,7 +23,7 @@ A paired phone shows that a thread is waiting. Keys can only be entered on the c
 
 Hive refuses some requests before you see them: a command that already contains what looks like a key or has invisible characters in it, a name that changes how programs start, such as `PATH` or `NODE_OPTIONS`, and an env file that is outside the thread's folder, behind a link or not ignored by Git.
 
-Only the agent doing the work can ask. Reviewers, other read-only agents and work sent to a [paired computer](task-hardware.md) can't.
+Only the agent doing the work can ask. Reviewers and other read-only agents can't.
 
 ## Where the key goes
 
