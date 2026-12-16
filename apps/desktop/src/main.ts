@@ -20,6 +20,7 @@ import { restoreThread, restoreWindow, updatePage } from './updateWindow.ts';
 import {
   app,
   powerMonitor,
+  safeStorage,
   type IpcMainInvokeEvent,
   BrowserWindow,
   dialog,
@@ -193,6 +194,15 @@ function confirmLeave(folder?: string) {
 function requestQuit() {
   if (!quitting && updater?.status().phase !== 'installing' && confirmLeave()) void quit();
 }
+// Windows and macOS seal saved keys for the signed-in user. On Linux the same call
+// can quietly fall back to a fixed password, so Hive keeps its private file there.
+function keyProtector() {
+  if (smoke || process.platform === 'linux' || !safeStorage.isEncryptionAvailable()) return;
+  return {
+    protect: (text: string) => safeStorage.encryptString(text),
+    unprotect: (data: Buffer) => safeStorage.decryptString(data),
+  };
+}
 async function launch(project: Project, scrollTop?: number, thread?: string) {
   if (!win) throw Error('Window not ready');
   try {
@@ -216,6 +226,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string) {
     // the real workspace needs a PowerShell scan. Keep full discovery in CI.
     discover: smoke && process.env.HIVE_SMOKE_ROOT ? async () => basicInventory() : undefined,
     accountRoot: smoke ? undefined : home!.root,
+    protector: keyProtector(),
     desktopLogin: dock
       ? async (spec) => {
           if (switching || quitting || updater?.busy || !dock) throw Error('Terminal unavailable');
