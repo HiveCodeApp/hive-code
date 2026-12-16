@@ -71,9 +71,7 @@ export function AccountDrainage({
         </div>
       </div>
       <p id="drainage-hint">
-        Use these subscriptions in order for new automatic chats. If a subscription is full before work
-        starts, Hive can retry the request on the next one. Existing chats, phone requests and accounts you
-        pick stay on their chosen account. Review this setting again after adding accounts.
+        Uses subscriptions in this order and moves to the next one when an account hits its usage limit.
       </p>
       <div className="save-feedback">
         <small role="alert" hidden={!failed}>
