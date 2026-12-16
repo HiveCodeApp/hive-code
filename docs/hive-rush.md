@@ -13,9 +13,13 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 
 Choose **Peach Soda** (96 BPM), **Night Bus** (120 BPM) or **Star Chaser** (148 BPM). The play icon beside each song previews a phrase. Choose Easy, Normal or Hard and start. Each track has an original arrangement and an animated scene generated locally. No streaming account or media download is needed.
 
-After the four-beat count, press **← ↓ ↑ →** as each arrow meets its outline. On a touch screen tap anywhere in the matching lane. A perfect hit within 60 ms earns 1,000 points. Great and Good hits within 110 and 170 ms earn 750 and 500 points. A miss breaks the combo. Stray presses cost up to 250 points. Only completed runs can set a best score for the song and difficulty.
+After the four-beat count, press **← ↓ ↑ →** as each arrow meets its outline. On a touch screen, tap anywhere in the matching lane. The arrow briefly stays where you hit it. Each lane shows its own grade and the side display gives the latest timing in milliseconds. An early hit lands above the outline and a late hit below.
 
-Press **P** or choose **Pause** for a break. Switching windows, docking or losing the host connection pauses playback. Resuming replays a short lead-in and keeps previously judged notes. The camera icon hides the background video while the music continues. Reduced motion starts with the background off.
+**Hold a ribbon** from the arrow through the striped tail. Keep the key or finger down while you tap other lanes. If two arrows line up together, press both. Easy introduces short holds in the original tracks. Normal and Hard add other notes during the hold.
+
+A Perfect hit within 60 ms earns 1,000 points. Great and Good hits within 110 and 170 ms earn 750 and 500 points. A hold takes its grade from the first press and earns its points automatically when the tail reaches the line. Releasing early counts as one miss and breaks the combo. Stray presses cost up to 250 points. Only completed runs can set a best score for the song and difficulty.
+
+Press **P** or choose **Pause** for a break. Switching windows, docking or losing the host connection pauses playback. Resuming replays a short lead-in and keeps previously judged notes. For a hold in progress, press the indicated key again during the count-in. The camera icon hides the background video while the music continues. Reduced motion starts with the background off.
 
 ### Add a local music video
 
@@ -29,24 +33,29 @@ Hive stores a copy with its timing in the current browser or desktop profile. It
 
 1. In **My videos → Ask an agent**, paste a public HTTPS link without credentials or private parameters. Review the proposed instructions. The game does not fetch the link.
 2. Choose **Open draft** in the inline player. Select a connected local agent with access to the files and the necessary tools, review its permissions and send when ready. The draft starts with **Keep here**. If a new-chat draft is already occupied, or you use the pop-out, choose **Copy instructions** and paste into a fresh chat. The local demo can play songs but cannot perform the download.
-3. The instructions ask the agent to obtain a permitted download, analyze the actual audio on that machine, chart three difficulties, check synchronization and return both paths. Look under **Downloads/Hive Rhythm** or the output folder the agent reports. If the agent runs on another machine, transfer both files to the device where you play.
-4. Return to **My videos → Add files** and select the video and its `.rhythm.json` file together. Check the preview and note counts before saving. Hive reads the map as data and never executes it.
+3. Keep the request’s opening line and unique folder line intact. The agent analyzes the audio, prepares all three difficulties and checks the chart against the final video. It saves `song.webm` or `song.mp4` in the specified folder under `~/Downloads/Hive Rhythm/` and publishes `song.rhythm.json` last. On Windows, `~` means the user profile folder. The agent may need permission to write there.
+4. When the local chat finishes, Hive checks the map against the video duration and saves both together. You can leave the Arcade closed. A chat notice tells you when the song is ready in **Rooftop Rhythm → My videos**. Reloading Hive in the same profile resumes pending requests for up to seven days. If the agent needs clarification or has to correct a file, reply in the same chat.
+
+Automatic import runs in the main window of the Hive instance where you sent the task. It reads only regular files with those names for that request. Hive ignores paths in replies and leaves the original files in place. For another machine, an external agent, a different output folder or a temporary pop-out, use **My videos → Add files** and select both files together. You can preview the pair and check the step counts before saving.
 
 YouTube watch links identify a recording. The agent needs a separate creator-authorized download or a file you supply. Hive does not extract streams or put gameplay over the embedded player. See the [YouTube API policies](https://developers.google.com/youtube/terms/developer-policies) and [player requirements](https://developers.google.com/youtube/terms/required-minimum-functionality#overlays-and-frames). The [Spotify Developer Policy](https://developer.spotify.com/policy) rules out using Spotify playback in a game.
 
 ### Timing file
 
-Save a UTF-8 file such as `Orbit.rhythm.json` alongside `Orbit.webm`. This short example adds one step on Normal and one more on Hard.
+Save a UTF-8 file such as `Orbit.rhythm.json` alongside `Orbit.webm`. In this example, hold Left from 0.5 to 1.5 seconds. Normal adds an Up tap halfway through. Hard also asks for Right as the hold starts.
 
 ```json
 {
   "format": "hive-rhythm-v1",
+  "title": "Orbit",
   "bpm": 120,
-  "notes": [[500, "L", 1], [750, "D", 3], [1000, "U", 2], [1500, "R", 1]]
+  "notes": [[500, "L", 1, 1000], [500, "R", 3], [1000, "U", 2], [2000, "D", 1]]
 }
 ```
 
-Each step gives integer milliseconds from the beginning of the final video, an arrow (`L`, `D`, `U` or `R`) and the minimum level. Level 1 plays on all difficulties, 2 on Normal and Hard, 3 on Hard only. The nominal BPM sets the count-in and scroll speed. Absolute times can follow tempo changes. Include at least two level 1 steps and up to 4,096 total, at least 150 ms apart in time order. Start at or after zero and leave 250 ms after the last step. Use 60–200 BPM, at most 256 KiB and only the fields shown.
+Each tap gives integer milliseconds from the beginning of the final video, an arrow (`L`, `D`, `U` or `R`) and the minimum level. Append an optional fourth integer for a hold’s **duration** in milliseconds, at least 300. Existing three-value steps still play as taps. Level 1 plays on all difficulties, 2 on Normal and Hard, 3 on Hard only.
+
+Use 60–200 BPM for the count-in and scroll speed. Absolute note times can follow tempo changes. Start at or after zero, sort by start time and leave at least 150 ms between distinct start times. Simultaneous steps use different arrows. Leave at least 150 ms after a tap or the end of a hold before reusing that arrow, and 250 ms after the final tap or tail. Include at least two level 1 steps and at most 4,096 steps total. Use only the fields shown, with an optional single-line title up to 100 characters. The map limit is 256 KiB.
 
 ## Floe Fox
 
@@ -191,7 +200,7 @@ Only the selected game mounts. The host passes a provider palette, work mode, ac
 
 ## Verification
 
-Run `pnpm exec tsx --test tests/rooftop-rhythm.test.ts` for song rendering, timing, scoring, maps and agent instructions. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts --rhythm` for keyboard and touch play, motion, audio, local video storage, map changes and unsent drafts. It generates a short test video in memory and uses no live provider.
+Run `pnpm exec tsx --test --test-concurrency=2 tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts` for rendering, timing, holds, scoring, maps and import permissions. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts --rhythm` for keyboard and touch chords, hit positions, motion, audio, local video storage, map changes, drafts and automatic import across a reload. A scripted provider saves a generated test clip and chart in a disposable home. No live account is used.
 
 Run `pnpm exec tsx --test --test-concurrency=2 tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts` for keyboard routes, ledge flight, falls, personal records, gate misses, timeouts, circuits, lock timing, Swarm Survival builds, Midway Magic scoring and the activity boundary. After `pnpm build`, run `pnpm exec tsx tests/rush-browser.ts` with Playwright Chromium installed to exercise the local demo, search, all 32 course previews, switching, lock sweeps, puzzle completion, touch controls and approval handling. Run `pnpm exec tsx tests/rush-browser.ts --swarm` for a focused check of class selection, equipment previews and the inventory on desktop and mobile. Run `pnpm exec tsx tests/rush-browser.ts --midway` for a complete timed tour, including touch, pause, game switching, the scorecard and replay.
 

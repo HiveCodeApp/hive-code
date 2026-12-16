@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { rhythmRequest } from '../packages/contracts/src/rhythm.ts';
 import {
   bars,
   beat,
@@ -69,6 +70,25 @@ test('every chart can finish perfectly, or expire completely in a single late fr
       assert.equal(run.record, false);
       assert.equal(run.accuracy, 0);
       assert.equal(run.best, run.notes.length * 1000);
+    }
+});
+
+test('originals and automatic grids teach holds, then layer other lanes inside them', () => {
+  for (const track of [...songs, { ...video, seconds: 45 }])
+    for (const level of levels) {
+      const notes = chart(track, level);
+      const holds = notes.filter((n) => n.end !== undefined);
+      assert.ok(holds.length > 2);
+      let layered = false;
+      for (const hold of holds) {
+        assert.ok(hold.end! - hold.time >= 0.2999 && hold.end! <= duration(track) - 0.25);
+        for (const next of notes) {
+          if (next.time <= hold.time) continue;
+          if (next.lane === hold.lane) assert.ok(next.time - hold.end! >= 0.1499);
+          if (next.time < hold.end! - 0.001) layered = true;
+        }
+      }
+      assert.equal(layered, level !== 'Easy');
     }
 });
 
@@ -149,6 +169,158 @@ const video: VideoSong = {
   seconds: 8,
   file: new Blob(),
 };
+
+function holdRun() {
+  const map = parseMap({
+    ...fixture,
+    title: 'Test song',
+    notes: [
+      [500, 'L', 1, 1500],
+      [500, 'R', 2],
+      [1000, 'D', 3, 500],
+      [1250, 'U', 2],
+      [2200, 'L', 1],
+    ],
+  });
+  const run = new RhythmRun();
+  run.select({ ...video, map }, 'Hard');
+  run.start();
+  return run;
+}
+
+test('chords preserve each contact, holds score the head grade once and do not block other lanes', () => {
+  const run = holdRun();
+  assert.deepEqual(chart(run.song, 'Easy'), [
+    { time: 0.5, lane: 0, end: 2 },
+    { time: 2.2, lane: 0 },
+  ]);
+  run.hit(0, 0.35);
+  run.hit(3, 0.54);
+  run.release(3, 0.55);
+  assert.deepEqual(
+    run.flashes.map((f) => [f.lane, f.rating, Math.round(f.offset! * 1000)]),
+    [
+      [0, 'Good', -150],
+      [3, 'Perfect', 40],
+    ],
+  );
+  assert.equal(run.notes[0].judgedAt, 0.35);
+  assert.equal(run.score, 1000);
+  run.hit(1, 1.08);
+  assert.equal(run.holds.size, 2);
+  run.hit(2, 1.25);
+  run.release(1, 1.5);
+  assert.equal(run.score, 2750);
+  assert.equal(run.holds.size, 1);
+  run.advance(2);
+  assert.equal(run.feedback?.rating, 'Held');
+  run.release(0, 2.05);
+  run.hit(0, 2.2);
+  run.advance(video.seconds);
+  assert.equal(run.score, 4250);
+  assert.equal(run.longest, 5);
+  assert.deepEqual(run.counts, { Perfect: 3, Great: 1, Good: 1, Miss: 0 });
+});
+
+test('early and late grading windows include their exact boundaries', () => {
+  for (const sign of [-1, 1]) {
+    for (const [ms, grade] of [
+      [60, 'Perfect'],
+      [61, 'Great'],
+      [110, 'Great'],
+      [111, 'Good'],
+      [170, 'Good'],
+      [171, 'Miss'],
+    ] as const) {
+      const run = holdRun();
+      run.hit(1, 1 + (sign * ms) / 1000);
+      run.advance(1.5);
+      assert.equal(run.notes[2].rating, grade, String(sign * ms));
+    }
+  }
+});
+
+test('releasing early drops only that hold, and long frames resolve misses and tails in order', () => {
+  const run = holdRun();
+  run.hit(3, 0.5);
+  run.hit(0, 0.5);
+  run.hit(1, 1);
+  run.release(0, 1.1);
+  assert.equal(run.feedback?.rating, 'Dropped');
+  assert.equal(run.counts.Miss, 1);
+  assert.equal(run.combo, 0);
+  assert.ok(run.holds.has(1));
+  run.advance(2.2);
+  assert.equal(run.combo, 1);
+  assert.equal(run.score, 2000);
+  run.hit(0, 2.2);
+  run.advance(8);
+  assert.equal(run.counts.Miss, 2);
+  assert.equal(run.longest, 2);
+  assert.equal(run.accuracy, 60);
+});
+
+test('resume lets players re-press held lanes during the lead-in without awarding free holds', () => {
+  const run = holdRun();
+  run.hit(3, 0.5);
+  run.hit(0, 0.5);
+  run.hit(1, 1);
+  run.pause();
+  run.release(0, 1.1);
+  run.resume();
+  const from = run.time;
+  run.hit(0, from + 0.1);
+  run.pause();
+  run.resume();
+  assert.equal(run.time, from);
+  run.hit(0, from + 0.2);
+  run.advance(1.01);
+  assert.equal(run.notes[2].rating, 'Miss');
+  assert.equal(run.feedback?.rating, 'Dropped');
+  run.hit(2, 1.25);
+  run.advance(2);
+  assert.equal(run.notes[0].rating, 'Perfect');
+  assert.equal(run.offbeat, 0);
+  assert.equal(run.score, 3000);
+});
+
+test('reject impossible holds, duplicate lanes, invalid titles and late tails', () => {
+  const parse = (notes: unknown, title: unknown = 'Map') => parseMap({ ...fixture, notes, title }, 8);
+  for (const invalid of [null, '', ' ', 'Title\nline', 'a'.repeat(101), 2])
+    assert.throws(() => parse(fixture.notes, invalid));
+  for (const tail of [null, -500, 299, '300', 300.5, 7300])
+    assert.throws(() =>
+      parse([
+        [0, 'U', 1],
+        [500, 'R', 1, tail],
+      ]),
+    );
+  for (const start of [0, 500, 1000, 1149])
+    assert.throws(() =>
+      parse([
+        [0, 'D', 1, 1000],
+        [start, 'D', 1],
+      ]),
+    );
+  assert.throws(() =>
+    parse([
+      [0, 'D', 1],
+      [0, 'D', 1],
+    ]),
+  );
+  assert.throws(() =>
+    parse([
+      [500, 'D', 1],
+      [0, 'L', 1],
+    ]),
+  );
+  assert.doesNotThrow(() =>
+    parse([
+      [0, 'D', 1, 1000],
+      [1150, 'D', 1, 6600],
+    ]),
+  );
+});
 
 test('agent maps play the actual absolute steps, including syncopation, on the requested levels', async () => {
   const file = new File([JSON.stringify(fixture)], 'example.rhythm.json');
@@ -273,6 +445,13 @@ test('drafts are self-contained and avoid private URLs and watch-link tracking d
   const direct = rhythmTask('https://media.example.org/music.webm')!;
   assert.match(direct, /authorized public download/);
   assert.match(direct, /Add files/);
+  assert.ok(rhythmRequest(direct));
+  assert.match(direct, /song\.rhythm\.json/);
+  assert.match(direct, /duration in ms/);
+  assert.notEqual(rhythmRequest(task), rhythmRequest(direct));
+  assert.equal(rhythmRequest('Assistant reply\n' + direct), undefined);
+  assert.equal(rhythmRequest(direct.replace(rhythmRequest(direct)!, '../outside')), undefined);
+  assert.equal(rhythmTask('https://media.example.org/music.webm', '../outside'), undefined);
   const example = JSON.parse(direct.split('\n').find((line) => line.startsWith('{'))!);
   assert.deepEqual(parseMap(example, video.seconds), example);
   for (const value of [

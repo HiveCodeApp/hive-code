@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, Copy, Link2, MessageSquarePlus } from 'lucide-react';
 import { RuntimeText } from '../../RuntimeCheck';
-import { videoSource, rhythmTask } from './task';
+import { videoSource, rhythmTask, type DraftVideo } from './task';
 
-export function AgentTask({ draft, close }: { draft?: (url: string) => void; close: () => void }) {
-  const [input, change] = useState('');
+export function AgentTask({ draft, close }: { draft?: DraftVideo; close: () => void }) {
+  const [{ input, id }, change] = useState(() => ({ input: '', id: crypto.randomUUID() }));
   const [copied, show] = useState('');
   const instructions = useRef<HTMLTextAreaElement>(null);
   const source = videoSource(input);
-  const task = rhythmTask(input);
+  const task = rhythmTask(input, id);
   async function copy() {
     if (!task) return;
     try {
@@ -39,7 +39,7 @@ export function AgentTask({ draft, close }: { draft?: (url: string) => void; clo
           value={input}
           maxLength={2048}
           onChange={(e) => {
-            change(e.target.value);
+            change({ input: e.target.value, id: crypto.randomUUID() });
             show('');
           }}
         />
@@ -67,8 +67,8 @@ export function AgentTask({ draft, close }: { draft?: (url: string) => void; clo
           text={
             copied ||
             (draft
-              ? 'Review and send with a connected agent. The demo can’t download files.'
-              : 'Copy the task into a new chat, then add both files here.')
+              ? 'Connected local agents can add songs to My videos automatically. The demo can’t download files.'
+              : 'Paste into a local Hive chat for automatic import in the main window.')
           }
         />
       </div>
@@ -84,7 +84,7 @@ export function AgentTask({ draft, close }: { draft?: (url: string) => void; clo
           {!draft && 'Copy instructions'}
         </button>
         {draft && (
-          <button className="rr-primary" disabled={!source} onClick={() => draft(input)}>
+          <button className="rr-primary" disabled={!source} onClick={() => draft(input, id)}>
             <MessageSquarePlus size={18} />
             Open draft
           </button>

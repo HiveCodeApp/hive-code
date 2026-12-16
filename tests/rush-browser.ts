@@ -12,6 +12,9 @@ const secret = randomUUID();
 // TMP may live inside the checkout. Keep Git discovery inside this disposable project.
 await using project = await mkdtempDisposable(join(tmpdir(), 'hive-rush-'));
 process.env.GIT_CEILING_DIRECTORIES = tmpdir();
+const rhythm = process.argv.includes('--rhythm')
+  ? (await import('./rhythm-browser.ts')).rhythmAgent(project.path)
+  : undefined;
 const app = await serve({
   secret,
   port: 0,
@@ -20,6 +23,7 @@ const app = await serve({
   db: ':memory:',
   limit: 2,
   available: ['demo'],
+  simulation: rhythm?.simulate,
   // Don't let the software renderer's host load queue the demo past the race timer.
   sampleHost: () => syntheticSample(),
   sampleGpu: async () => [],
@@ -81,11 +85,13 @@ async function testArcade() {
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
   await grid.waitFor();
-  if (process.argv.includes('--rhythm')) {
+  if (rhythm) {
     const { checkRhythm } = await import('./rhythm-browser.ts');
-    await checkRhythm(page, () => meter.evaluate((read) => read()));
+    await checkRhythm(page, () => meter.evaluate((read) => read()), rhythm);
     assert.deepEqual(issues, []);
-    console.log('Rooftop Rhythm passed playback, timing, controls, local videos, maps and draft handoff');
+    console.log(
+      'Rooftop Rhythm passed playback, holds, keyboard and touch chords, timing, local videos and automatic agent import',
+    );
     return;
   }
   if (process.argv.includes('--floe')) {

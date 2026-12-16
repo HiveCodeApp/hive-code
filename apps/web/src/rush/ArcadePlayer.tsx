@@ -27,6 +27,7 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
+import type { DraftVideo } from './rhythm/task';
 import { routes, Run } from './course';
 import { circuit } from './circuit';
 import { LockRun } from './lock';
@@ -53,7 +54,6 @@ const FloeFox = lazy(() => import('./floe/FloeFox'));
 const RooftopRhythm = lazy(() => import('./rhythm/RooftopRhythm'));
 
 type GameProps = { flight: Flight; held: boolean; sound: ArcadeSound };
-type DraftVideo = (link: string) => void;
 type Game = {
   key: string;
   slot: GameSlot;
@@ -447,7 +447,7 @@ export function ArcadePlayer({
                     roll={roll}
                     draftVideo={
                       draftVideo && !held && !detached
-                        ? (link) => void dismiss(() => draftVideo(link))
+                        ? (link, id) => void dismiss(() => draftVideo(link, id))
                         : undefined
                     }
                   />

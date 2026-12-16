@@ -137,6 +137,7 @@ import type {
 import { Machine, MachineList, MachineControl } from './Machine';
 import { Changes } from './Changes';
 import { Arcade, type ArcadeHandle } from './rush/Arcade';
+import { useRhythmImports } from './rush/rhythm/useRhythmImports';
 import { useDictation } from './Dictation';
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
@@ -517,6 +518,7 @@ function App() {
     [locked, lock] = useState(false),
     [online, setOnline] = useState(false),
     [error, fail] = useState('');
+  const rhythm = useRhythmImports(online && !locked ? state?.threads : undefined);
   const [selected, pick] = useState(openingThread),
     [automatic, setAutomatic] = useState<{ provider: Provider; accountId: string } | null>({
       provider: 'demo',
@@ -1633,6 +1635,7 @@ function App() {
           },
       attachments.files,
     );
+    if (result) rhythm.submitted(draft, result.id);
     if (result && unchanged()) {
       setModes((old) => {
         const next = { ...old };
@@ -2309,6 +2312,18 @@ function App() {
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
               <ConnectionNotice online={online} />
+              <ChatNotice
+                icon={rhythm.notice?.failed ? undefined : Sparkles}
+                timerKey={rhythm.notice?.key}
+                dismiss={rhythm.dismiss}
+                dismissLabel="Dismiss song notice"
+              >
+                {rhythm.notice && (
+                  <div role={rhythm.notice.failed ? 'alert' : 'status'}>
+                    <RuntimeText text={rhythm.notice.text} />
+                  </div>
+                )}
+              </ChatNotice>
               <CompactionNotice key={t?.id} thread={t} />
               <ChatNotice timerKey={error} dismiss={() => fail('')}>
                 {error && !timeOpen && !snoozeTarget && !reviewRequest && (
