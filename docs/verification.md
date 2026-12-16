@@ -21,6 +21,8 @@ pnpm exec tsx tests/theme-browser.ts
 pnpm exec tsx tests/notices-browser.ts
 pnpm exec tsx tests/secret-browser.ts
 pnpm exec tsx tests/host-projects-browser.ts
+pnpm exec tsx tests/computers-browser.ts
+pnpm exec tsx --test --test-concurrency=2 tests/computer-projects.test.ts tests/thread-order.test.ts
 pnpm exec tsx tests/host-live-browser.ts
 pnpm exec tsx tests/thread-drag-browser.ts
 pnpm exec tsx tests/thread-settle-browser.ts
@@ -152,6 +154,7 @@ Use the following owner checks after building. They run on loopback with scripte
 - `draft-safety-browser.ts` changes permissions in a second session, checks the animated review notice on desktop and phone widths and replaces an attachment while a response is held. The desktop receives only the dirty flag.
 - `queue-browser.ts` rejects a queue action and drops the connection while the CPU is busy. It checks card alignment and spacing at desktop and phone widths, countdowns, pausing on hover and keyboard focus, manual dismissal and automatic expiry. The queue controls, draft and transcript must stay in place.
 - `changes-recovery-browser.ts` uses a disposable Git project. Inspect changes after a failed edit, recover an interrupted approval, stop and retry, and confirm the staged content is preserved.
+- `computers-browser.ts` uses a mock desktop bridge and simulated library routes. It checks fingerprint confirmation, installation progress, switching, connection loss, project isolation, saved conversations and sharing in both themes, including a narrow window and reduced motion. It makes no SSH connection.
 - `projects-browser.ts` covers delayed project responses, closing dialogs, Back and Escape. `browser.ts` exercises update deferral for unsent work.
 
 Run these scripts one at a time with `pnpm exec tsx tests/<name>.ts`. The [Windows guide](windows.md#recover-an-unsent-message) explains where tab recovery ends. The tests do not try to recover unsent text after the project service exits.

@@ -13,6 +13,16 @@
 7. To start and steer work from a phone, open **Settings → Machines → Connections → Phone access**. [Pair a project](companion.md) over a trusted private tunnel. Open a worker to dictate, review and steer. A Control phone can also accept a [one-time computer transcription](voice.md#transcribe-one-message-on-the-computer). To monitor another computer, use **Settings → Machines → Machine pairing** and [configure a private reports folder](device-sync.md). Pair both ways to try a one-time [encrypted snippet check](snippet.md).
 8. In **Machine activity → Render planner**, [benchmark H.264 and compare machines](render-planning.md) using generated footage. The preview leaves your media in place. To measure actual encode and transfer times, try a [one-time video trial](render-trial.md) between paired machines or [queue a recoverable batch](render-trial.md#recover-a-batch).
 
+### Using Hive on several computers
+
+In the desktop app, open **Settings → Computers**. Enter an SSH destination such as `user@server` or a name from your SSH config and choose **Check**. Compare the fingerprint with one you trust from the server or its administrator. If they match, confirm, name the computer and choose **Add server**. Choose **Install Hive** or **Update Hive** if prompted. If the server is newer, update the desktop app.
+
+Select the computer at the bottom of the sidebar to switch computers or see machine activity. **Make preferred** chooses where Hive opens. Removing a connection leaves everything on the server. **Settings → Machines** still manages paired computers that take individual tasks.
+
+Each chat lists the computer that runs it. Select a chat to open it there. While that computer is offline, you can read the last saved copy. If you lose the connection during a turn, work continues on the server and Hive tries to reconnect. The project filter groups chats from the same GitHub repository.
+
+To stop sharing a project’s chats, open that project and choose **Settings → Computers → Keep on this PC** (on a server, **Keep on this computer**). Hive removes existing copies on the other computers. See [how shared chats work](computers.md).
+
 ### Finding settings
 
 In **Settings**, choose a category or press **/** to search across categories. Change a setting directly in the results. **Esc** clears the search first. On narrow screens, use the category menu at the top.
