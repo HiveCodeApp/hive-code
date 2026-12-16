@@ -39,6 +39,12 @@ export interface DesktopBridge {
     onChange(listener: (value: import('./computers').Computers) => void): () => void;
     /** Chooses where a new chat runs and starts it there, unless that is this page. */
     start?(request: import('./placement').StartRequest): Promise<import('./placement').StartReply>;
+    /**
+     * Moves a chat to another computer. Answers once the move has begun or was
+     * refused. Progress arrives through `onChange`. When the window still shows the
+     * chat at the end, the desktop opens it on the other computer.
+     */
+    move?(request: import('./moves').MoveRequest): Promise<import('./computers').ComputerReply>;
   };
   arcade?: {
     open(): Promise<boolean>;

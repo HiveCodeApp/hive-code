@@ -64,6 +64,8 @@ export type Computers = {
   computers: Computer[];
   /** Where Hive opens and where new chats start. */
   preferred: string;
+  /** Chats on their way between two of them, and moves that failed. Absent when there are none. */
+  moves?: import('./moves.ts').ChatMove[];
 };
 
 const address = z
@@ -106,4 +108,6 @@ export type ComputerRequest = z.infer<typeof computerRequest>;
 export type ComputerReply =
   | { ok: true; fingerprint?: string; id?: string }
   /** A refusal in plain words. */
-  | { ok: false; reason: string };
+  | { ok: false; reason: string }
+  /** Only for `move`. `from` can't be reached, and `to` has a copy from this time to continue from. */
+  | { ok: false; reason: string; copy: number };
