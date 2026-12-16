@@ -178,7 +178,7 @@
 .settings-item :is(.settings-link, .link-toggle, .machine-list button):hover {
   background: var(--inset);
 }
-.settings-item:has(> :is(.settings-link, .machine-list, .device-link)) {
+.settings-item:has(> :is(.settings-link, .machine-list)) {
   padding: 8px;
 }
 .settings-item .link-body {

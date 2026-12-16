@@ -17,14 +17,10 @@ import { DefaultModelSetting, type ModelPreference } from './DefaultModel';
 import { ChatTextSetting, type ChatText } from './ChatTextSetting';
 import { WorkspaceManager } from './Workspaces';
 import { MachineLimits } from './MachineLimits';
-import { WakeSettings } from './Wake';
 import { RuntimeCheck, RuntimeText } from './RuntimeCheck';
 import { DeviceCheck } from './DeviceCheck';
-import { RoutingSetting } from './PairedTask';
 import { isMeasuring } from './RenderPlanner';
-import { PairRecovery, hasRecovery } from './PairRecovery';
 import { PhoneSettings } from './phone/PhoneSettings';
-import { DeviceLink } from './DeviceLink';
 import {
   addTransitionType,
   startTransition,
@@ -99,7 +95,7 @@ type Section = {
   items: { keywords: string; control: ReactNode; binding?: string }[];
 };
 
-// Load editors only on first use, then retain drafts and pairing progress across searches.
+// Load editors only on first use, then retain drafts and progress across searches.
 function SettingItem({ visible, children }: { visible: boolean; children: ReactNode }) {
   const [visited, setVisited] = useState(false);
   useEffect(() => {
@@ -431,8 +427,6 @@ export function SettingsModal({
     state.hardware?.projectCheck?.phase === 'checking' ||
     state.threads.some((t) => t.active) ||
     !!state.hardware?.local.gpuBusy ||
-    (!!state.trial && !['done', 'stopped'].includes(state.trial.phase)) ||
-    !!state.batch?.active ||
     state.encoder === 'testing' ||
     isMeasuring(state.render);
   const sections: Section[] = [
@@ -819,7 +813,7 @@ export function SettingsModal({
       title: 'Machine activity',
       items: [
         {
-          keywords: 'pool computer devices hardware processor memory CPU GPU agents running turns capacity',
+          keywords: 'computer devices hardware processor memory CPU GPU agents running turns capacity',
           control: machines,
         },
       ],
@@ -829,8 +823,7 @@ export function SettingsModal({
       title: 'Machine limits',
       items: [
         {
-          keywords:
-            'gpu vram load free memory battery floor charging idle interactive use worker faster automatic routing performance',
+          keywords: 'gpu vram load free memory battery floor charging performance',
           control: state.hardware?.control && <MachineLimits state={state} online={online} />,
         },
       ],
@@ -858,41 +851,8 @@ export function SettingsModal({
     },
     {
       category: 'Machines',
-      title: 'Paired task recovery',
-      items: [
-        {
-          keywords:
-            'recover interrupted paired task reconnect saved reply code check worker release hold inspect late result',
-          control: hasRecovery(state) && <PairRecovery state={state} online={online} />,
-        },
-      ],
-    },
-    {
-      category: 'Machines',
-      title: 'Automatic routing',
-      items: [
-        {
-          keywords:
-            'project tasks placement allow permissions paired workers handoff send remote computers eligible tasks rules gpu builds tests',
-          control: state.handoff?.placement && <RoutingSetting state={state} online={online} />,
-        },
-      ],
-    },
-    {
-      category: 'Machines',
       title: 'Connections',
       items: [
-        {
-          keywords:
-            'machine pairing link devices invitation code join shared folder sync reports snippet trusted',
-          control: <DeviceLink />,
-        },
-        {
-          keywords: 'Wake-on-LAN wol wake sleeping workers hardware address MAC network paired devices',
-          control: state.wakeConfigured && state.machines.length > 0 && (
-            <WakeSettings state={state} online={online} />
-          ),
-        },
         {
           keywords: phoneKeywords,
           control: (

@@ -168,7 +168,6 @@ test('failed owner write leaves committed history, drafts and storage inspection
   await p.http('agent-library', { version: 0, roles: [{ name: 'Reader', focus: 'Read notes' }] }, 503);
   await p.http('workspaces', { kind: 'auto', value: true }, 503);
   await p.http('integration', { kind: 'create', token: randomUUID() }, 503);
-  await p.http('task-handoff', { kind: 'allow', peer: 'a'.repeat(43), provider: 'demo' }, 503);
 
   const recovered = await p.recovery([first.key, failed.key, later.key]);
   // Do not include the ephemeral decryption key in assertion diagnostics.

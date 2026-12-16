@@ -197,9 +197,6 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
-  await page.getByLabel('Machine pool').click();
-  await page.getByRole('region', { name: 'Machines' }).getByText('0 agents').waitFor();
-  await page.keyboard.press('Escape');
   await page.evaluate(() => document.fonts.ready);
   await shot('hive-ui-desktop', page, true);
   assert.equal(await page.locator('.workspace > header').getByText('Connected', { exact: true }).count(), 0);
@@ -787,21 +784,6 @@ try {
     email: 'studio@example.invalid',
   };
   const now = Date.now();
-  const caps = {
-    os: 'Ubuntu',
-    arch: 'x64',
-    logicalCores: 12,
-    memoryBytes: 32 * 1024 ** 3,
-    gpus: [{ name: 'Test GPU', vramBytes: 8 * 1024 ** 3 }],
-    encoders: ['h264_nvenc'],
-  };
-  const activity = {
-    cpuPercent: 54,
-    agents: 3,
-    memoryAvailable: 16 * 1024 ** 3,
-    diskTotal: 256 * 1024 ** 3,
-    diskAvailable: 113 * 1024 ** 3,
-  };
   const windows = [
     { label: '5h', usedPercent: 43, resetsAt: now + 8000000, updatedAt: now },
     { label: '7d', usedPercent: 67, resetsAt: now + 90000000, updatedAt: now },
@@ -879,10 +861,6 @@ try {
           : checkingAccounts
             ? [{ ...work, connected: false, verified: false }]
             : [],
-        machines: [
-          { id: 'render', name: 'Render PC', capabilities: caps, lastReportAt: Date.now(), activity },
-          { id: 'old', name: 'Laptop', capabilities: caps, lastReportAt: now - 120000, activity: null },
-        ],
         usage: [{ accountId: work.id, provider: 'codex', days, windows }],
         threads: [
           {
@@ -1607,18 +1585,6 @@ try {
   await chooseOption(owner.getByLabel('Usage account'), other.id);
   await owner.getByText(/No token activity/).waitFor();
   await owner.getByLabel('Close usage').click();
-  await owner.getByLabel('Machine pool').click();
-  await owner.getByText('3 agents', { exact: true }).waitFor();
-  await owner.getByText('No live data', { exact: true }).waitFor();
-  await shot('hive-pool', owner, true);
-  await owner.getByRole('button', { name: /Render PC/ }).click();
-  await owner.locator('dialog .adapter').filter({ hasText: 'Test GPU' }).waitFor();
-  await shot('hive-remote', owner);
-  assert.equal(
-    await owner.locator('dialog').evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter),
-    'blur(7px)',
-  );
-  await owner.keyboard.press('Escape');
   await choose.click();
   await owner.locator('.catalog').getByText('Astra 6.3', { exact: true }).waitFor();
   await shot('hive-models', owner, true);

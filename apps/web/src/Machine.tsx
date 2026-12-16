@@ -1,10 +1,7 @@
-import { WakeButton } from './Wake';
 import { RuntimeLabel, RuntimeText } from './RuntimeCheck';
 import { machineReading, resourceMessage } from './healthReport';
-import { PairedTask } from './PairedTask';
-import { useEffect, useRef, useState, ViewTransition } from 'react';
-import { RenderTrial } from './RenderTrial';
-import { RenderPlanner, Timings, isMeasuring } from './RenderPlanner';
+import { useState, ViewTransition } from 'react';
+import { RenderPlanner, isMeasuring } from './RenderPlanner';
 import { Modal, useModal } from './Tools';
 import {
   BatteryCharging,
@@ -14,10 +11,9 @@ import {
   Layers,
   Microchip,
   Monitor,
-  ChevronUp,
   ChevronRight,
 } from 'lucide-react';
-import { type Snapshot, type Thread, type PoolMachine } from '../../../packages/contracts/src/index.ts';
+import { type Snapshot, type Thread } from '../../../packages/contracts/src/index.ts';
 
 const gib = (value: number) => (value / 1024 ** 3).toFixed(1) + ' GiB';
 function Resource({
@@ -55,12 +51,8 @@ const active = (state: Snapshot) =>
   state.hardware?.local.agents ?? state.threads.filter((t) => t.active && t.provider !== 'demo').length;
 const activity = (state: Snapshot, online: boolean) =>
   state.service?.writeFailed ? 'Work stopped' : online ? agents(active(state)) : 'Offline';
-type PoolProps = { state: Snapshot; open: (id: string) => void; online: boolean };
-const age = (m: PoolMachine) => (m.lastReportAt ? new Date(m.lastReportAt).toLocaleString() : null);
-function current(m: PoolMachine, online: boolean) {
-  return online && m.lastReportAt && Date.now() - m.lastReportAt <= 30000 ? m.activity : null;
-}
-export function MachineList({ state, open, online }: PoolProps) {
+type MachineProps = { state: Snapshot; open: (id: string) => void; online: boolean };
+export function MachineList({ state, open, online }: MachineProps) {
   return (
     <div className="machine-list">
       <button onClick={() => open('local')}>
@@ -72,59 +64,20 @@ export function MachineList({ state, open, online }: PoolProps) {
         <small>{activity(state, online)}</small>
         <ChevronRight size={13} />
       </button>
-      {state.machines.map((m) => {
-        const status = current(m, online);
-        return (
-          <button key={m.id} onClick={() => open(m.id)}>
-            <i className={status ? 'running' : ''} />
-            <span>
-              {m.name}
-              <small>{m.capabilities?.os ?? 'Paired machine'}</small>
-            </span>
-            <small>{status ? agents(status.agents) : 'No live data'}</small>
-            <ChevronRight size={13} />
-          </button>
-        );
-      })}
     </div>
   );
 }
 
-export function MachineControl({ state, open, online }: PoolProps) {
-  const [expanded, toggle] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const close = () => toggle(false);
-  useEffect(() => {
-    if (!expanded) return;
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close();
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        close();
-        ref.current?.querySelector<HTMLButtonElement>('.pool-toggle')?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [expanded]);
+export function MachineControl({ state, open, online }: MachineProps) {
   const reading = machineReading(state, online, state.render?.now ?? Date.now());
   const cpu = reading.cpu === null ? resourceMessage[reading.issue] : Math.round(reading.cpu) + '% CPU';
-  const choose = (id: string) => {
-    close();
-    open(id);
-  };
   return (
-    <div className="machine-control" ref={ref}>
+    <div className="machine-control">
       <button
         className="machine"
         data-tip={state.machine + ' · ' + (state.service?.writeFailed ? 'Could not save changes' : cpu)}
         aria-label={'Machine activity · ' + state.machine}
-        onClick={() => choose('local')}
+        onClick={() => open('local')}
       >
         <span className="machine-icon">
           <Monitor size={17} />
@@ -135,100 +88,6 @@ export function MachineControl({ state, open, online }: PoolProps) {
           <small>{activity(state, online)}</small>
         </div>
       </button>
-      <button
-        className="pool-toggle"
-        aria-label="Machine pool"
-        data-tip="Machine pool"
-        aria-expanded={expanded}
-        onClick={() => toggle(!expanded)}
-      >
-        <ChevronUp size={15} />
-      </button>
-      {expanded && (
-        <section className="pool-list" aria-label="Machines">
-          <div className="row">
-            Machines <small>{state.machines.length + 1}</small>
-          </div>
-          <MachineList state={state} open={choose} online={online} />
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Remote({ machine: m, online, wake }: { machine?: PoolMachine; online: boolean; wake?: boolean }) {
-  if (!m) return <p>This machine is no longer in the pool.</p>;
-  const status = current(m, online),
-    spec = m.capabilities;
-  return (
-    <div className="machine-panel">
-      <div className="system-id">
-        <Monitor size={18} />
-        <div>
-          <strong>{m.name}</strong>
-          <small>{spec ? spec.os + ' · ' + spec.arch : 'Paired machine'}</small>
-        </div>
-        <b>{status ? agents(status.agents) : 'No live data'}</b>
-      </div>
-      <small>{age(m) ? 'Last report · ' + age(m) : 'Waiting for the first report.'}</small>
-      <div className="team-collapse" hidden={!wake || !!status} inert={!wake || !!status}>
-        <WakeButton machine={m} online={online} />
-      </div>
-      {status && (
-        <Resource
-          name="CPU"
-          value={status.cpuPercent}
-          max={100}
-          detail={Math.round(status.cpuPercent) + '% in use'}
-        >
-          <Cpu size={15} />
-        </Resource>
-      )}
-      {spec && (
-        <>
-          <small>{spec.logicalCores} logical processors</small>
-          <Resource
-            name="Memory"
-            value={status ? spec.memoryBytes - status.memoryAvailable : 0}
-            max={status ? spec.memoryBytes : 0}
-            detail={(status ? gib(status.memoryAvailable) + ' free of ' : '') + gib(spec.memoryBytes)}
-          >
-            <Layers size={15} />
-          </Resource>
-          {status && status.diskTotal > 0 && (
-            <Resource
-              name="Storage"
-              value={status.diskTotal - status.diskAvailable}
-              max={status.diskTotal}
-              detail={gib(status.diskAvailable) + ' free of ' + gib(status.diskTotal)}
-            >
-              <HardDrive size={15} />
-            </Resource>
-          )}
-          <section className="resource">
-            <div>
-              <Microchip size={15} />
-              <strong>Graphics</strong>
-            </div>
-            {spec.gpus.length ? (
-              spec.gpus.map((gpu, i) => (
-                <div className="adapter" key={i}>
-                  {gpu.name}
-                  <small>
-                    {gpu.vramBytes ? gib(gpu.vramBytes) + ' VRAM' : 'VRAM unavailable'}
-                    {loadLabel(status?.gpuLoad?.[i])}
-                  </small>
-                  <RuntimeLabel name={gpu.name} card={status?.runtime?.cards[i]} />
-                </div>
-              ))
-            ) : (
-              <small>No adapter reported</small>
-            )}
-            {spec.render && <Timings record={spec.render} />}
-            {spec.encoders.length > 0 && <small>Encoders · {spec.encoders.join(', ')}</small>}
-          </section>
-        </>
-      )}
     </div>
   );
 }
@@ -270,9 +129,7 @@ export function Machine({
       setSaving(false);
     }
   };
-  const [tab, showTab] = useState<'overview' | 'planner' | 'trial'>(
-    state.trial || state.batch?.active || state.batch?.record ? 'trial' : 'overview',
-  );
+  const [tab, showTab] = useState<'overview' | 'planner'>('overview');
   const { host, specs, inventoryStatus } = state;
   const reading = machineReading(state, online, state.render?.now ?? Date.now());
   const missing = state.service?.writeFailed
@@ -285,24 +142,12 @@ export function Machine({
   const { encoder } = state;
   const checkingBlocked =
     !online ||
-    (!!state.trial && !['done', 'stopped'].includes(state.trial.phase)) ||
     isMeasuring(state.render) ||
     encoder === 'testing' ||
     state.hardware?.phase === 'checking' ||
     state.hardware?.projectCheck?.phase === 'checking' ||
     running.length > 0;
   const graphics = specs?.graphicsStatus === 'detected';
-  if (id !== 'local')
-    return (
-      <Modal title="Machine activity" modal={modal}>
-        <Remote
-          key={id}
-          machine={state.machines.find((m) => m.id === id)}
-          online={online}
-          wake={state.wakeConfigured?.includes(id)}
-        />
-      </Modal>
-    );
   return (
     <Modal
       title="Machine activity"
@@ -331,12 +176,8 @@ export function Machine({
           <button aria-pressed={tab === 'planner'} onClick={() => showTab('planner')}>
             Render planner{isMeasuring(state.render) ? ' · Running' : ''}
           </button>
-          <button aria-pressed={tab === 'trial'} onClick={() => showTab('trial')}>
-            Video trial
-          </button>
         </div>
       )}
-      {tab === 'trial' && <RenderTrial state={state} online={online} />}
       {tab === 'planner' && state.render && (
         <RenderPlanner state={state} online={online} render={state.render} />
       )}
@@ -377,7 +218,6 @@ export function Machine({
           </ViewTransition>
           {saveError && <div role="alert">Couldn’t save thread settings. Try again.</div>}
         </section>
-        <PairedTask state={state} online={online} open={(thread) => void modal.dismiss(() => open(thread))} />
         <Resource
           name="CPU"
           value={reading.cpu ?? 0}

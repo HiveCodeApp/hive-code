@@ -45,10 +45,6 @@ function targets(state: Snapshot, scope: MemoryScope) {
         !t.schedule &&
         !t.scratch &&
         !t.retired &&
-        !t.transferId &&
-        !t.handoff &&
-        !t.paired &&
-        !t.pairedRound &&
         !t.personal?.skip &&
         (scope !== 'swarm' || t.workingSwarm),
     )
@@ -445,7 +441,7 @@ export function MemorySetting({ state }: { state: Snapshot }) {
           text={
             (state.personal?.context === false
               ? 'Project context is off. Enable it to use memories here.'
-              : 'Demos, scheduled runs and paired tasks skip memories.') +
+              : 'Demos and scheduled runs skip memories.') +
             ' Earlier chats, provider sessions and backups may keep copies.'
           }
         />

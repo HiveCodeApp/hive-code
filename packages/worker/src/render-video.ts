@@ -1,4 +1,4 @@
-// Bounded FFmpeg work for the render trial. Nothing here is caller-controlled except the bytes of
+// Bounded FFmpeg work for render checks. Nothing here is caller-controlled except the bytes of
 // the source clip and the name of an allowlisted encoder.
 // - FFmpeg is started without a shell, with fixed arguments. Media goes in on stdin and comes out on
 //   stdout: no file is named, read or written, and stderr is discarded.

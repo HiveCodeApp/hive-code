@@ -121,7 +121,7 @@ export function SteerButton({
   send: (command: Command) => void;
   explain: (reason: string) => void;
 }) {
-  if (thread.handoff || thread.retired || !canSteerItem(item)) return null;
+  if (thread.retired || !canSteerItem(item)) return null;
   const { id, active, status, waitFor } = thread;
   let command: Command;
   let reason: string | undefined;

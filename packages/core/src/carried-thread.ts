@@ -24,8 +24,6 @@ export function carryBlocker(family: (Thread | CarriedThread)[]): string | null 
     if (t.retired) return 'This chat’s worktree was removed. Start a new chat instead.';
     if ('elsewhere' in t && t.elsewhere && !t.elsewhere.done)
       return 'An agent of this chat is working on another computer. Wait for its report, or stop it first.';
-    if (t.handoff || t.transferId || t.paired || t.pairedRound)
-      return 'This chat worked with a paired machine, so it stays on its computer.';
     const { skip: _, ...grants } = t.personal ?? {};
     if (
       ('specialist' in t && t.specialist) ||

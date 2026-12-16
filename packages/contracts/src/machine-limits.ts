@@ -10,17 +10,23 @@ export type GpuLimits = z.infer<typeof gpuLimitsSchema>;
 
 export const machineLimitsSchema = gpuLimitsSchema.extend({
   batteryFloor: z.number().int().min(0).max(100),
-  workerIdleMinutes: z.number().int().min(0).max(5),
-  preferFaster: z.boolean(),
 });
 export type MachineLimits = z.infer<typeof machineLimitsSchema>;
 export const defaultLimits: MachineLimits = {
   maxGpuPercent: 90,
   minGpuFreeMiB: 256,
   batteryFloor: 0,
-  workerIdleMinutes: 0,
-  preferFaster: true,
 };
+
+/**
+ * Limits saved by builds that paired machines through a sync folder also held a
+ * worker idle time and a faster-worker preference. Drop them so those files still load.
+ */
+export function savedLimits(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { workerIdleMinutes: _, preferFaster: __, ...rest } = value as Record<string, unknown>;
+  return rest;
+}
 
 export function cardLimits({ maxGpuPercent, minGpuFreeMiB }: GpuLimits): GpuLimits | undefined {
   if (maxGpuPercent !== defaultLimits.maxGpuPercent || minGpuFreeMiB !== defaultLimits.minGpuFreeMiB)
@@ -30,21 +36,18 @@ export function cardLimits({ maxGpuPercent, minGpuFreeMiB }: GpuLimits): GpuLimi
 export type UseReading = {
   onBattery: boolean | null;
   batteryPercent: number | null;
-  idleSeconds: number | null;
 };
-export type WorkerPause = 'interactive' | 'unknown' | 'battery';
+export type WorkerPause = 'unknown' | 'battery';
 export type MachineControl = {
   limits: MachineLimits;
   batteryPercent: number | null;
-  idleSupported: boolean;
   paused?: WorkerPause;
   damaged?: true;
 };
 
-// Keep exact idle time and charge off the shared folder. The sender only sees
-// a one-use grant when this worker is prepared to accept it.
+// New GPU work waits at or below the battery floor, or while the charge is unknown.
 export function workerPause(limits: MachineLimits, reading: UseReading): WorkerPause | undefined {
-  const { onBattery, batteryPercent, idleSeconds } = reading;
+  const { onBattery, batteryPercent } = reading;
   if (
     limits.batteryFloor > 0 &&
     onBattery !== false &&
@@ -55,8 +58,4 @@ export function workerPause(limits: MachineLimits, reading: UseReading): WorkerP
       batteryPercent <= limits.batteryFloor)
   )
     return 'battery';
-  if (limits.workerIdleMinutes) {
-    if (idleSeconds === null || !Number.isFinite(idleSeconds) || idleSeconds < 0) return 'unknown';
-    if (idleSeconds < limits.workerIdleMinutes * 60) return 'interactive';
-  }
 }

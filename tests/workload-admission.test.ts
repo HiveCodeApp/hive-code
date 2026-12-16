@@ -25,7 +25,6 @@ function harness(ctx: TestContext, coordination = false) {
     permission: () => 'ask',
     workspace: async (id) => join(tmpdir(), id),
     blocked: () => null,
-    peerBlocked: (active) => (active ? 'Machine busy' : null),
     hardware: () => ({
       local: true,
       id: 'local',
@@ -72,40 +71,6 @@ function harness(ctx: TestContext, coordination = false) {
     },
   };
 }
-
-test('a paired request is refused while a local turn runs and never starts after refusal', async (ctx) => {
-  const h = harness(ctx);
-  const id = h.cmd({
-    kind: 'create',
-    provider: 'claude',
-    prompt: 'Build the library',
-    model: 'local',
-    isolated: true,
-  });
-  await h.tick();
-  const input = {
-    provider: 'codex',
-    compute: 'cpu',
-    prompt: 'Run the tests',
-    revision: 'a'.repeat(40),
-  } as const;
-  const transfer = randomUUID();
-  assert.throws(() => h.engine.beginHandoff('worker', transfer, input), /Worker unavailable/);
-  assert.equal(h.engine.providerCount, 1);
-  await h.finish(id);
-  await h.tick();
-  assert.equal(h.engine.liveCount, 0);
-  assert.equal(h.turns.length, 1);
-  assert.throws(() => h.engine.beginHandoff('worker', transfer, input), /already used/);
-  const worker = h.engine.beginHandoff('worker', randomUUID(), input);
-  // Isolated checkout acquisition completes before the provider is called.
-  await settle();
-  assert.ok(h.turn(worker.id));
-  h.engine.finishHandoff(worker.id, 'Stopped');
-  assert.equal(h.engine.providerCount, 1);
-  await h.finish(worker.id);
-  assert.equal(h.engine.providerCount, 0);
-});
 
 test('a read-only report summary needs no GPU', async (ctx) => {
   const h = harness(ctx);

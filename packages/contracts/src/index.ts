@@ -215,9 +215,6 @@ export type Work = {
   settleIfEmpty?: true;
   specialistVersion?: number;
   teamReports?: string;
-  // This round was authorized for one account. Keep that scope through
-  // quota pauses, failed lead work and desktop update checkpoints.
-  pairedReports?: true;
   requireAsk?: true;
   // Captured at dispatch so retry and update never substitute a later reply.
   prerequisiteReport?: PrerequisiteReport | PrerequisiteReport[];
@@ -225,10 +222,6 @@ export type Work = {
   attachments?: Attachment[];
   priority?: true;
   compute?: ComputeChoice;
-  automaticHandoff?: true;
-  handoffRoute?: import('../../worker/src/task-proof.ts').TaskRoute;
-  /** Bound to the signed offer. Never accepted from an owner command. */
-  handoffBase?: string;
   id: string;
   prompt: string;
   kind: 'chat' | 'plan' | 'summary' | 'review';
@@ -275,26 +268,6 @@ export type Thread = {
   prerequisite?: string | string[];
   preparing?: Work;
   lastReviewBatch?: string[];
-  handoff?: 'sender' | 'worker';
-  // A supplemental remote agent is always a receipt on the coordinator.
-  // Its assignment has no local queue, workspace or writable continuation.
-  pairedRound?: string;
-  // Historical authority survives an interrupted process. No secret channel
-  // keys, invitation codes, provider credentials or remote paths are stored.
-  paired?: {
-    role: 'sender' | 'worker';
-    proof: import('../../worker/src/task-proof.ts').TaskProof;
-    digest?: string;
-    use?: 'cpu' | 'gpu';
-    delivered?: true;
-    responseEnd?: string;
-    reconciled?: true;
-    // A reply stored outside the conversation is inspection-only. Never used
-    // as continuation context, proof of completion, or permission to retry.
-    recovered?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-    pendingReceipt?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-  };
-  transferId?: string;
   lastCompute?: ComputeAssignment;
   id: string;
   title: string;
@@ -474,13 +447,6 @@ export type RenderState = {
   blocked: string | null;
 };
 
-export type PoolMachine = {
-  id: string;
-  name: string;
-  lastReportAt: number | null;
-  capabilities: import('../../worker/src/pairing.ts').Capabilities | null;
-  activity: Omit<import('../../worker/src/pairing.ts').MachineActivity, 'sampledAt'> | null;
-};
 // The owner may receive the failed request before the project status event.
 // Show both as one persistent notice until the service restarts.
 export const projectStorageError =
@@ -496,7 +462,7 @@ export interface Snapshot {
   service?: {
     live: number;
     writeFailed?: true;
-    update?: 'paired' | 'workspace' | 'hardware' | 'ready';
+    update?: 'workspace' | 'hardware' | 'ready';
   };
   // Changes when the project service is replaced, even on the same port.
   workspaceScope?: string;
@@ -511,22 +477,7 @@ export interface Snapshot {
     global: boolean;
   };
   scratchWorkspace?: boolean;
-  handoff?: {
-    deviceId: string;
-    placement?: {
-      allowed: string[];
-      scopes?: Record<string, import('./task-placement.ts').RoutingScope>;
-      costs: Record<string, import('./task-placement.ts').LinkCost>;
-      durations?: import('./task-placement.ts').TaskDurations;
-      separatePython?: true;
-    };
-    state: import('./task-handoff.ts').TaskState | null;
-    uncertain?: import('./task-handoff.ts').UncertainTask[];
-    receiptOnly?: string[];
-  };
   hardware?: HardwareState;
-  wakeConfigured?: string[];
-  machines: PoolMachine[];
   usage: AccountUsage[];
   permission: 'auto' | 'ask';
   autoTitles: boolean;
@@ -538,9 +489,6 @@ export interface Snapshot {
   installed: Provider[];
   desktopLogin: boolean;
   render?: RenderState;
-  trial?: import('./render-trial.ts').TrialState | null;
-  trialReady?: boolean;
-  batch?: import('./render-trial.ts').BatchState;
   encoder: import('../../worker/src/encoder.ts').EncodeResult | 'testing' | null;
   specs: import('../../worker/src/inventory.ts').Inventory | null;
   inventoryStatus: 'collecting' | 'ready' | 'unavailable';

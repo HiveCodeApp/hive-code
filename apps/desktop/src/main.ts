@@ -2,7 +2,6 @@ import { arcadePointerLock } from './arcade-input.ts';
 import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
 import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
-import { renderDownload } from './render-download.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
 import { desktopLeave } from './leave.ts';
@@ -279,10 +278,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   const local = await serve({
     ...project,
     port: smoke ? 0 : 4318,
-    desktopUse: () => ({
-      onBattery: powerMonitor.isOnBatteryPower(),
-      idleSeconds: powerMonitor.getSystemIdleTime(),
-    }),
+    desktopUse: () => ({ onBattery: powerMonitor.isOnBatteryPower() }),
     limit: turnLimit(),
     available: smoke ? ['demo'] : installed(),
     // The disposable patch check and the real launch run back to back. Only
@@ -821,7 +817,7 @@ async function start() {
     );
   });
   isolated.on('will-download', (e, item, source) => {
-    // Only render outputs and exact package/report JSON from this unlocked loopback host.
+    // Only exact extension package JSON from this unlocked loopback host.
     const url = item.getURL();
     if (
       !win ||
@@ -829,10 +825,7 @@ async function start() {
       !allowed(source.getURL()) ||
       !allowed(url) ||
       item.getURLChain().length !== 1 ||
-      !(
-        renderDownload(new URL(url).pathname, item.getMimeType()) ||
-        (item.getMimeType() === 'application/json' && extensionExport.test(url.slice(originOf(url).length)))
-      )
+      !(item.getMimeType() === 'application/json' && extensionExport.test(url.slice(originOf(url).length)))
     )
       e.preventDefault();
   });

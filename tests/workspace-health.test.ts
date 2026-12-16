@@ -40,7 +40,7 @@ function snapshot(readings: Partial<Snapshot['host']> = {}): Snapshot {
         gpuBusy: false,
         onBattery: false,
       },
-      control: { batteryPercent: 83, limits: defaultLimits, idleSupported: false },
+      control: { batteryPercent: 83, limits: defaultLimits },
       cards: [],
     },
     service: { live: 2 },
@@ -50,7 +50,6 @@ function snapshot(readings: Partial<Snapshot['host']> = {}): Snapshot {
     checkingAccounts: false,
     drainage: { enabled: false, order: {} },
     usage: [],
-    machines: [],
     project: '/fixture',
     machine: 'local',
     permission: 'ask',
@@ -72,7 +71,6 @@ test('clipboard is an allowlist of status categories and aggregate counts, even 
   state.project = '/fixture/' + marker + '/project';
   state.machine = marker;
   state.workspaceScope = marker;
-  state.machines = [{ id: marker, name: marker, lastReportAt: now, capabilities: null, activity: null }];
   state.hardware!.local.gpus.push({ name: marker, vramBytes: null });
   const profile = { id: marker, label: marker, email: marker, provider: 'codex' as const, verified: true };
   state.accounts = [
@@ -145,7 +143,7 @@ test('clipboard is an allowlist of status categories and aggregate counts, even 
 
 test('only known update phases and safe integer counts cross the clipboard boundary', () => {
   const state = snapshot();
-  for (const update of ['paired', 'workspace', 'hardware', 'ready'] as const) {
+  for (const update of ['workspace', 'hardware', 'ready'] as const) {
     state.service = { live: 0, update };
     const report = healthReport(state, input, now);
     assert.equal(report.update, update);

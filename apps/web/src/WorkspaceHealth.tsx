@@ -198,11 +198,7 @@ export function WorkspaceHealth({
                   const thread = threadsById.get(target);
                   const title = target ? thread?.title || 'Unavailable thread' : 'New thread';
                   const previewOnly =
-                    service !== 'connected' ||
-                    !!thread?.handoff ||
-                    !!thread?.pairedRound ||
-                    (!team && !!thread?.retired) ||
-                    (team && !thread);
+                    service !== 'connected' || (!team && !!thread?.retired) || (team && !thread);
                   const Action = previewOnly ? FileText : ArrowUpRight;
                   const Icon = team ? UsersRound : MessageSquare;
                   return (

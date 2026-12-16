@@ -8,6 +8,7 @@ import { recentUsage } from './usage.ts';
 import type { StoredFile } from './attachments.ts';
 import { personalBytes, validatePersonal } from './personal.ts';
 import { safeInstruction } from './redact.ts';
+import { legacyThread } from './legacy-thread.ts';
 
 const personalKinds = ['memory', 'specialists', 'models', 'dictionary'] as const;
 export type PersonalKind = (typeof personalKinds)[number];
@@ -279,7 +280,7 @@ export class Store {
     return this.db
       .prepare('SELECT data FROM threads')
       .all()
-      .map((row) => JSON.parse(String(row.data)) as Thread);
+      .map((row) => legacyThread(JSON.parse(String(row.data)) as Thread));
   }
   storage() {
     // SQLite knows BLOB lengths without loading the attachment bodies.
@@ -362,7 +363,6 @@ export class Store {
       if (
         personal ||
         kind === 'create' ||
-        kind === 'handoff-start' ||
         kind === 'send' ||
         kind === 'changeSchedule' ||
         kind === 'schedule' ||
@@ -401,8 +401,6 @@ export class Store {
             (s && (s.paused || s.remaining || s.timeZone || s.requireAsk))
           )
             required = Math.max(required, 9);
-          // Older clients might broadcast to the receipt as if it could run locally.
-          if (t.pairedRound) required = Math.max(required, 10);
         }
         if (Number(this.db.prepare('PRAGMA user_version').get()!.user_version) < required)
           this.db.exec('PRAGMA user_version=' + required);

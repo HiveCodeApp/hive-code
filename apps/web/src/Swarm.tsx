@@ -31,7 +31,6 @@ import type {
 import { maxTurns } from '../../../packages/contracts/src/index.ts';
 import { recipientTarget } from '../../../packages/contracts/src/draft-target.ts';
 import { prerequisiteSlots } from '../../../packages/contracts/src/agents.ts';
-import { SwarmPeer } from './SwarmPeer';
 import { StartOrder } from './StartOrder';
 import { accountAction, AgentIcon, names } from './Accounts';
 import { byCost, learnModelNames, modelLabel, modelName } from './modelName';
@@ -605,12 +604,7 @@ function Reviews({
   const eligible = waiting
     ? batch.filter((id) => {
         const child = byId.get(id);
-        return (
-          child &&
-          !child.retired &&
-          !child.pairedRound &&
-          ['queued', 'running', 'approval'].includes(child.status)
-        );
+        return child && !child.retired && ['queued', 'running', 'approval'].includes(child.status);
       })
     : [];
   // A queued worker can change accounts without changing its id. Turning
@@ -629,18 +623,15 @@ function Reviews({
     const child = byId.get(id);
     if (!child) return <small key={id}>Agent unavailable</small>;
     const slot = index + 1;
-    const who = (child.swarmWorker || child.pairedRound ? 'agent ' : 'reviewer ') + slot;
+    const who = (child.swarmWorker ? 'agent ' : 'reviewer ') + slot;
     const focus = child.focus || child.title;
     const selectable = eligible.includes(id);
     const account =
       child.accountId &&
       state.accounts.find((a) => a.id === child.accountId && a.provider === child.provider);
     const current = waiting && batch.includes(id) && !child.retired;
-    const interrupted = current && !child.pairedRound && child.status === 'interrupted';
-    const stoppable =
-      current &&
-      (!child.pairedRound || !!child.handoff) &&
-      !['idle', 'failed', 'stopped'].includes(child.status);
+    const interrupted = current && child.status === 'interrupted';
+    const stoppable = current && !['idle', 'failed', 'stopped'].includes(child.status);
     const receipt = child.messages.findLast((m) => m.role === 'system' && receipts.has(m.text));
     const result =
       child.reviewResult ||
@@ -720,7 +711,7 @@ function Reviews({
         {stoppable && (
           <button
             disabled={pending}
-            data-tip={child.swarmWorker || child.pairedRound ? 'Stop agent' : 'Stop review'}
+            data-tip={child.swarmWorker ? 'Stop agent' : 'Stop review'}
             aria-label={'Stop ' + who}
             onClick={() => void send({ kind: 'stop', id })}
           >
@@ -736,9 +727,8 @@ function Reviews({
         <div className="swarm-worktree-note">
           <GitFork size={15} aria-hidden />
           <span>
-            {reviewers.some((agent) => agent.pairedRound)
-              ? 'Each local agent has its own worktree. Review integration combines local edits only. Review paired changes on the worker.'
-              : 'Each agent has its own worktree. Open an agent and select Project changes to review files. Choose Review integration to combine edits.'}
+            Each agent has its own worktree. Open an agent and select Project changes to review files. Choose
+            Review integration to combine edits.
           </span>
         </div>
       )}
@@ -806,7 +796,6 @@ function Reviews({
           </details>
         )}
       </AgentReplies>
-      {working && <SwarmPeer state={state} thread={thread} pending={pending} />}
     </section>
   );
 }

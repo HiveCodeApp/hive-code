@@ -253,23 +253,6 @@ test('live steering cannot skip a required GPU check or consume a blocked messag
   await until(() => !h.engine.list[0].active);
 });
 
-test('final worker admission checks the automatic handoff rule again', async (t) => {
-  const h = harness(t);
-  const task = {
-    provider: 'codex' as const,
-    prompt: 'Run inference on CUDA',
-    revision: 'a'.repeat(40),
-    compute: 'auto' as const,
-    automatic: true as const,
-  };
-  assert.throws(() => h.engine.beginHandoff('worker', randomUUID(), task), /Worker unavailable/);
-  assert.deepEqual(h.commands, []);
-  h.host.gpus = [{ ...card, runtime: { backend: 'cuda', driver: true } }];
-  const thread = h.engine.beginHandoff('worker', randomUUID(), task);
-  await until(() => h.commands.length === 1);
-  assert.equal(thread.lastCompute?.use, 'gpu');
-});
-
 test('a different live GPU invalidates both runtime checks until hardware discovery runs again', async () => {
   let time = 1800000000000;
   let reported = 'NVIDIA replacement';

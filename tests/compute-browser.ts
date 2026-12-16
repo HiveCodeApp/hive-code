@@ -34,35 +34,6 @@ try {
   page.on('pageerror', (e) => errors.push(e.name));
   page.setDefaultTimeout(10000);
   await page.context().addCookies([{ name: 'hive', value: app.createSession(), url: app.origin }]);
-  // A synthetic trusted peer is used for browser display only. The server
-  // still sees just its CPU-only inventory and must hold a GPU-only request.
-  await page.route('**/api/state', async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.machines = [
-      {
-        id: 'worker',
-        name: 'Studio PC',
-        lastReportAt: data.render.now,
-        capabilities: {
-          os: 'Windows',
-          arch: 'x64',
-          memoryBytes: 32 * gib,
-          logicalCores: 16,
-          gpus: [{ name: 'NVIDIA GeForce RTX 4090', vramBytes: 24 * gib }],
-          encoders: [],
-        },
-        activity: {
-          agents: 0,
-          cpuPercent: 8,
-          memoryAvailable: 22 * gib,
-          diskTotal: 512 * gib,
-          diskAvailable: 300 * gib,
-        },
-      },
-    ];
-    await route.fulfill({ response, json: data });
-  });
   await page.goto(app.origin);
   await page.getByRole('button', { name: 'Try the local demo' }).click();
   const draft = page.getByLabel('Message', { exact: true });
@@ -71,9 +42,8 @@ try {
   await button('Task hardware · CPU').waitFor();
   await draft.fill('Run the training job on CUDA. GPU required.');
   await button('Task hardware · GPU required').click();
-  await page.getByText('Studio PC', { exact: true }).waitFor();
-  await page.getByText('Best fit', { exact: true }).waitFor();
   const dialog = page.getByRole('dialog', { name: 'Task hardware' });
+  await dialog.getByText('This computer', { exact: true }).waitFor();
   await dialog.screenshot({ path: join(tmpdir(), 'hive-task-hardware.png') });
   await button('Close task hardware').click();
   await button('Send').click();
@@ -149,8 +119,7 @@ try {
   assert.ok(field && indicator && field.x + field.width <= indicator.x);
   assert.ok(await page.locator('.tools').evaluate((el) => el.getBoundingClientRect().height < 45));
   assert.deepEqual(errors, []);
-  await page.unrouteAll({ behavior: 'wait' });
-  console.log('Task hardware passed · CPU, GPU queue, peer recommendation, explicit correction, mobile');
+  console.log('Task hardware passed · CPU, GPU queue, explicit correction, mobile');
 } finally {
   await browser.close();
   await app.close();

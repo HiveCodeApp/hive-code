@@ -134,10 +134,7 @@ export function AgentReplies<T extends Agent>({
                     aria-label={
                       'events' in agent
                         ? 'Open chat with ' + name
-                        : (agent.swarmWorker || agent.pairedRound ? 'Open agent ' : 'Open reviewer ') +
-                          (index + 1) +
-                          ' · ' +
-                          name
+                        : (agent.swarmWorker ? 'Open agent ' : 'Open reviewer ') + (index + 1) + ' · ' + name
                     }
                     data-tip={[name, agent.model && modelName(agent.model)].filter(Boolean).join(' · ')}
                   >

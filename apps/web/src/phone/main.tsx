@@ -1089,13 +1089,7 @@ function Conversation({
             />
           ) : (
             <p className="aside">
-              {!control
-                ? 'Watch access · Read only'
-                : t.pairedAgent
-                  ? 'Paired assignment · Files stay on the worker'
-                  : t.workspace === 'peer'
-                    ? 'Running on a paired computer'
-                    : 'Continue this task on the computer.'}
+              {!control ? 'Watch access · Read only' : 'Continue this task on the computer.'}
             </p>
           )}
         </div>

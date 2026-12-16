@@ -19,8 +19,7 @@ import { projectCheck } from './project-check.ts';
 import { z } from 'zod';
 import { machineControl, type DesktopUse } from './machine-control.ts';
 import { machineUseMonitor } from '../../../packages/worker/src/machine-use.ts';
-import { separatePython } from './task-handoff.ts';
-import { cardLimits } from '../../../packages/contracts/src/machine-limits.ts';
+import { separatePython } from './project-python.ts';
 import { gpuMonitor } from './compute.ts';
 import type { Project } from './runtime.ts';
 import { lstatSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
@@ -41,10 +40,7 @@ import {
 } from '../../../packages/contracts/src/host-projects.ts';
 import { libraryPrefix } from '../../../packages/contracts/src/library.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
-import { openDeviceLink } from './device-link.ts';
-import { openDeviceSync } from './device-sync.ts';
 import { renderService } from './render-service.ts';
-import { openMachinePool } from './pool.ts';
 import { createServer, type ServerResponse } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -153,7 +149,6 @@ export async function serve(
     projectStampRuntime?: Parameters<typeof projectCheck>[3];
     desktopUse?: DesktopUse;
     sampleUse?: Parameters<typeof machineUseMonitor>[1];
-    wakeOptions?: Parameters<typeof openDeviceLink>[1];
     sampleGpu?: Parameters<typeof gpuMonitor>[1];
     sampleHost?: typeof sampleHost;
     simulation?: ReturnType<typeof demo>;
@@ -174,7 +169,7 @@ export async function serve(
   // The updater belongs to the entire host, including projects opened while
   // the patch downloads. A storage fault stops only the affected project.
   let storageFailure = new AbortController();
-  // The project Hive started with. Phones and paired tasks belong to it.
+  // The project Hive started with. Phones belong to it.
   let main: Workspace | undefined;
   const total = (count: (engine: Engine) => number) => {
     let sum = 0;
@@ -268,11 +263,9 @@ export async function serve(
   const render = renderService(opts.accountRoot, broadcast, (result) => {
     encoder = result;
   });
-  let trialBusy = (): boolean => false;
   const runtimes = runtimeCheck(opts.cwd, broadcast, opts.checkRuntimes);
   const checkingProject = () => [...open.values()].some((w) => w.projectRuntimes.busy());
-  const testing = () =>
-    runtimes.busy() || checkingProject() || encoder === 'testing' || render.busy() || trialBusy();
+  const testing = () => runtimes.busy() || checkingProject() || encoder === 'testing' || render.busy();
   const monitor = gpuMonitor(abort.signal, opts.sampleGpu);
   const useMonitor = machineUseMonitor(abort.signal, opts.sampleUse);
   const controls = machineControl(opts.accountRoot);
@@ -446,15 +439,11 @@ export async function serve(
       coordination: () => coordination.awareness,
       workspaceFacts: (keys) => workspaces.facts(keys),
       scratchWorkspace: project.scratchWorkspace,
-      workspace: (id, signal, fromLead, expectedBase) =>
-        workspaces.acquire(id, signal, fromLead, expectedBase),
+      workspace: (id, signal, fromLead) => workspaces.acquire(id, signal, fromLead),
       db: project.db,
       cwd,
       available,
       hardware: (reserved) => hardware(reserved, reserved !== undefined).local,
-      workerPaused: () => !!activity().state.paused,
-      completedTask: (provider, assignment, elapsed) =>
-        main === workspace ? devices?.tasks.recordLocal(provider, assignment, elapsed) : undefined,
       autoTitles: () => autoTitles,
       autoSettle: () => autoSettle,
       projectOverview,
@@ -464,7 +453,6 @@ export async function serve(
       notify: broadcast,
       // A sent turn starts at once. Only a running hardware test holds it back.
       blocked: () => (testing() ? 'Checking machine hardware' : null),
-      peerBlocked: (n) => gate.evaluate(host, liveCount() - engine.liveCount + n),
       connected: (p, id) => profiles.connected(p, id),
       spentAccounts,
       drainage: () => {
@@ -641,145 +629,12 @@ export async function serve(
       }),
   );
   phoneUpdate = phones.update;
-  const pool = openMachinePool(opts.accountRoot);
-  // Explicit allowlist only. Reports never include hostnames, paths, account data,
-  // prompts, provider state or the inventory probe's free-form diagnostic messages.
-  const report = () => {
-    const { local, cards, runtime } = hardware();
-    return {
-      capabilities: {
-        os: (specs?.os || host.platform).slice(0, 64),
-        arch: (specs?.arch || process.arch).slice(0, 32),
-        logicalCores: specs?.logicalCores ?? host.cores,
-        memoryBytes: host.memoryTotal,
-        gpus: (specs?.gpus ?? [])
-          .slice(0, 16)
-          .map(({ name, vramBytes }) => ({ name: name.slice(0, 128), vramBytes })),
-        ...(!trialBusy() ? render.report() : {}),
-        encoders: encoder && encoder !== 'testing' && encoder.status === 'verified' ? encoder.verified : [],
-      },
-      activity: {
-        sampledAt: host.sampledAt,
-        agents: local.agents,
-        taskGrant: engine.writeFailed ? undefined : devices?.tasks.grant(),
-        ...(runtime && { runtime }),
-        ...(local.gpuBusy && { gpuBusy: true }),
-        ...(local.onBattery !== null && { onBattery: local.onBattery }),
-        ...(cards.some(Boolean) && { gpuLoad: cards }),
-        cpuPercent: host.cpuPercent,
-        memoryAvailable: host.memoryAvailable,
-        diskTotal: host.diskTotal,
-        diskAvailable: host.diskAvailable,
-      },
-    };
-  };
-  function pairing(root: string) {
-    const link = openDeviceLink(root, opts.wakeOptions);
-    try {
-      const sync = openDeviceSync(root, link, report, cwd);
-      const tasks = link.tasks({
-        workspaceBase: (id) => workspaces.view(id)?.base,
-        local: () => hardware(false, true).local,
-        preferFaster: () => activity().state.limits.preferFaster,
-        workerPaused: () => !!activity().state.paused,
-        offerChecks: () => {
-          const gpuLimits = cardLimits(activity().state.limits);
-          const projectRuntime = hardware(false, true).projectCheck?.runtime;
-          return { ...(gpuLimits && { gpuLimits }), ...(projectRuntime && { projectRuntime }) };
-        },
-        permission: () => permission,
-        cwd,
-        engine,
-        folder: () => sync.status().folder,
-        pool: () => pool.machines(),
-        blocked: () => closed || draining || engine.writeFailed || testing() || workspaces.busy,
-        notify: () => {
-          broadcast();
-          void sync.tick();
-        },
-      });
-      const snippets = link.snippets(
-        () => sync.status().folder,
-        cwd,
-        () => testing() || !!admission(host, liveCount(), limit),
-      );
-      const trials = link.trials(
-        () => sync.status().folder,
-        cwd,
-        () =>
-          draining ||
-          closed ||
-          runtimes.busy() ||
-          checkingProject() ||
-          encoder === 'testing' ||
-          render.busy() ||
-          workspacesBusy() ||
-          snippets.busy() ||
-          liveCount() > 0 ||
-          !!gate.evaluate(host, 0),
-        render.codec,
-        broadcast,
-        { predict: render.predict },
-      );
-      trialBusy = trials.busy;
-      const checks = setInterval(() => snippets.tick(), 800);
-      const timer = setInterval(() => void sync.tick(), 8000);
-      void sync.tick();
-      return {
-        deviceId: link.deviceId,
-        wol: link.wol,
-        publish: () => void sync.tick(),
-        tasks,
-        snippets,
-        trials,
-        synced: () => !!sync.status().folder,
-        request(body: unknown) {
-          if (!body || typeof body !== 'object' || !('kind' in body)) throw Error();
-          const configure = body.kind === 'sync';
-          if (configure) {
-            if (!('folder' in body) || typeof body.folder !== 'string') throw Error();
-            sync.configure(body.folder);
-          }
-          const state = link.request(configure ? { kind: 'state' } : body);
-          if (configure || body.kind === 'leave' || body.kind === 'revoke') {
-            if (configure || (body.kind === 'revoke' && 'id' in body && body.id === tasks.state()?.peer))
-              tasks.cancel();
-            snippets.reset();
-            trials.reset();
-          }
-          if (configure || body.kind === 'approve' || body.kind === 'join') void sync.tick();
-          if (body.kind !== 'state') broadcast();
-          return { ...state, sync: sync.status() };
-        },
-        async close() {
-          clearInterval(timer);
-          clearInterval(checks);
-          snippets.reset();
-          sync.close();
-          await tasks.close();
-          await trials.close();
-          link.close();
-        },
-      };
-    } catch (error) {
-      link.close();
-      throw error;
-    }
-  }
-  let devices: ReturnType<typeof pairing> | undefined;
-  if (opts.accountRoot) {
-    try {
-      devices = pairing(opts.accountRoot);
-    } catch {
-      /* Local work stays available if trust storage fails. */
-    }
-  }
   const benchmarkBlock = () =>
     draining || closed
       ? 'Update pending'
       : testing()
         ? 'A hardware test is already running.'
-        : workspacesBusy() || devices?.snippets.busy() || liveCount() > 0
+        : workspacesBusy() || liveCount() > 0
           ? 'Wait for active work to finish.'
           : admission(host, 0, limit);
   let extensions: ReturnType<typeof extensionService> | undefined;
@@ -933,7 +788,6 @@ export async function serve(
   }
   function updateStatus(): NonNullable<Snapshot['service']>['update'] {
     if (![...open.values()].every((w) => w.engine.readyToRestart)) return;
-    if (devices?.tasks.busy()) return 'paired';
     if (workspacesBusy() || library?.writing() || activeMoves) return 'workspace';
     if (testing()) return 'hardware';
     return 'ready';
@@ -950,7 +804,6 @@ export async function serve(
     scope: z.uuid().optional(),
     target: z.string().max(32768).optional(),
   });
-  let uploading = false;
   const createSession = () => {
     const token = randomBytes(32).toString('hex');
     sessions.add(token);
@@ -999,71 +852,6 @@ export async function serve(
         return await web.page(path.split('?')[0], opts.webRoot, res, send);
       }
       const session = req.headers.cookie?.match(/(?:^|; )hive=([a-f0-9]{64})(?:;|$)/)?.[1];
-      const batchUpload = path === '/api/render-batch/source';
-      if (req.method === 'POST' && (batchUpload || path === '/api/render-trial/source')) {
-        if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
-        if (req.headers.origin !== origin || req.headers['content-type'] !== 'video/mp4')
-          return send(403, 'Invalid upload');
-        const bytes = Number(req.headers['content-length']);
-        const sizes = req.headers['x-hive-sizes'];
-        if (batchUpload && (typeof sizes !== 'string' || !/^[1-9]\d{0,7}(,[1-9]\d{0,7}){0,4}$/.test(sizes)))
-          return send(400, 'Choose up to five MP4s.');
-        const lengths = batchUpload ? String(sizes).split(',').map(Number) : [bytes];
-        if (
-          !Number.isSafeInteger(bytes) ||
-          lengths.some((n) => n < 1 || n > 10 * 1024 * 1024) ||
-          lengths.reduce((a, b) => a + b, 0) !== bytes
-        )
-          return send(413, 'Choose MP4s up to 10 MiB each.');
-        const peer = req.headers['x-hive-peer'];
-        if (!batchUpload && (typeof peer !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(peer)))
-          return send(400, 'Invalid peer.');
-        if (
-          !devices ||
-          devices.trials.state() ||
-          uploading ||
-          draining ||
-          closed ||
-          testing() ||
-          (batchUpload && devices.trials.batches.state().record)
-        )
-          return send(409, 'Wait for the machine to be ready.');
-        uploading = true;
-        const uploadDeadline = setTimeout(() => req.destroy(), 30_000);
-        try {
-          const chunks: Buffer[] = [];
-          let total = 0;
-          for await (const part of req) {
-            total += part.length;
-            if (total > bytes) return send(413, 'Invalid upload size.');
-            chunks.push(part);
-          }
-          if (total !== bytes || closed || draining || !sessions.has(session))
-            return send(409, 'Upload interrupted.');
-          const data = Buffer.concat(chunks);
-          if (batchUpload) {
-            let offset = 0;
-            devices.trials.batches.create(
-              lengths.map((n) => {
-                const start = offset;
-                offset += n;
-                return data.subarray(start, offset);
-              }),
-            );
-          } else devices.trials.request({ kind: 'send', peer }, data);
-          return send(202, true);
-        } catch {
-          return send(
-            409,
-            batchUpload
-              ? 'Check disk space and wait for active work to finish.'
-              : 'Check pairing, sync and available capacity.',
-          );
-        } finally {
-          clearTimeout(uploadDeadline);
-          uploading = false;
-        }
-      }
       // Copies and bundles can be large, so these read their own bodies, with their own limits.
       if (path.startsWith(libraryPrefix)) {
         if (route) return send(404, 'Not found');
@@ -1236,9 +1024,7 @@ export async function serve(
         ].includes(path) ||
           path.startsWith('/api/personal/') ||
           (path === '/api/workspaces' &&
-            !(body && typeof body === 'object' && 'kind' in body && body.kind === 'list')) ||
-          (path === '/api/task-handoff' &&
-            !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop')))
+            !(body && typeof body === 'object' && 'kind' in body && body.kind === 'list')))
       )
         return send(503, writeError);
       // For the owner's own terminal on this computer. Pages show names instead.
@@ -1278,47 +1064,6 @@ export async function serve(
         if (!image) return send(404, 'Image not found');
         res.setHeader('Content-Type', file.type);
         res.end(file.data);
-        return;
-      }
-      if (req.method === 'POST' && (path === '/api/render-trial' || path === '/api/render-batch')) {
-        if (!devices || closed) return send(409, 'Pair two machines first.');
-        if (draining && !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop'))
-          return send(409, 'Update pending.');
-        try {
-          if (path === '/api/render-batch') devices.trials.batches.request(body);
-          else devices.trials.request(body);
-          return send(202, true);
-        } catch {
-          return send(409, 'Check pairing, shared folder, machine capacity and trial details.');
-        }
-      }
-      const reportPath = /^\/api\/render-batch\/([0-9a-f-]{36})\/report\.json$/.exec(path);
-      if (req.method === 'GET' && reportPath) {
-        const record = devices?.trials.batches.state().record;
-        if (!record || record.id !== reportPath[1] || !record.items.some((item) => item.result))
-          return send(404, 'Report unavailable.');
-        res.setHeader(
-          'Content-Disposition',
-          'attachment; filename="Hive-' + record.id.slice(0, 8) + '.json"',
-        );
-        return send(200, { format: 'Hive video batch v1', ...record });
-      }
-      const output = /^\/api\/render-trial\/([0-9a-f-]{36})\/(local|remote)\.mp4$/.exec(path);
-      const clip = /^\/api\/render-batch\/([0-9a-f-]{36})\/([0-4])\.mp4$/.exec(path);
-      if (req.method === 'GET' && (output || clip)) {
-        const file = clip
-          ? devices?.trials.batches.output(clip[1], Number(clip[2]))
-          : devices?.trials.output(output![1], output![2] === 'remote' ? 'remote' : 'local');
-        const name = clip
-          ? 'clip-' + (Number(clip[2]) + 1) + '-' + clip[1].slice(0, 8)
-          : output![2] + '-' + output![1].slice(0, 8);
-        if (!file) return send(404, 'Video unavailable.');
-        res.writeHead(200, {
-          'Content-Type': 'video/mp4',
-          'Content-Length': file.length,
-          'Content-Disposition': 'attachment; filename="Hive-' + name + '.mp4"',
-        });
-        res.end(file);
         return;
       }
       if (req.method === 'GET' && path.split('?')[0] === '/api/changes') {
@@ -1374,38 +1119,8 @@ export async function serve(
         if (result === 'invalid') return send(400, 'Check your machine limits.');
         if (result === 'stale') return send(409, 'Machine limits changed. Review the current settings.');
         if (result === 'storage') return send(503, 'Could not save machine limits.');
-        devices?.publish();
         broadcast();
         return send(200, true);
-      }
-      if (req.method === 'POST' && path === '/api/peer-wake') {
-        if (draining || closed || !devices?.wol) return send(409, 'Wake-on-LAN is unavailable.');
-        const id = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
-        const action = z
-          .union([
-            z.strictObject({ kind: z.literal('set'), id, mac: z.string().trim().max(17) }),
-            z.strictObject({ kind: z.enum(['forget', 'wake']), id }),
-          ])
-          .safeParse(body);
-        if (!action.success) return send(400, 'Check the computer and MAC address.');
-        const req = action.data;
-        try {
-          if (req.kind === 'set') devices.wol.set(req.id, req.mac);
-          else if (req.kind === 'forget') devices.wol.forget(req.id);
-          else await devices.wol.wake(req.id);
-          broadcast();
-          return send(200, true);
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : '';
-          return send(
-            409,
-            /^(Choose a trusted|Enter a valid unicast|A wake request|Set up Wake-on-LAN|Wait a minute|Wake-on-LAN requires|Could not send the wake)/.test(
-              msg,
-            )
-              ? msg
-              : 'Wake-on-LAN is unavailable.',
-          );
-        }
       }
       if (req.method === 'POST' && path === '/api/concurrency') {
         if (draining || closed) return send(409, 'Update pending');
@@ -1520,64 +1235,6 @@ export async function serve(
           return send(409, 'Workspace action unavailable. Refresh and preview before cleanup.');
         }
       }
-      if (req.method === 'POST' && path === '/api/task-handoff') {
-        const requestedScope = req.headers['x-hive-workspace'];
-        if (requestedScope !== undefined && requestedScope !== workspaceScope)
-          return send(409, 'This project changed. Reopen the current workspace.');
-        if (
-          !devices ||
-          !primary ||
-          closed ||
-          (draining && !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop'))
-        )
-          return send(409, 'Machine handoff unavailable.');
-        try {
-          if (body && typeof body === 'object' && 'kind' in body && body.kind === 'allow') {
-            if (
-              !('provider' in body) ||
-              (body.provider !== 'demo' &&
-                !profiles
-                  .list()
-                  .some(
-                    (a) =>
-                      a.connected &&
-                      a.provider === body.provider &&
-                      'accountId' in body &&
-                      a.id === body.accountId,
-                  ))
-            )
-              return send(409, 'Choose a connected worker account.');
-          }
-          return send(200, await devices.tasks.request(body));
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : '';
-          return send(
-            409,
-            /^(?:Open the same clean Git revision|Check the grant|Check that both computers|Another handoff|Task changed|Placement changed|Review the previous task|Wait for active handoffs|The task changed|Cannot verify the project task ledger|The original reply is unavailable|The Swarm round changed|The isolated lead|This round cannot accept)/.test(
-              msg,
-            )
-              ? msg
-              : 'Check the paired computer, clean project, account and hardware.',
-          );
-        }
-      }
-      if (req.method === 'POST' && path === '/api/snippet') {
-        if (!devices || draining || closed) return send(409, 'Review unavailable.');
-        try {
-          return send(200, devices.snippets.request(body));
-        } catch {
-          return send(409, 'Check the pairing, shared folder, machine capacity and input.');
-        }
-      }
-      if (req.method === 'POST' && path === '/api/pairing') {
-        if (!devices) return send(503, 'Machine pairing unavailable.');
-        if (draining) return send(409, 'Update pending');
-        try {
-          return send(200, devices.request(body));
-        } catch {
-          return send(409, 'Could not complete this pairing step.');
-        }
-      }
       if (req.method === 'POST' && path === '/api/accounts') {
         try {
           return send(
@@ -1606,8 +1263,7 @@ export async function serve(
           return send(409, 'Open a trusted project to check its Python environment.');
         const block = benchmarkBlock() ?? gate.evaluate(host, 0);
         if (block) return send(409, block);
-        if (inventoryStatus !== 'ready' || devices?.tasks.busy() || uploading)
-          return send(409, 'Wait for hardware discovery or paired work to finish.');
+        if (inventoryStatus !== 'ready') return send(409, 'Wait for hardware discovery to finish.');
         const { local, cards } = hardware();
         if (local.onBattery) return send(409, 'Connect this computer to power before testing.');
         if (local.gpuBusy || cards.some((c) => c && (c.utilization >= 0.9 || c.freeBytes < 256 * 1024 ** 2)))
@@ -1657,14 +1313,6 @@ export async function serve(
           req.headers[focusHeader],
           engine.list,
         );
-        const uncertain = (primary && devices?.tasks.uncertainTasks()) || [];
-        const held = new Set(uncertain.map((r) => r.worker));
-        const machines = pool.machines().map((machine) => {
-          if (!held.has(machine.id) || !machine.activity?.taskGrant) return machine;
-          const activity = { ...machine.activity };
-          delete activity.taskGrant;
-          return { ...machine, activity };
-        });
         return send(200, {
           revision: engine.revision,
           service: {
@@ -1682,27 +1330,10 @@ export async function serve(
             engine.writeFailed || draining || testing() || !!activity().state.paused,
           ),
           usage: engine.usage,
-          machines,
-          ...(devices?.wol && {
-            wakeConfigured: devices.wol.configuredInPool(machines),
-          }),
           hardware: hardware(),
-          handoff:
-            primary && devices && (devices.synced() || devices.tasks.state() || uncertain.length)
-              ? {
-                  deviceId: devices.deviceId,
-                  state: devices.tasks.state(),
-                  ...(uncertain.length && { uncertain }),
-                  receiptOnly: devices.tasks.receiptOnly(),
-                  placement: devices.tasks.previewPlacement(machines),
-                }
-              : undefined,
           host,
           encoder,
           render: render.state(benchmarkBlock()),
-          trial: devices?.trials.state(),
-          batch: devices?.trials.batches.state(),
-          trialReady: !!devices?.synced(),
           specs,
           inventoryStatus,
           threads: engine.snapshotThreads(since, include),
@@ -1784,10 +1415,8 @@ export async function serve(
       http.listen(opts.port, '127.0.0.1', resolve);
     });
   } catch (e) {
-    await devices?.close();
     await useMonitor.close();
     await phones.close();
-    pool.close();
     await render.close();
     await closeWorkspaces();
     moves?.close();
@@ -1915,9 +1544,6 @@ export async function serve(
       if (value) {
         runtimes.cancel();
         for (const w of open.values()) w.projectRuntimes.cancel();
-        if (devices?.tasks.state()?.phase !== 'running') devices?.tasks.cancel();
-        devices?.snippets.reset();
-        devices?.trials.cancel();
       }
       draining = value;
       if (value) phones.stopVoice();
@@ -1926,12 +1552,7 @@ export async function serve(
     },
     readyToRestart,
     hasWork: () =>
-      testing() ||
-      activeMoves > 0 ||
-      !!library?.writing() ||
-      !!devices?.tasks.busy() ||
-      !!devices?.snippets.busy() ||
-      [...open.values()].some((w) => w.hasWork()),
+      testing() || activeMoves > 0 || !!library?.writing() || [...open.values()].some((w) => w.hasWork()),
     /** Save unfinished turns and stop. The next start resumes them, as after a desktop update. */
     async suspend() {
       this.setDraining(true);
@@ -1961,7 +1582,6 @@ export async function serve(
           throw error;
         }
       }
-      devices?.tasks.cancel();
       // A service stop is unavoidable. Save each healthy project even if a
       // different database failed before or during shutdown. Only the failed
       // project's turns should come back as interrupted.
@@ -1979,8 +1599,6 @@ export async function serve(
       abort.abort();
       await phones.close();
       profiles.close();
-      const closingDevices = devices?.close();
-      pool.close();
       clearInterval(timer);
       clearInterval(meter);
       clearTimeout(firstSweep);
@@ -1994,7 +1612,6 @@ export async function serve(
         render.close(),
         runtimes.close(),
         useMonitor.close(),
-        closingDevices,
       ]);
       moves?.close();
       await library?.close();

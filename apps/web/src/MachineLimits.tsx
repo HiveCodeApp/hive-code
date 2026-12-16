@@ -13,10 +13,9 @@ const fields = {
   maxGpuPercent: ['GPU load limit', '%'],
   minGpuFreeMiB: ['Minimum free GPU memory', 'MiB'],
   batteryFloor: ['Battery floor', '%'],
-  workerIdleMinutes: ['Worker idle time', 'min'],
 } as const;
 type Field = keyof typeof fields;
-type Values = Record<Field, number | ''> & Pick<Limits, 'preferFaster'>;
+type Values = Record<Field, number | ''>;
 type Draft = { previous: Limits; values: Values };
 
 function matches(values: Values, limits: Limits) {
@@ -30,7 +29,7 @@ export function MachineLimits({ state, online }: { state: Snapshot; online: bool
   const [error, setError] = useState('');
   const hardware = state.hardware;
   if (!hardware?.control) return null;
-  const { limits, batteryPercent, idleSupported, paused, damaged } = hardware.control;
+  const { limits, batteryPercent, paused, damaged } = hardware.control;
   const { onBattery, gpuPause } = hardware.local;
   const { previous, values } = draft ?? { previous: limits, values: limits };
   const dirty = !matches(values, limits);
@@ -45,13 +44,6 @@ export function MachineLimits({ state, online }: { state: Snapshot; online: bool
   const power = onBattery === null ? 'Power unknown' : onBattery ? 'On battery' : 'Plugged in';
   const charge =
     batteryPercent !== null ? ' · ' + batteryPercent + '%' : onBattery ? ' · Charge unknown' : '';
-  const idle = !idleSupported
-    ? 'Idle signal unavailable'
-    : paused === 'interactive'
-      ? 'Waiting for idle time'
-      : limits.workerIdleMinutes && !paused
-        ? 'Idle time met'
-        : 'Idle detection available';
 
   function feedback() {
     if (!online) return 'Offline';
@@ -133,9 +125,7 @@ export function MachineLimits({ state, online }: { state: Snapshot; online: bool
       }}
     >
       <div className="team-collapse" hidden={!damaged} inert={!damaged}>
-        <div role="alert">
-          Hive couldn’t read your limits. Review and save them to resume new GPU and incoming paired tasks.
-        </div>
+        <div role="alert">Hive couldn’t read your limits. Review and save them to resume new GPU tasks.</div>
       </div>
       <div className="setting">
         <div className="limit-cards">
@@ -153,45 +143,11 @@ export function MachineLimits({ state, online }: { state: Snapshot; online: bool
       <div className="setting">
         {field('batteryFloor', 'limit-battery', power + charge)}
         <p id="limit-battery">
-          Pause new GPU and incoming tasks at or below this charge or when power is unknown. Set 0 to disable.
+          Pause new GPU tasks at or below this charge or when power is unknown. Set 0 to disable.
         </p>
         <div className="team-collapse" hidden={paused !== 'battery'}>
-          <small>New GPU and incoming paired tasks are on hold.</small>
+          <small>New GPU tasks are on hold.</small>
         </div>
-      </div>
-      <div className="setting">
-        {field('workerIdleMinutes', 'limit-idle', idle)}
-        <p id="limit-idle">
-          Wait 1–{machineLimitsSchema.shape.workerIdleMinutes.maxValue} idle minutes before accepting paired
-          tasks, or set 0 for no delay.
-        </p>
-        <div className="team-collapse" hidden={damaged || paused !== 'unknown'}>
-          <small>Paired tasks must wait until Hive can read idle time.</small>
-        </div>
-      </div>
-      <div className="setting thread-default">
-        <div className="setting-line">
-          <b>Prefer faster workers</b>
-          <div
-            className="segments"
-            role="group"
-            aria-label="Prefer faster workers"
-            aria-describedby="limit-faster"
-          >
-            {[true, false].map((enabled) => (
-              <button
-                type="button"
-                key={String(enabled)}
-                aria-pressed={values.preferFaster === enabled}
-                disabled={disabled}
-                onClick={() => edit({ ...values, preferFaster: enabled })}
-              >
-                {enabled ? 'On' : 'Off'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p id="limit-faster">Use an enabled worker if similar tasks ran faster there, including transfers.</p>
       </div>
       <div className="team-collapse" hidden={!stale} inert={!stale}>
         <div role="alert">
