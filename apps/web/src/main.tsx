@@ -101,6 +101,7 @@ import {
   Folder,
   GitBranch,
   GitFork,
+  Hourglass,
   Menu,
   Mic,
   Monitor,
@@ -1539,6 +1540,19 @@ function App() {
       ? quotaReset(t, state.usage, Date.now())
       : undefined;
   const waitingFor = t?.waitFor && state.threads.find((other) => other.id === t.waitFor);
+  const resumeButton = t &&
+    !activeThread &&
+    t.status !== 'idle' &&
+    t.status !== 'stopped' &&
+    !t.lastFailed && (
+      <button
+        className={t.waitFor ? 'gold' : undefined}
+        disabled={!online || pending || needsAccount}
+        onClick={() => send({ kind: 'resume', id: t.id })}
+      >
+        {t.waitFor ? 'Continue now' : 'Resume'}
+      </button>
+    );
   const teamLead =
     t?.swarmWorker && t.parent ? state.threads.find((lead) => lead.id === t.parent) : undefined;
   const pastAssignment =
@@ -2451,8 +2465,25 @@ function App() {
                 team
                 done={() => reviewComplete('team:' + selected)}
               />
+              <ChatNotice icon={Hourglass}>
+                {canCompose && t?.waitFor && editorThread === selected && (
+                  <div role="status" className="thread-wait" key={t.id}>
+                    {waitingFor ? (
+                      <span>
+                        Waiting for
+                        <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
+                          <RuntimeText text={waitingFor.title} />
+                        </button>
+                      </span>
+                    ) : (
+                      <RuntimeText text={t.reason || 'Waiting for another thread'} />
+                    )}
+                    {resumeButton}
+                  </div>
+                )}
+              </ChatNotice>
               <ChatNotice timerKey={t?.reason && t.id + t.reason} dismissLabel="Dismiss thread notice">
-                {canCompose && t?.reason && t.status !== 'queued' && !waitingFor && (
+                {canCompose && t?.reason && t.status !== 'queued' && !t.waitFor && (
                   <div role="status">
                     <RuntimeText text={t.reason} />
                   </div>
@@ -2972,15 +3003,8 @@ function App() {
                               className="thread-worktree"
                               data-tip="This thread edits its own Git worktree. Its changes stay separate from the project folder until you integrate them."
                             >
-                              <GitFork size={14} /> Own worktree
-                            </span>
-                          )}
-                          {waitingFor && (
-                            <span className="thread-wait" role="status">
-                              Waiting for{' '}
-                              <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
-                                {waitingFor.title}
-                              </button>
+                              <GitFork size={14} />
+                              <span>Own worktree</span>
                             </span>
                           )}
                           {t.status === 'sleeping' && !t.waitFor && (
@@ -3014,14 +3038,7 @@ function App() {
                                   <RefreshCw size={14} />
                                 </button>
                               )}
-                              {t.status !== 'idle' && t.status !== 'stopped' && !t.lastFailed && (
-                                <button
-                                  disabled={!online || pending || needsAccount}
-                                  onClick={() => send({ kind: 'resume', id: t.id })}
-                                >
-                                  {t.waitFor ? 'Continue now' : 'Resume'}
-                                </button>
-                              )}
+                              {!t.waitFor && resumeButton}
                               {resetAt && (
                                 <button
                                   disabled={!online || pending}

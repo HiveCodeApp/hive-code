@@ -55,7 +55,7 @@ HIVE_WAIT: 1a2b3c4d
 
 The code is the other thread's code from the board. Hive then:
 
-1. Puts the thread to sleep and shows **Waiting for “…” to finish**. The thread keeps its session.
+1. Puts the thread to sleep and shows a **Waiting for** notice in the upper-left corner of the chat. Select the name in the notice to open the other thread. The waiting thread keeps its session.
 2. Continues it automatically when the other thread stops working: it finished, failed, was stopped, was paused by you, or was removed. The continuation says what happened and carries a fresh board.
 3. Shows the continuation as a system line in the chat. It is not recorded as a message from you.
 
