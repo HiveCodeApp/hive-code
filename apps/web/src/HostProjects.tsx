@@ -30,7 +30,11 @@ export async function changeProject(action: HostProjectRequest) {
     if (!confirm('Closing this project stops its agents and queued work. Close it anyway?')) return false;
     response = await post({ ...action, force: true });
   }
-  if (!response.ok) throw Error();
+  if (!response.ok) {
+    // The host explains a refusal in plain words, such as a missing folder.
+    const reason: unknown = await response.json().catch(() => undefined);
+    throw Error(typeof reason === 'string' ? reason : '');
+  }
   if (action.kind !== 'close') return ((await response.json()) as { id: string }).id;
 }
 
@@ -79,11 +83,12 @@ export function HostPicker({
           return visitProject(host.projects.find((p) => p.open && !p.current)?.id);
       }
       await refresh();
-    } catch {
+    } catch (error) {
       fail(
-        action.kind === 'close'
-          ? 'Could not close this project. Try again.'
-          : 'Could not open this project. Check the folder or repository and try again.',
+        (error instanceof Error && !(error instanceof TypeError) && error.message) ||
+          (action.kind === 'close'
+            ? 'Could not close this project. Try again.'
+            : 'Could not open this project. Check the folder or repository and try again.'),
       );
     } finally {
       setBusy('');

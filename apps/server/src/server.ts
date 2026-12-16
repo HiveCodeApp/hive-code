@@ -754,7 +754,8 @@ export async function serve(
     try {
       if (req.method === 'GET' && !path.startsWith('/api/')) {
         if (!web) return send(404, 'This Hive host serves the API only.');
-        return await web.page(path, opts.webRoot, res, send);
+        // `/?project=…` picks the tab's project. The page reads it, not the server.
+        return await web.page(path.split('?')[0], opts.webRoot, res, send);
       }
       const session = req.headers.cookie?.match(/(?:^|; )hive=([a-f0-9]{64})(?:;|$)/)?.[1];
       const batchUpload = path === '/api/render-batch/source';
@@ -866,8 +867,11 @@ export async function serve(
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
       const target = route ? open.get(route.project) : main;
       // A tab whose project has closed still needs this list to move on.
-      if (path === '/api/host-projects' && catalog) {
-        if (req.method === 'GET') return send(200, hostProjects(target?.id ?? ''));
+      if (path.split('?')[0] === '/api/host-projects' && catalog) {
+        if (req.method === 'GET') {
+          const tab = route?.project ?? new URL(path, origin).searchParams.get('project');
+          return send(200, hostProjects(tab ?? main!.id));
+        }
         if (req.method !== 'POST') return send(405, 'Read or change projects.');
         const parsed = hostProjectRequest.safeParse(body);
         if (!parsed.success) return send(400, 'Check the project name, repository or folder.');

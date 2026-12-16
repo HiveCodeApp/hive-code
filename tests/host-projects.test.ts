@@ -267,7 +267,15 @@ test('closing a project asks first, stops only its work and needs an open projec
   ]);
   assert.equal((await host.call(beta, 'state')).status, 404);
   // A tab left in the closed project can still find its way out.
-  assert.equal((await host.call(beta, 'host-projects')).status, 200);
+  for (const list of [
+    await host.call(beta, 'host-projects'),
+    await host.call(undefined, 'host-projects?project=' + beta),
+  ]) {
+    assert.equal(list.status, 200);
+    assert.ok(list.body.projects.every((p: { current: boolean; open: boolean }) => !(p.current && p.open)));
+  }
+  const page = await fetch(host.app.origin + '/?project=' + beta);
+  assert.doesNotMatch(await page.text(), /Not found/);
   // Opening twice at once must not open its database twice.
   const opened = await Promise.all([change({ kind: 'open', id: beta }), change({ kind: 'open', id: beta })]);
   assert.deepEqual(
