@@ -135,7 +135,7 @@ export function useChatMoves(list: Computers | undefined, fail: (message: string
         <div className="copy-confirm">
           <p>Continue from the copy saved on {new Date(confirmation.at).toLocaleString()}?</p>
           <p>
-            Newer work on {confirmation.name} isn’t included, and Hive keeps it on a separate branch when{' '}
+            Newer work on {confirmation.name} isn’t included, and Hive keeps it in a separate chat when{' '}
             {confirmation.name} is back.
           </p>
           <div className="computer-actions">

@@ -76,7 +76,7 @@ export function computer(root: string, name: string) {
       return cookie;
     },
     /** With `hold`, a turn lasts until the test finishes it. */
-    async start({ hold = false, busyMs = 15000 } = {}) {
+    async start({ hold = false, busyMs = 15000, patienceMs = 60000 } = {}) {
       const project = home.project();
       app = await serve({
         ...project,
@@ -87,6 +87,7 @@ export function computer(root: string, name: string) {
         available: ['demo'],
         accountRoot: home.root,
         library: { settleMs: 50, busyMs },
+        moves: { patienceMs },
         sampleHost: () => syntheticSample(),
         sampleGpu: async () => [],
         discover: async () => {

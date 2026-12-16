@@ -25,7 +25,7 @@ To move a chat and its agents, right-click the chat or open **Thread actions** i
 
 Each chat lists the computer that runs it. Select a chat to open it there. While that computer is offline, you can read the last saved copy. If you lose the connection during a turn, work continues on the server and Hive tries to reconnect. The project filter groups chats from the same GitHub repository.
 
-In a saved copy, choose **Open on** followed by the computer’s name to return to the live chat, or **Continue here** to move it. If the computer is offline, check the saved time before confirming. Newer work stays on a separate branch when the other computer returns.
+In a saved copy, choose **Open on** followed by the computer’s name to return to the live chat, or **Continue here** to move it. If the computer is offline, check the saved time before confirming. When the other computer returns, Hive keeps its newer work there as a separate chat.
 
 To connect an account on another computer, switch to it, open **Settings → Accounts & models → Accounts**, select the account and choose **Sign in**. Follow the prompts in the terminal.
 

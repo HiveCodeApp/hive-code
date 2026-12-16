@@ -82,7 +82,12 @@ type Own = {
   /** Read during a turn. Only such a copy waits before the next one. */
   busy?: boolean;
 };
-type Owner = { epoch: number; released: string | null };
+type Owner = {
+  epoch: number;
+  released: string | null;
+  /** The copy this host made itself ready to take over. Null when it isn't. */
+  ready: string | null;
+};
 type Held = {
   id: string;
   host: string;
@@ -154,7 +159,8 @@ function openDatabase(root: string) {
         BEGIN IMMEDIATE;
         -- Who may run a chat. A row with another host in released is final until a higher epoch.
         CREATE TABLE owners(
-          thread TEXT PRIMARY KEY, epoch INTEGER NOT NULL, released TEXT, at INTEGER NOT NULL) STRICT;
+          thread TEXT PRIMARY KEY, epoch INTEGER NOT NULL, released TEXT, at INTEGER NOT NULL,
+          ready TEXT) STRICT;
         CREATE TABLE kept(project TEXT PRIMARY KEY) STRICT;
         -- What this host last read of its own chats, so a restart doesn't read them again.
         CREATE TABLE sources(project TEXT PRIMARY KEY, stamp TEXT NOT NULL) STRICT;
@@ -222,6 +228,7 @@ export function openLibrary(options: Options) {
     owners.set(String(row.thread), {
       epoch: Number(row.epoch),
       released: row.released === null ? null : String(row.released),
+      ready: row.ready === null ? null : String(row.ready),
     });
   const kept = new Set(
     db
@@ -291,11 +298,12 @@ export function openLibrary(options: Options) {
   function record(thread: string, owner: Owner) {
     threadOf.parse(thread);
     if (!Number.isSafeInteger(owner.epoch) || owner.epoch < 0) throw Error('Invalid epoch');
-    db.prepare('INSERT OR REPLACE INTO owners VALUES(?, ?, ?, ?)').run(
+    db.prepare('INSERT OR REPLACE INTO owners VALUES(?, ?, ?, ?, ?)').run(
       thread,
       owner.epoch,
       owner.released,
       now(),
+      owner.ready,
     );
     owners.set(thread, owner);
   }
@@ -305,7 +313,7 @@ export function openLibrary(options: Options) {
     const other = away(thread);
     if (other?.host === toHost && other.epoch === epoch && owners.get(thread)?.released) return;
     if (epoch <= epochOf(thread)) throw Error('A chat only moves to a higher epoch');
-    record(thread, { epoch, released: toHost });
+    record(thread, { epoch, released: toHost, ready: null });
     options.stop?.(thread);
     options.changed?.();
   }
@@ -313,7 +321,7 @@ export function openLibrary(options: Options) {
   function claim(thread: string, epoch: number) {
     if (!away(thread) && owners.get(thread)?.epoch === epoch) return;
     if (epoch <= epochOf(thread)) throw Error('A chat only moves to a higher epoch');
-    record(thread, { epoch, released: null });
+    record(thread, { epoch, released: null, ready: null });
     touch();
   }
 
@@ -321,9 +329,9 @@ export function openLibrary(options: Options) {
    * This host is about to take the chat over from `from`, which still owns it. It
    * stays that way when the copy goes, which happens as soon as `from` lets go.
    */
-  function expect(thread: string, from: string, epoch: number) {
+  function expect(thread: string, from: string, epoch: number, hash: string | null) {
     if (epoch < epochOf(thread)) throw Error('A newer computer owns this chat');
-    record(thread, { epoch, released: hostId.parse(from) });
+    record(thread, { epoch, released: hostId.parse(from), ready: hash });
   }
 
   // ---------------------------------------------------------------------------
@@ -1270,6 +1278,8 @@ export function openLibrary(options: Options) {
     /** The other host that owns this chat, if one does. */
     away,
     expect,
+    /** The copy this host is ready to take over, if it is. */
+    ready: (thread: string) => owners.get(thread)?.ready ?? undefined,
     complete,
     bring,
     /** The project of one of this host's chats, also while that is closed. */
@@ -1277,6 +1287,9 @@ export function openLibrary(options: Options) {
       await refresh();
       return chats.get(thread)?.project;
     },
+    /** A project as other computers see it. */
+    describe: (project: string): SharedProject | undefined =>
+      sources().find((source) => source.id === project),
     nameOf: (other: string) => hosts.get(other)?.name,
     shared: (project: string) => !kept.has(project),
     checkpoint,

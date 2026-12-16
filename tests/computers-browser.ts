@@ -391,7 +391,7 @@ await ownerBrowser(async (page, origin, unlock) => {
     el.click();
   });
   const dialog = page.getByRole('dialog', { name: 'Continue from a copy?' });
-  await dialog.getByText(/separate branch/).waitFor();
+  await dialog.getByText(/separate chat/).waitFor();
   await shot(page, 'moves-midway', true);
   await shot(page, 'moves-confirm');
   await dialog.getByRole('button', { name: 'Continue here' }).click();

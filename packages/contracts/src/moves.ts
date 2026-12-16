@@ -14,7 +14,7 @@ export const moveRequest = z.strictObject({
   /**
    * Continue from the last copy because `from` can't be reached. The owner must
    * confirm this: work done there after that copy isn't in it. It isn't lost either.
-   * `from` keeps it on a separate branch when it comes back.
+   * `from` keeps it as a separate chat when it comes back.
    */
   fromCopy: z.literal(true).optional(),
 });

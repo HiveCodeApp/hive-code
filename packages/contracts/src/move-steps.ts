@@ -1,0 +1,52 @@
+import { z } from 'zod';
+import { hostProjectId } from './host-projects.ts';
+import { hostId } from './library.ts';
+
+// POST /api/move, between the desktop and one host. The desktop asks the two hosts
+// in turn, and each step can be repeated after a lost connection. `docs/computers.md`
+// describes the whole move.
+
+const thread = z.uuid().lowercase();
+const epoch = z.int().nonnegative();
+const name = z.string().trim().min(1).max(255);
+
+export const moveStep = z.discriminatedUnion('kind', [
+  // Stops the chat at a safe point, records its files and keeps it still for a few
+  // minutes. Asking again extends that. Answers with `HeldChat`.
+  z.strictObject({ kind: z.literal('hold'), thread }),
+  // The move ended early. The chat goes on where it was.
+  z.strictObject({ kind: z.literal('let-go'), thread }),
+  // From here only `to` may run it. Refused unless the chat is held.
+  z.strictObject({ kind: z.literal('release'), thread, to: hostId, epoch }),
+  // The new computer checks the copy, its files and the accounts, and gets everything
+  // ready. It can't run the chat yet.
+  z.strictObject({
+    kind: z.literal('prepare'),
+    thread,
+    from: hostId,
+    /** What `hold` answered. Absent when the owner continues from the last copy. */
+    held: z.strictObject({ epoch, checkpoint: z.string().max(64).optional() }).optional(),
+    project: hostProjectId,
+    /** The owner's names for both computers, for the line in the chat. */
+    fromName: name,
+    toName: name,
+    /** Names of the keys saved for the project on the old computer. Never values. */
+    keys: z.array(z.string().max(255)).max(1000).optional(),
+  }),
+  // The new computer owns the chat and goes on with it.
+  z.strictObject({ kind: z.literal('take'), thread, epoch }),
+  // The move ended before `release`, so what `prepare` made can go.
+  z.strictObject({ kind: z.literal('drop'), thread }),
+]);
+export type MoveStepRequest = z.infer<typeof moveStep>;
+
+export const heldChat = z.object({
+  host: hostId,
+  epoch,
+  title: z.string(),
+  checkpoint: z.string().optional(),
+  project: z.object({ id: hostProjectId, name: z.string(), repo: z.string().optional() }),
+  keys: z.array(z.string()),
+});
+export type HeldChat = z.infer<typeof heldChat>;
+export const preparedChat = z.object({ epoch });

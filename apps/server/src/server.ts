@@ -2,6 +2,9 @@ import { hostInfo } from './host-info.ts';
 import type { HostStatus } from '../../../packages/contracts/src/computers.ts';
 import type { HostCapacity } from '../../../packages/contracts/src/placement.ts';
 import { openLibrary } from './library.ts';
+import { accountMark } from './library-copies.ts';
+import { moveService } from './moves.ts';
+import { moveStep } from '../../../packages/contracts/src/move-steps.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -154,6 +157,8 @@ export async function serve(
     service?: boolean;
     /** Shorter waits for the chat library in offline tests. */
     library?: { busyMs?: number; settleMs?: number };
+    /** How long a chat waits for a desktop that went away in the middle of a move. */
+    moves?: { patienceMs?: number };
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -312,14 +317,42 @@ export async function serve(
       stop(thread) {
         for (const { engine } of open.values())
           if (engine.list.some((t) => (t.id === thread || t.parent === thread) && t.active))
-            try {
-              engine.command(randomUUID(), { kind: 'stop', id: thread });
-            } catch {
-              // This project is closing, which stops the turn as well.
-            }
+            // Holding keeps its unfinished turn and queue, so nothing the owner wrote is lost.
+            void engine.hold(thread).catch(() => {
+              try {
+                engine.command(randomUUID(), { kind: 'stop', id: thread });
+              } catch {
+                // This project is closing, which stops the turn as well.
+              }
+            });
       },
+      account(id) {
+        const account = profiles.list().find((a) => a.id === id);
+        return account?.email ? accountMark({ provider: account.provider, email: account.email }) : undefined;
+      },
+      arrived: (thread) => moves?.tidy(thread),
       ...opts.library,
     });
+  const moves = library
+    ? moveService({
+        library,
+        host: info.host,
+        signal: abort.signal,
+        available,
+        accounts: () => profiles.list().filter((a) => a.connected && !a.mismatch),
+        openProject: catalog && ((id) => openProject({ kind: 'open', id })),
+        open: () =>
+          [...open.values()].map((w) => ({
+            id: w.id,
+            cwd: w.cwd,
+            scratch: !!w.scratchWorkspace,
+            engine: w.engine,
+            workspaces: w.workspaces,
+            keys: w.secrets.names,
+          })),
+        ...opts.moves,
+      })
+    : undefined;
   // Everything that belongs to one project. Limits, accounts, measurements and
   // settings above are shared, so several projects never add up to more work
   // than this machine allows.
@@ -515,6 +548,7 @@ export async function serve(
   const mainId = opts.scratchWorkspace ? scratchProject : basename(opts.db, '.sqlite');
   main = openWorkspace(mainId, opts);
   open.set(mainId, main);
+  moves?.opened(main);
   const { cwd, engine, workspaces, hardware } = main;
   const phones = openPhones({
     root: opts.accountRoot,
@@ -691,7 +725,11 @@ export async function serve(
     const { id, project } = await catalog.resolve(request);
     return change(() => {
       if (closed || draining) throw new CatalogError('Update pending');
-      if (!open.has(id)) open.set(id, openWorkspace(id, project));
+      if (!open.has(id)) {
+        const opened = openWorkspace(id, project);
+        open.set(id, opened);
+        moves?.opened(opened);
+      }
       catalog.setOpen(id, true);
       broadcast();
       return { id };
@@ -993,6 +1031,12 @@ export async function serve(
       if (path === '/api/host-info' && req.method === 'GET')
         return info ? send(200, { ...info, ...counts() } satisfies HostStatus) : send(404, 'Not found');
       if (path === '/api/placement' && req.method === 'GET') return send(200, capacity());
+      if (path === '/api/move' && req.method === 'POST' && !route) {
+        const parsed = moveStep.safeParse(body);
+        if (!moves || !parsed.success) return send(400, 'Invalid move.');
+        if (draining || closed) return send(503, 'Update pending');
+        return send(200, await moves.act(parsed.data));
+      }
       const target = route ? open.get(route.project) : main;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {

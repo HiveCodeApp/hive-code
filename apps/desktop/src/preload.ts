@@ -15,6 +15,14 @@ function openChatLink(event: MouseEvent) {
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);
 
+// Before the page draws, so it opens in the theme the owner chose on the last computer.
+try {
+  for (const [key, value] of Object.entries(ipcRenderer.sendSync('hive:look') ?? {}))
+    if (typeof value === 'string') localStorage.setItem(key, value);
+} catch {
+  // A page without storage keeps the defaults.
+}
+
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
   ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
@@ -57,6 +65,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
     list: () => ipcRenderer.invoke('hive:computers'),
     act: (request) => ipcRenderer.invoke('hive:computers-act', request),
     start: (request) => ipcRenderer.invoke('hive:computers-start', request),
+    move: (request) => ipcRenderer.invoke('hive:computers-move', request),
     onChange: (listener) => {
       const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
       ipcRenderer.on('hive:computers-changed', receive);

@@ -31,6 +31,10 @@ import {
   type StartReply,
   type StartRequest,
 } from '../../../packages/contracts/src/placement.ts';
+import { z } from 'zod';
+import { forgetMoveRequest, moveRequest } from '../../../packages/contracts/src/moves.ts';
+import { MoveProblem, openMoves, type Moves } from './moves.ts';
+import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { placeChat } from './placement.ts';
 import { randomUUID } from 'node:crypto';
 import { shellEnvironment, projectShell } from './terminal-runtime.ts';
@@ -100,6 +104,17 @@ let dock: ReturnType<typeof terminalDock> | undefined;
 let arcade: ReturnType<typeof arcadeWindow> | undefined;
 let preferences: ReturnType<typeof background> | undefined;
 let computers: ComputerLinks | undefined;
+let moves: Moves | undefined;
+/** Every computer, with the chats on their way between them. */
+function computerList() {
+  const list = computers!.list();
+  const moving = moves?.list() ?? [];
+  return moving.length ? { ...list, moves: moving } : list;
+}
+const computersChanged = () => {
+  if (win && !win.isDestroyed() && !quitting && computers)
+    win.webContents.send('hive:computers-changed', computerList());
+};
 /** The session of this app's own window, for This PC and every gateway. */
 let windowSession = '';
 /** The owner clicked or typed, so Hive no longer changes computers by itself. */
@@ -216,6 +231,7 @@ async function quit(code = 0) {
   await updater?.close();
   try {
     await disposeDesktop();
+    await moves?.close();
     await computers?.close();
     await service?.close();
     projects?.close();
@@ -368,6 +384,61 @@ async function capacityOf(id: string): Promise<HostCapacity | undefined> {
   if (!service || !projects) return;
   return { ...service.capacity(), projects: projects.shared(service.library?.shared) };
 }
+const nameOf = (id: string) => computers?.list().computers.find((c) => c.id === id)?.name ?? '';
+/** Copies a project from GitHub to a computer that doesn't have it. */
+async function cloneOn(id: string, repo: string) {
+  if (id === thisComputer) throw new MoveProblem('Open ' + repo + ' on this PC first, then try again.');
+  const made = await askComputer(id, 'POST', '/api/host-projects', { kind: 'clone', repo }, 310000).catch(
+    () => undefined,
+  );
+  const project = hostProjectId.safeParse((made?.body as { id?: unknown } | undefined)?.id);
+  if (made?.status !== 200 || !project.success)
+    throw new MoveProblem(
+      nameOf(id) +
+        ' couldn’t copy this project from GitHub. Sign in to GitHub there, or open the project there.',
+    );
+  return project.data;
+}
+/** The same project on another computer, opened there. */
+async function projectOn(id: string, project: { id: string; name: string; repo?: string }) {
+  const there = await capacityOf(id).catch(() => undefined);
+  if (!there) throw new MoveProblem(nameOf(id) + ' isn’t connected.');
+  const found =
+    project.id === scratchProject
+      ? scratchProject
+      : there.projects.find((p) => p.repo && p.repo.toLowerCase() === project.repo?.toLowerCase())?.id;
+  if (!found && !project.repo)
+    throw new MoveProblem(
+      `${project.name} has no GitHub repository, so ${nameOf(id)} can’t get a copy of it.`,
+    );
+  const target = found ?? (await cloneOn(id, project.repo!));
+  if (id === thisComputer) {
+    const entry = projects?.threads(current).projects.find((p) => p.id.replace(/\.sqlite$/, '') === target);
+    if (!entry?.current) {
+      const opened = await openComputer(thisComputer, target);
+      if (!opened.ok) throw new MoveProblem(opened.reason);
+    }
+  } else {
+    const opened = await askComputer(id, 'POST', '/api/host-projects', { kind: 'open', id: target }, 60000);
+    if (opened?.status !== 200)
+      throw new MoveProblem(
+        typeof opened?.body === 'string' ? opened.body : 'The project couldn’t be opened there.',
+      );
+  }
+  return target;
+}
+/** What the window showed when the owner asked for a move, by chat. */
+const followed = new Map<string, string>();
+async function finishMove(move: { thread: string; to: string; project: string }) {
+  const asked = followed.get(move.thread);
+  followed.delete(move.thread);
+  for (const sync of syncs.values()) sync.poke();
+  const url = win && !win.isDestroyed() ? win.webContents.getURL() : undefined;
+  // Follow the chat only when the owner is still looking at it, or asked for it here and waited.
+  const shown = url?.includes('#' + move.thread);
+  if (shown || (url && url === asked && computers?.current === move.to))
+    await openComputer(move.to, move.project, move.thread).catch(() => {});
+}
 async function startChat(request: StartRequest): Promise<StartReply> {
   if (!computers || !win || switching || quitting || updater?.busy)
     return { ok: false, reason: 'Wait for the current change to finish.' };
@@ -388,19 +459,11 @@ async function startChat(request: StartRequest): Promise<StartReply> {
   let place = placeChat(request, here, list.preferred, candidates);
   if ('refused' in place) return { ok: false, reason: place.refused };
   if (typeof place.project !== 'string') {
-    const made = await askComputer(
-      place.id,
-      'POST',
-      '/api/host-projects',
-      { kind: 'clone', repo: place.project.clone },
-      310000,
-    ).catch(() => undefined);
-    const id = made?.status === 200 && hostProjectId.safeParse((made.body as { id?: unknown }).id);
-    if (id && id.success) place = { ...place, project: id.data };
-    else {
-      const name = candidates.find((c) => c.id === (place as { id: string }).id)?.name;
-      const reason =
-        name + ' couldn’t copy this project from GitHub. Sign in to GitHub there, or open the project there.';
+    const { id } = place;
+    try {
+      place = { ...place, project: await cloneOn(id, place.project.clone) };
+    } catch (error) {
+      const reason = (error as Error).message;
       if (request.computer !== 'auto') return { ok: false, reason };
       const back = placeChat({ ...request, computer: here }, here, list.preferred, candidates);
       if ('refused' in back) return { ok: false, reason };
@@ -474,10 +537,33 @@ async function remoteSignIn(id: string, account: string): Promise<ComputerReply>
   });
   return { ok: true };
 }
+// Each computer's page has an address of its own, and with it its own storage. What the
+// owner chose for the look of Hive goes along. Nothing about a chat or project does.
+const lookKeys = ['hive.theme', 'hive.chatText', 'hive.runsOn', 'hive.readAloudVoice', 'hive.voice.pause'];
+const lookFile = () => join(home!.root, 'look.json');
+const lookOf = z.record(z.string(), z.string().max(2000));
+function readLook() {
+  try {
+    const look = lookOf.parse(JSON.parse(readFileSync(lookFile(), 'utf8')));
+    return Object.fromEntries(Object.entries(look).filter(([key]) => lookKeys.includes(key)));
+  } catch {
+    return {};
+  }
+}
+async function saveLook(page: Electron.WebContents) {
+  if (smoke || !allowed(page.getURL())) return;
+  const read = page.executeJavaScript(
+    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)]).filter(e=>e[1]!==null))`,
+  );
+  const look = lookOf.safeParse(await Promise.race([read.catch(() => undefined), delay(500)]));
+  if (look.success && JSON.stringify(look.data) !== JSON.stringify(readLook()))
+    writeFileSync(lookFile(), JSON.stringify(look.data), { mode: 0o600 });
+}
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
 async function openPage(window: BrowserWindow, url: string) {
   const page = window.webContents;
+  await saveLook(page);
   const same = url.includes('#') && page.getURL().split('#')[0] === url.split('#')[0];
   await window.loadURL(url);
   if (!same) return;
@@ -744,6 +830,7 @@ async function start() {
         quitting = true;
         try {
           await service?.close('update');
+          await moves?.close();
           await computers?.close();
           await disposeDesktop();
           projects?.close();
@@ -822,13 +909,16 @@ async function start() {
   // This PC's folders and projects. A page of another computer has no business with them.
   const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
     trusted(event) && isLocal(event.senderFrame!.url);
+  ipcMain.on('hive:look', (event) => {
+    event.returnValue = trusted(event) && !smoke ? readLook() : {};
+  });
   ipcMain.on('hive:computer', (event) => {
     event.returnValue =
       (trusted(event) && computers?.owner(originOf(event.senderFrame!.url))) || thisComputer;
   });
   ipcMain.handle('hive:computers', (event) => {
     if (!trusted(event) || !computers) throw Error('Unavailable');
-    return computers.list();
+    return computerList();
   });
   ipcMain.handle('hive:computers-act', async (event, value): Promise<ComputerReply> => {
     const request = computerRequest.safeParse(value);
@@ -839,6 +929,10 @@ async function start() {
       if (request.data.kind === 'open')
         return await openComputer(request.data.id, request.data.project, request.data.thread);
       if (request.data.kind === 'sign-in') return await remoteSignIn(request.data.id, request.data.account);
+      const { kind } = request.data;
+      const busy = (kind === 'remove' || kind === 'install') && request.data.id;
+      if (busy && moves?.list().some((m) => m.step !== 'failed' && (m.from === busy || m.to === busy)))
+        return { ok: false, reason: 'Wait until the chat that is moving has arrived.' };
       return await computers.act(request.data);
     } catch {
       return { ok: false, reason: 'That didn’t work. Try again.' };
@@ -856,6 +950,21 @@ async function start() {
         ok: false,
         reason: 'The connection broke. Check the other computer before you send this again.',
       };
+    }
+  });
+  ipcMain.handle('hive:computers-move', async (event, value): Promise<ComputerReply> => {
+    const request = z.discriminatedUnion('kind', [moveRequest, forgetMoveRequest]).safeParse(value);
+    if (!trusted(event) || !moves || quitting) return { ok: false, reason: 'Hive is closing.' };
+    if (!request.success) return { ok: false, reason: 'Hive couldn’t read this request.' };
+    if (updater?.busy) return { ok: false, reason: 'Wait for the update to finish.' };
+    touched = true;
+    try {
+      const reply = await moves.request(request.data);
+      if (reply.ok && request.data.kind === 'move')
+        followed.set(request.data.thread, win!.webContents.getURL());
+      return reply;
+    } catch {
+      return { ok: false, reason: 'That didn’t work. Try again.' };
     }
   });
   ipcMain.on('hive:drafts-changed', (event, dirty: unknown) => {
@@ -1040,12 +1149,22 @@ async function start() {
         host: service?.info?.host,
         ...(service?.counts() ?? { working: 0, waiting: 0 }),
       }),
-      notify: () => {
-        if (win && !win.isDestroyed() && !quitting)
-          win.webContents.send('hive:computers-changed', computers?.list());
-      },
+      notify: computersChanged,
     });
     powerMonitor.on('resume', () => computers?.wake());
+    moves = openMoves({
+      file: join(home.root, 'moves.json'),
+      computers: () => computers?.list().computers ?? [],
+      side: (id) => {
+        if (id === thisComputer) return ownLibrary;
+        const upstream = computers?.upstream(id);
+        return upstream && tunnelSide(upstream);
+      },
+      step: (id, request, ms) => askComputer(id, 'POST', '/api/move', request, ms),
+      project: projectOn,
+      notify: computersChanged,
+      done: (move) => void finishMove(move),
+    });
   }
   const first = computers?.first(!!previous) ?? { id: thisComputer };
   const restored = process.env.HIVE_RESTORE_THREAD;
