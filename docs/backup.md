@@ -25,6 +25,7 @@ The tool exits with 0 on success, 1 when it refuses or fails and 2 for a mistype
 | Project notes, specialists, agent roles and project memories | Your project's files and Git history                   |
 | Project task preferences and dictation dictionary | Global memory, local voice choice, models and microphone settings |
 | Recent usage figures for the project                                  | Other projects, preferences and device sync folders    |
+|                                                                       | [Saved keys](secrets.md) and anything typed into a key request |
 
 A backup holds your prompts and the agents' replies. Treat it like the project itself. The tool excludes provider credential files. Anything you pasted into a conversation can still appear in a backup. Sign in again after restoring on another machine.
 

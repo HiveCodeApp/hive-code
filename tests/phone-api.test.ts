@@ -150,6 +150,15 @@ async function fixture(t: TestContext) {
     }
     assert.fail('Demo did not reach the expected approval');
   }
+  async function key(selected: string) {
+    const deadline = performance.now() + 10000;
+    while (performance.now() < deadline) {
+      const secretRequest = app!.threads().find((th) => th.id === selected)?.secretRequest;
+      if (secretRequest) return { secretRequest };
+      await pause(25);
+    }
+    assert.fail('Demo did not ask for a key');
+  }
   const drain = (value: boolean) => app!.setDraining(value);
   return {
     cwd,
@@ -164,6 +173,7 @@ async function fixture(t: TestContext) {
     invoke,
     state,
     approval,
+    key,
     drain,
   };
 }
@@ -352,6 +362,34 @@ test('fresh signatures replay create, queue and decide once, while stale control
   assert.deepEqual((await f.phones()).devices, []);
   await f.restart();
   assert.equal((await f.state(phone, id)).detail?.status, 'stopped');
+});
+
+test('a phone sees that a key is wanted, and can only stop the chat', async (t) => {
+  const f = await fixture(t);
+  const phone = await f.pair('control');
+  const demo = (await f.state(phone)).accounts.find((account) => account.provider === 'demo');
+  assert.ok(demo);
+  const { id } = await ok<Receipt>(
+    f.invoke(phone, command({ kind: 'create', provider: 'demo', prompt: '/key', stamp: demo.stamp })),
+  );
+  const { secretRequest } = await f.key(id);
+  const snapshot = await f.state(phone, id);
+  assert.equal(snapshot.threads[0].question, true);
+  assert.equal(snapshot.detail?.approval, undefined);
+  assert.equal(snapshot.detail?.reason, 'Enter the key on your computer.');
+  // Neither the request nor what it would run reaches the phone.
+  for (const text of [secretRequest.id, secretRequest.keys[0].name, 'A simulated command'])
+    assert.ok(!JSON.stringify(snapshot).includes(text));
+  await refused(
+    f.invoke(phone, command({ kind: 'decide', id, approval: secretRequest.id, accept: true })),
+    409,
+  );
+  assert.ok((await f.key(id)).secretRequest);
+  assert.ok(snapshot.detail?.stop);
+  await ok(f.invoke(phone, command({ kind: 'stop', id, stamp: snapshot.detail.stop })));
+  const after = await f.state(phone, id);
+  assert.equal(after.detail?.status, 'stopped');
+  assert.equal(after.threads[0].question, false);
 });
 
 test('a Control phone can start one bounded Swarm on this host and stop its waiting and active agents', async (t) => {

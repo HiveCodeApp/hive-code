@@ -1,5 +1,5 @@
 import { KeyRequests } from './Secrets';
-import { looksLikeSecret } from './looksLikeSecret';
+import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
 import { HostPicker, changeProject, projectStatus } from './HostProjects';
 import { apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';

@@ -59,6 +59,7 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import { redact } from '../../../packages/core/src/redact.ts';
 import { chatImage } from './chat-image.ts';
+import { secretService } from './secrets.ts';
 import { changes } from './changes.ts';
 import { demo } from '../../../packages/core/src/demo.ts';
 import { runProvider } from '../../../packages/providers/src/index.ts';
@@ -102,6 +103,7 @@ type Workspace = {
   cwd: string;
   scratchWorkspace: Project['scratchWorkspace'];
   engine: Engine;
+  secrets: ReturnType<typeof secretService>;
   workspaces: ReturnType<typeof workspaceService>;
   projectRuntimes: ReturnType<typeof projectCheck>;
   hardware: (
@@ -139,6 +141,8 @@ export async function serve(
     sampleGpu?: Parameters<typeof gpuMonitor>[1];
     sampleHost?: typeof sampleHost;
     simulation?: ReturnType<typeof demo>;
+    /** Encryption for saved keys, held by the desktop sign-in, such as Electron's safeStorage. */
+    protector?: Parameters<typeof secretService>[0]['protector'];
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -320,7 +324,14 @@ export async function serve(
         { onBattery, separatePython: hasProjectPython(force) },
       );
     }
+    const secrets = secretService({
+      root: opts.accountRoot,
+      project: cwd,
+      protector: opts.protector,
+      engine: () => engine,
+    });
     const engine: Engine = new Engine({
+      keys: secrets.open,
       globalMemory: memoryFor(project),
       parallelShared: () => concurrency.shared,
       coordination: () => coordination.awareness,
@@ -364,6 +375,7 @@ export async function serve(
       cwd,
       scratchWorkspace: project.scratchWorkspace,
       engine,
+      secrets,
       workspaces,
       projectRuntimes,
       hardware,
@@ -384,7 +396,12 @@ export async function serve(
       close(stopping) {
         return (closing ??= (async () => {
           for (const client of clients) client.end();
-          await Promise.all([stopping ?? engine.close(), workspaces.close(), projectRuntimes.close()]);
+          await Promise.all([
+            stopping ?? engine.close(),
+            secrets.close(),
+            workspaces.close(),
+            projectRuntimes.close(),
+          ]);
         })());
       },
     };
@@ -886,7 +903,7 @@ export async function serve(
       }
       if (!target) return send(404, 'This project isn’t running.');
       const { cwd, engine, workspaces, projectRuntimes, hardware, workspaceScope, draftKey } = target;
-      const { scratchWorkspace, clients } = target;
+      const { scratchWorkspace, clients, secrets } = target;
       const primary = target === main;
       if (req.method === 'POST' && path === '/api/recovery') {
         const parsed = recoveryRequest.safeParse(body);
@@ -896,6 +913,11 @@ export async function serve(
           key: draftKey.toString('base64'),
           receipts: Object.fromEntries(parsed.data.keys.map((key) => [key, engine.commandResult(key)])),
         });
+      }
+      // The reply never repeats the request, which can hold a key.
+      if (path === '/api/secrets') {
+        const result = secrets.request(req.method, body);
+        return send(result.status, result.body);
       }
       if (path === '/api/phones' && !primary)
         return send(409, 'Phones connect to the project Hive started with. Open that project to pair one.');
