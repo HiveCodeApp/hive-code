@@ -32,6 +32,7 @@ pnpm exec tsx tests/rush-browser.ts --midway
 pnpm exec tsx tests/rush-browser.ts --vault
 pnpm exec tsx tests/rush-browser.ts --floe
 pnpm exec tsx tests/rush-browser.ts --rhythm
+pnpm exec tsx tests/rush-browser.ts --stratos
 pnpm exec tsx tests/extensions-browser.ts
 pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
@@ -278,6 +279,7 @@ pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --vault
 pnpm exec tsx tests/rush-browser.ts --floe
 pnpm exec tsx tests/rush-browser.ts --rhythm
+pnpm exec tsx tests/rush-browser.ts --stratos
 ```
 
 - **Task independence.** Revoke a game from another tab while the engine holds a demo approval. Compare the complete pending thread before and after. The original decision must still work once. Block worker replies, then complete another turn while the game times out. Corrupting a disposable extension database must leave the demo usable.

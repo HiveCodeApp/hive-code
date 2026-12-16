@@ -48,6 +48,7 @@ export const bundledExtensions: Manifest[] = [
   arcade('lock', 'lock-shift', 'Lock Shift', 'Time your taps to open the lock.'),
   arcade('survival', 'swarm-survival', 'Swarm Survival', 'Dodge waves of drones and upgrade your robot.'),
   arcade('midway', 'midway-magic', 'Midway Magic', 'Aim for a high score across three carnival games.'),
+  arcade('stratos', 'stratos', 'Stratos', 'Play 24 aim drills, build playlists and review your runs in 3D.'),
   arcade('aim', 'aim-relay', 'Aim Relay', 'Practice quick hits and steady tracking.'),
   {
     ...base,
@@ -58,6 +59,8 @@ export const bundledExtensions: Manifest[] = [
     permissions: ['activity'],
     game: { template: 'pairs', pairs: 6, palette: 'mint', seed: 21601 },
   },
+  arcade('league', 'rush-league', 'Rush League', 'Dodge defenders, dunk and score touchdowns in Prime Time.'),
+  arcade('tokenwild', 'tokenwild', 'Tokenwild', 'Build a village, recruit bots and raid rival bases.'),
   {
     ...base,
     id: 'hive.parallel',

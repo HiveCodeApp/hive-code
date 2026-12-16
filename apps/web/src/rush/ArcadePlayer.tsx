@@ -35,6 +35,7 @@ import { SwarmRun } from './SwarmRun';
 import { Tour } from './midway/tour';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
+import type { StratosSession } from './stratos/Stratos';
 import type { AimSession } from './aim/AimRelay';
 import type { VaultRun } from './vault/run';
 import type { FloeSession } from './floe/FloeFox';
@@ -43,10 +44,12 @@ import type { Race } from './FlightDeck';
 import './rush.css';
 
 type RollModule = typeof import('./FlightDeck') | null | undefined;
+const LocalGame = lazy(() => import('./LocalGame'));
 const PairsGame = lazy(() => import('./PairsGame'));
 const Circuit = lazy(() => import('./SignalLink'));
 const LockShift = lazy(() => import('./LockShift'));
 const SwarmSurvival = lazy(() => import('./SwarmSurvival'));
+const Stratos = lazy(() => import('./stratos/Stratos'));
 const AimRelay = lazy(() => import('./aim/AimRelay'));
 const Midway = lazy(() => import('./midway/Midway'));
 const VaultTanks = lazy(() => import('./vault/VaultTanks'));
@@ -59,6 +62,7 @@ type Game = {
   slot: GameSlot;
   prepare?: (flight: Flight, roll: RollModule) => void;
   cancel?: () => void;
+  dispose?: () => void;
   play: (props: GameProps, roll: RollModule, draftVideo?: DraftVideo) => ReactNode;
 };
 
@@ -73,6 +77,17 @@ function createGame(slot: GameSlot, key: string): Game {
     };
   }
   switch (game.game) {
+    case 'league':
+    case 'tokenwild': {
+      const id = game.game;
+      const session: { frame?: HTMLIFrameElement } = {};
+      return {
+        key,
+        slot,
+        dispose: () => session.frame?.remove(),
+        play: ({ held }) => <LocalGame session={session} game={id} title={slot.name} held={held} />,
+      };
+    }
     case 'rhythm': {
       const session: { run?: RhythmRun } = {};
       return {
@@ -117,6 +132,18 @@ function createGame(slot: GameSlot, key: string): Game {
       const tour = new Tour();
       return { key, slot, play: (props) => <Midway tour={tour} {...props} /> };
     }
+    case 'stratos': {
+      const session: StratosSession = {};
+      return {
+        key,
+        slot,
+        play: (props) => <Stratos session={session} {...props} />,
+        dispose: () => {
+          session.current?.dispose();
+          session.current = undefined;
+        },
+      };
+    }
     case 'aim': {
       const aim: AimSession = {};
       return { key, slot, play: (props) => <AimRelay session={aim} {...props} /> };
@@ -132,6 +159,12 @@ function createGame(slot: GameSlot, key: string): Game {
 // its session immediately. Unrelated catalog changes keep other games alive.
 function useGames(slots: GameSlot[], open: boolean) {
   const [library, change] = useState<{ signature: string; games: Game[] }>({ signature: '', games: [] });
+  const active = useRef<Game[]>([]);
+  useLayoutEffect(() => {
+    for (const game of active.current) if (!library.games.includes(game)) game.dispose?.();
+    active.current = library.games;
+  }, [library.games]);
+  useEffect(() => () => active.current.forEach((game) => game.dispose?.()), []);
   const signature = JSON.stringify(slots);
   if ((open || library.games.length) && signature !== library.signature) {
     const games = slots.map((slot) => {
@@ -280,6 +313,14 @@ export function ArcadePlayer({
   error?: string;
 }) {
   const games = useGames(frame.games, open);
+  const previousGames = useRef<Game[]>([]);
+  useLayoutEffect(() => {
+    for (const entry of previousGames.current) {
+      if (!games.includes(entry)) entry.dispose?.();
+    }
+    previousGames.current = games;
+  }, [games]);
+  useLayoutEffect(() => () => previousGames.current.forEach((game) => game.dispose?.()), []);
   const [sound] = useState(() => new ArcadeSound());
   const [key, select] = useState('');
   const [query, search] = useState('');
@@ -389,6 +430,11 @@ export function ArcadePlayer({
             <Gamepad2 size={20} />
           )}
           <strong title={selected?.slot.name}>{selected?.slot.name ?? 'Agent Arcade'}</strong>
+          {detached &&
+            selected?.slot.game.template === 'bundled' &&
+            ['league', 'tokenwild'].includes(selected.slot.game.game) && (
+              <small title="Closing this window clears its progress">Temporary saves</small>
+            )}
           <ArcadeActivity
             frame={frame}
             review={(revision) => (detached ? review(revision) : void dismiss(() => review(revision)))}

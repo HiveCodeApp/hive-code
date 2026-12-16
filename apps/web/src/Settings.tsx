@@ -369,7 +369,7 @@ export function SettingsModal({
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = terms.length > 0;
   const extensionKeywords =
-    'package permissions import enable disable rollback installed add-on plugin arcade game agent roll signal link lock shift swarm survival midway magic aim relay pulse pairs parallel planner hardware capacity workloads';
+    'package permissions import enable disable rollback installed add-on plugin arcade game agent roll signal link lock shift swarm survival midway magic aim relay pulse pairs rush league prime time tokenwild parallel planner hardware capacity workloads';
   const extensionsVisible = searching
     ? terms.every((term) => ('extensions local extensions ' + extensionKeywords).includes(term))
     : category === 'Extensions';

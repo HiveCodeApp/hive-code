@@ -115,6 +115,15 @@ try {
     await child.getByRole('button', { name: /Manage extensions|Pop out Arcade|Dock activity/ }).count(),
     0,
   );
+  await button(child, 'Stratos').click();
+  await child.locator('#start').click();
+  await child.locator('#game').waitFor();
+  await child.keyboard.press('p');
+  await button(child, 'Resume').waitFor();
+  await button(child, 'All games').click();
+  await button(child, 'Stratos').click();
+  await button(child, 'Resume').waitFor();
+  await button(child, 'All games').click();
   await button(child, 'Rooftop Rhythm').click();
   await button(child, 'My videos').click();
   await button(child, 'Ask an agent').click();
