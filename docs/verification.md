@@ -56,6 +56,7 @@ pnpm exec tsx tests/attachments-browser.ts
 pnpm exec tsx tests/compute-browser.ts
 pnpm exec tsx tests/machine-limits-browser.ts
 pnpm exec tsx tests/queue-browser.ts
+pnpm exec tsx tests/steer-browser.ts
 pnpm exec tsx tests/device-check-browser.ts
 pnpm exec tsx tests/task-handoff-browser.ts
 pnpm exec tsx tests/task-recovery-browser.ts

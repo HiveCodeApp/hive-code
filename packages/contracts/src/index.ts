@@ -141,6 +141,7 @@ export const command = z.discriminatedUnion('kind', [
     mode: z.enum(['queue', 'steer']),
   }),
   z.strictObject({ kind: z.literal('steerQueued'), id, item: id, turn: id }),
+  z.strictObject({ kind: z.literal('steerWaiting'), id, item: id, waitFor: id }),
   z.object({ kind: z.literal('decide'), id, approval: id, accept: z.boolean() }),
   z.strictObject({ kind: z.literal('sleepUntilReset'), id, item: id, at: time }),
   z.object({ kind: z.literal('sleep'), id, at: time.optional() }),
@@ -190,7 +191,7 @@ export type Message = {
 };
 export type PrerequisiteReport = { slot: number; text: string };
 export type Work = {
-  // Snapshot-only prediction for a queued prompt whose display text was masked.
+  // Snapshot-only prediction for masked prompts and automatic continuations.
   displayIntent?: ComputeAssignment['intent'];
   recall?: Recall;
   // Set only by the scheduler. Never inferred from user or provider text.
@@ -219,6 +220,9 @@ export type Work = {
   // Queued by Hive when the thread this one waited for finished. The chat
   // shows this line. The prompt itself is never displayed as a user message.
   wake?: string;
+  // A user-selected follow-up takes the place of the automatic wake. Resume
+  // the same agent, including on retry, without starting a second team.
+  steerAfterWait?: true;
   // Only a first turn rejected before session creation may retry the same notes.
   quotaRetry?: {
     accountId?: string;
