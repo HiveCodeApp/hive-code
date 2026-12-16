@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import { DraftTextarea } from './DraftField';
 import { RefreshCw } from 'lucide-react';
@@ -23,7 +24,7 @@ export function ProjectContextSettings({ project }: { project: string }) {
     fail('');
     setConfirmed(false);
     try {
-      const response = await fetch('/api/project-context', { signal });
+      const response = await fetch(apiPath('/api/project-context'), { signal });
       if (!response.ok) throw Error();
       const data: ContextPreview = await response.json();
       if (signal?.aborted) return;
@@ -47,7 +48,7 @@ export function ProjectContextSettings({ project }: { project: string }) {
     setBusy(true);
     fail('');
     try {
-      const response = await fetch('/api/project-context', {
+      const response = await fetch(apiPath('/api/project-context'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notes, enabled, version: saved.version }),

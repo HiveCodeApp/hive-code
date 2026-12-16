@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -70,4 +70,16 @@ test('private state is locked and project databases stay separate across restart
   } finally {
     next.close();
   }
+});
+
+test('a pending database restore blocks only its own home and releases the lock', (ctx) => {
+  const root = mkdtempSync(join(tmpdir(), 'hive home '));
+  ctx.after(() => rmSync(root, { force: true, recursive: true }));
+  const marker = join(root, 'before-update.restore');
+  mkdirSync(marker);
+  assert.throws(() => openHome(root), /Recover.*before-update/);
+  openHome(join(root, 'other')).close();
+  rmSync(marker, { recursive: true });
+  mkdirSync(join(root, 'before-update'));
+  openHome(root).close();
 });

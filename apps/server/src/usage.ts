@@ -67,7 +67,7 @@ function readProject(file: string): AccountUsage[] {
   }
 }
 
-async function otherProjects(root: string, current: string): Promise<HiveUsage> {
+async function otherProjects(root: string, open: string[]): Promise<HiveUsage> {
   const usage: AccountUsage[] = [];
   let partial = false;
   try {
@@ -76,7 +76,7 @@ async function otherProjects(root: string, current: string): Promise<HiveUsage> 
       // open links, backups, account databases or any user-supplied path.
       if (!entry.isFile() || !/^[0-9a-f]{64}\.sqlite$/.test(entry.name)) continue;
       const file = join(root, entry.name);
-      if (!relative(current, file)) continue;
+      if (open.some((current) => !relative(current, file))) continue;
       await setImmediate();
       try {
         usage.push(...readProject(file));
@@ -90,13 +90,17 @@ async function otherProjects(root: string, current: string): Promise<HiveUsage> 
   return { usage: combineUsage(usage, Date.now()), partial };
 }
 
-// The home lock permits only one active project. Switching projects starts a
-// new service, so the inactive totals can be read once, on the first request.
-export function usageReport(root: string | undefined, current: string, active: () => AccountUsage[]) {
+// Only this service writes to the home. A closed project's totals can be read
+// once, until another project opens or closes.
+export function usageReport(root: string | undefined, open: () => string[], active: () => AccountUsage[]) {
   let cached: Promise<HiveUsage> | undefined;
+  let key = '';
   return async (): Promise<HiveUsage> => {
     if (!root) return { usage: active(), partial: false };
-    const others = await (cached ??= otherProjects(root, current));
+    const files = open();
+    if (key !== files.join('\n')) cached = undefined;
+    key = files.join('\n');
+    const others = await (cached ??= otherProjects(root, files));
     if (others.partial) cached = undefined;
     return { usage: combineUsage([...active(), ...others.usage], Date.now()), partial: others.partial };
   };

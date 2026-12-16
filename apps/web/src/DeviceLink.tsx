@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { SnippetCheck } from './SnippetCheck';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, FolderSync, Link2, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -65,7 +66,7 @@ function Pairing() {
     setBusy(true);
     setError('');
     try {
-      const result = await fetch('/api/pairing', {
+      const result = await fetch(apiPath('/api/pairing'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(action),

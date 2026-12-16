@@ -24,6 +24,7 @@ function harness(
   ctx: { after: (fn: () => Promise<void>) => void },
   run: Adapter = demo(1),
   autoTitles?: () => boolean,
+  connected?: (provider: Provider, id?: string) => boolean,
 ) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-test-'));
   let now = 1000;
@@ -33,6 +34,7 @@ function harness(
     available: ['demo', 'codex', 'claude'] as Provider[],
     run,
     autoTitles,
+    connected,
     blocked: (n: number) => (n ? 'slot full' : null),
     now: () => now,
   };
@@ -84,7 +86,10 @@ test('Start now rechecks immediately, prioritizes only the selected head and rep
   assert.throws(() => h.cmd(start), /no longer first/);
   assert.deepEqual(calls, ['running', 'priority']);
   assert.equal(restored.active?.priority, undefined);
-  assert.deepEqual(restored.queue.map((q) => q.id), [follow.id]);
+  assert.deepEqual(
+    restored.queue.map((q) => q.id),
+    [follow.id],
+  );
   assert.equal(restored.reason, undefined);
 });
 
@@ -304,6 +309,40 @@ test('steering and queue withdrawal are independent', async (ctx) => {
   assert.ok(t.messages.some((m) => m.text.includes('Steering received: new goal')));
   assert.equal(t.queue.length, 0);
 });
+test('a disconnected account cannot receive direct or queued steering on its live turn', async (ctx) => {
+  const accountId = randomUUID();
+  let online = true;
+  const seen: string[] = [];
+  const h = harness(
+    ctx,
+    async ({ onSteer, signal }) => {
+      onSteer(async (text) => {
+        seen.push(text);
+      });
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+    },
+    undefined,
+    (p, id) => online && p === 'codex' && id === accountId,
+  );
+  const id = h.cmd({ kind: 'create', provider: 'codex', accountId, prompt: 'Hold' });
+  h.engine.tick();
+  const t = h.engine.list[0];
+  await until(() => !!t.canSteer);
+  h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'Keep queued' });
+  const queued = { kind: 'steerQueued', id, item: t.queue[0].id, turn: t.active!.id } as const;
+  const key = randomUUID();
+  online = false;
+  assert.throws(() => h.cmd({ kind: 'send', id, mode: 'steer', prompt: 'Do not deliver' }), /Connect/);
+  assert.throws(() => h.engine.command(key, queued), /Connect/);
+  assert.equal(h.engine.commandResult(key), null);
+  assert.equal(t.queue[0].id, queued.item);
+  assert.deepEqual(seen, []);
+  online = true;
+  h.engine.command(key, queued);
+  await until(() => seen.length === 1);
+  assert.deepEqual(seen, ['Keep queued']);
+});
+
 test('a quota retry cannot receive delayed steering or permission edits from the old attempt', async (ctx) => {
   for (const switchAccount of [false, true]) {
     const accountId = randomUUID(),
@@ -923,3 +962,45 @@ test('title lines stay out of streamed replies and delegated review prompts', as
   await until(() => h.engine.list[1].status === 'idle');
   assert.doesNotMatch(calls[1], /HIVE_TITLE|password/);
 });
+
+for (const timed of [false, true]) {
+  test((timed ? 'timed wake' : 'manual wake') + ' after failure holds follow-ups for review', async (ctx) => {
+    const calls: string[] = [];
+    const h = harness(ctx, async ({ prompt, emit }) => {
+      calls.push(prompt);
+      if (calls.length === 1) throw Error('Stopped after a partial change');
+      emit({ type: 'text', text: 'Done' });
+    });
+    const id = h.cmd(create('Check the first change'));
+    h.engine.tick();
+    await until(() => h.engine.list[0].status === 'failed');
+    const failed = h.engine.list[0].lastFailed!.id;
+    h.cmd({ kind: 'sleep', id, at: timed ? 5000 : undefined });
+    h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'Start the second change' });
+    await h.restart();
+    const t = h.engine.list[0];
+    assert.equal(t.status, 'sleeping');
+    assert.throws(() => h.cmd({ kind: 'retry', id }), /Cannot retry/);
+    if (timed) h.advance(4001);
+    else h.cmd({ kind: 'resume', id });
+    h.engine.tick();
+    assert.equal(t.status, 'interrupted');
+    assert.equal(t.wakeAt, undefined);
+    assert.equal(t.lastFailed?.id, failed);
+    assert.equal(t.queue.length, 1);
+    assert.deepEqual(calls, ['Check the first change']);
+    // An explicit decision can retry the first turn or proceed to the later work.
+    h.cmd({ kind: timed ? 'resume' : 'retry', id });
+    h.engine.tick();
+    if (!timed) {
+      await until(() => t.status === 'queued');
+      h.engine.tick();
+    }
+    await until(() => t.status === 'idle');
+    assert.deepEqual(calls, [
+      'Check the first change',
+      ...(!timed ? ['Check the first change'] : []),
+      'Start the second change',
+    ]);
+  });
+}

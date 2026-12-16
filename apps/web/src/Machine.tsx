@@ -1,6 +1,7 @@
 import { Dropdown } from './Dropdown';
 import { WakeButton } from './Wake';
-import { RuntimeLabel } from './RuntimeCheck';
+import { RuntimeLabel, RuntimeText } from './RuntimeCheck';
+import { machineReading, resourceMessage } from './workspaceHealth';
 import { PairedTask } from './PairedTask';
 import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { RenderTrial } from './RenderTrial';
@@ -56,7 +57,10 @@ function loadLabel(load: import('../../../packages/contracts/src/compute.ts').Ca
     : '';
 }
 const agents = (count: number) => count + ' ' + (count === 1 ? 'agent' : 'agents');
-const active = (state: Snapshot) => state.threads.filter((t) => t.active && t.provider !== 'demo').length;
+const active = (state: Snapshot) =>
+  state.hardware?.local.agents ?? state.threads.filter((t) => t.active && t.provider !== 'demo').length;
+const activity = (state: Snapshot, online: boolean) =>
+  state.service?.writeFailed ? 'Work stopped' : online ? agents(active(state)) : 'Offline';
 type PoolProps = { state: Snapshot; open: (id: string) => void; online: boolean };
 const age = (m: PoolMachine) => (m.lastReportAt ? new Date(m.lastReportAt).toLocaleString() : null);
 function current(m: PoolMachine, online: boolean) {
@@ -71,7 +75,7 @@ export function MachineList({ state, open, online }: PoolProps) {
           {state.machine}
           <small>This computer</small>
         </span>
-        <small>{online ? agents(active(state)) : 'Offline'}</small>
+        <small>{activity(state, online)}</small>
         <ChevronRight size={13} />
       </button>
       {state.machines.map((m) => {
@@ -114,6 +118,8 @@ export function MachineControl({ state, open, online }: PoolProps) {
       document.removeEventListener('keydown', escape);
     };
   }, [expanded]);
+  const reading = machineReading(state, online, state.render?.now ?? Date.now());
+  const cpu = reading.cpu === null ? resourceMessage[reading.issue] : Math.round(reading.cpu) + '% CPU';
   const choose = (id: string) => {
     close();
     open(id);
@@ -122,7 +128,7 @@ export function MachineControl({ state, open, online }: PoolProps) {
     <div className="machine-control" ref={ref}>
       <button
         className="machine"
-        data-tip={state.machine + ' · ' + Math.round(state.host.cpuPercent) + '% CPU'}
+        data-tip={state.machine + ' · ' + (state.service?.writeFailed ? 'Could not save changes' : cpu)}
         aria-label={'Machine activity · ' + state.machine}
         onClick={() => choose('local')}
       >
@@ -132,7 +138,7 @@ export function MachineControl({ state, open, online }: PoolProps) {
         </span>
         <div>
           <strong>{state.machine}</strong>
-          <small>{online ? agents(active(state)) : 'Offline'}</small>
+          <small>{activity(state, online)}</small>
         </div>
       </button>
       <button
@@ -274,6 +280,14 @@ export function Machine({
     state.trial || state.batch?.active || state.batch?.record ? 'trial' : 'overview',
   );
   const { host, specs, inventoryStatus } = state;
+  const reading = machineReading(state, online, state.render?.now ?? Date.now());
+  const missing = state.service?.writeFailed
+    ? 'Work stopped'
+    : !online
+      ? 'Offline'
+      : !reading.fresh
+        ? 'Stale reading'
+        : 'Unavailable';
   const { encoder } = state;
   const checkingBlocked =
     !online ||
@@ -345,7 +359,7 @@ export function Machine({
                   : 'System details unavailable'}
             </small>
           </div>
-          <b>{online ? agents(active(state)) : 'Offline'}</b>
+          <b>{activity(state, online)}</b>
         </div>
         <section className="turn-settings">
           <label>
@@ -386,9 +400,9 @@ export function Machine({
         <PairedTask state={state} online={online} open={(thread) => void modal.dismiss(() => open(thread))} />
         <Resource
           name="CPU"
-          value={host.cpuPercent}
-          max={100}
-          detail={Math.round(host.cpuPercent) + '% in use'}
+          value={reading.cpu ?? 0}
+          max={reading.cpu === null ? 0 : 100}
+          detail={reading.cpu === null ? missing : Math.round(reading.cpu) + '% in use'}
         >
           <Cpu size={15} />
         </Resource>
@@ -403,17 +417,21 @@ export function Machine({
         <Resource
           name="Memory"
           value={host.memoryTotal - host.memoryAvailable}
-          max={host.memoryTotal}
-          detail={gib(host.memoryAvailable) + ' free of ' + gib(host.memoryTotal)}
+          max={reading.memory === null ? 0 : host.memoryTotal}
+          detail={
+            reading.memory === null
+              ? missing
+              : gib(host.memoryAvailable) + ' free of ' + gib(host.memoryTotal)
+          }
         >
           <Layers size={15} />
         </Resource>
         <Resource
           name="Storage"
           value={host.diskTotal - host.diskAvailable}
-          max={host.diskTotal}
+          max={reading.disk === null ? 0 : host.diskTotal}
           detail={
-            host.diskTotal ? gib(host.diskAvailable) + ' free of ' + gib(host.diskTotal) : 'Unavailable'
+            reading.disk === null ? missing : gib(host.diskAvailable) + ' free of ' + gib(host.diskTotal)
           }
         >
           <HardDrive size={15} />
@@ -430,7 +448,7 @@ export function Machine({
                 <b>{gpu.name}</b>
                 <small>
                   {gpu.vramBytes ? gib(gpu.vramBytes) + ' VRAM' : 'VRAM unavailable'}
-                  {loadLabel(state.hardware?.cards[i])}
+                  {online && loadLabel(state.hardware?.cards[i])}
                   {gpu.driver ? ' · Driver ' + gpu.driver : ''}
                 </small>
                 <RuntimeLabel name={gpu.name} card={state.hardware?.runtime?.cards[i]} />
@@ -464,17 +482,20 @@ export function Machine({
                       : 'No hardware encoder completed the test.'}
           </small>
         </section>
-        {specs?.battery && (
-          <p>
-            <BatteryCharging size={15} />{' '}
-            {specs.battery.percent === null ? 'Battery' : specs.battery.percent + '%'}{' '}
-            {specs.battery.pluggedIn === null
-              ? ''
-              : specs.battery.pluggedIn
-                ? '· Plugged in'
-                : '· On battery'}
+        <div
+          className="team-collapse"
+          hidden={!specs?.battery && reading.battery !== true && reading.charge === null}
+        >
+          <p className="machine-power">
+            <BatteryCharging size={15} />
+            <RuntimeText
+              text={
+                (reading.charge === null ? '' : reading.charge + '% · ') +
+                (reading.battery === null ? 'Power unknown' : reading.battery ? 'On battery' : 'Plugged in')
+              }
+            />
           </p>
-        )}
+        </div>
         {!!specs?.warnings.length && (
           <details>
             <summary>Detection notes</summary>
@@ -494,7 +515,16 @@ export function Machine({
         </section>
         <div className="workload">
           <h4>Active threads · {running.length}</h4>
-          <small>Up to {state.limit} simultaneous turns</small>
+          <small>
+            <RuntimeText
+              text={
+                'Up to ' +
+                state.limit +
+                ' simultaneous turns' +
+                (online && state.service ? ' · ' + state.service.live + ' occupied' : '')
+              }
+            />
+          </small>
         </div>
         {running.map((x) => (
           <button key={x.id} className="child" onClick={() => void modal.dismiss(() => open(x.id))}>

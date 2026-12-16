@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Square, Download, LoaderCircle, Mic, X } from 'lucide-react';
+import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUp, Square, Download, LoaderCircle, Mic, X } from 'lucide-react';
+import { ariaShortcut, formatShortcut, type Bindings } from './shortcuts';
 import { localSpeechAvailable, startLocalSpeech, type SpeechSession } from './voiceSpeech';
 import * as audio from './voiceWhisper';
 import './voice.css';
@@ -134,6 +135,10 @@ function Waveform({
 export function useDictation({
   draftId,
   onText,
+  onSend,
+  onRequestSend,
+  sendDisabled,
+  shortcuts,
   disabled,
   locked,
   hasDraft,
@@ -141,12 +146,24 @@ export function useDictation({
 }: {
   draftId: string;
   onText: (id: string, text: string) => void;
+  onSend?: (id: string, text: string) => void;
+  onRequestSend?: () => void;
+  sendDisabled?: boolean;
+  shortcuts?: Bindings;
   disabled: boolean;
   locked: boolean;
   hasDraft: boolean;
   chatNotices?: boolean;
 }) {
-  const [stage, set] = useState<Stage>('closed');
+  const [stage, setStage] = useState<Stage>('closed');
+  // Capture must respond to keyup and cancellation even during a composer transition.
+  const captureStage = useRef<Stage>('closed');
+  function set(next: Stage) {
+    captureStage.current = next;
+    if (onSend && matchMedia('(prefers-reduced-motion: no-preference)').matches)
+      startTransition(() => setStage(next));
+    else setStage(next);
+  }
   const [detail, explain] = useState(''),
     [seconds, tick] = useState(0),
     [progress, percent] = useState(0);
@@ -160,6 +177,13 @@ export function useDictation({
     if (line) line.scrollLeft = (line.matches(':dir(rtl)') ? -1 : 1) * line.scrollWidth;
   }, [detail]);
   const destination = useRef(draftId);
+  const sendRequested = useRef(false);
+  const canSend = !!onSend && !sendDisabled && !disabled && !locked && draftId === destination.current;
+  const delivery = useRef({ onText, onSend, canSend });
+  useLayoutEffect(() => {
+    delivery.current = { onText, onSend, canSend };
+    if (!canSend) sendRequested.current = false;
+  }, [onText, onSend, canSend]);
   const micButton = useRef<HTMLButtonElement>(null);
   const consent = useRef<HTMLButtonElement>(null);
   const accept = useRef<HTMLButtonElement>(null);
@@ -170,7 +194,7 @@ export function useDictation({
     meter.current = null;
   };
   const previous = useRef<Stage>('closed');
-  const press = useRef<number | undefined>(undefined);
+  const press = useRef<{ code: string; time: number } | undefined>(undefined);
   const language = navigator.language || 'en-US';
   const engine = audio.whisperModelFor(language);
   const listening = stage === 'recording',
@@ -178,6 +202,7 @@ export function useDictation({
     busy = listening || working;
 
   function release() {
+    sendRequested.current = false;
     press.current = undefined;
     ++generation.current;
     clearTimeout(finishing.current);
@@ -208,7 +233,7 @@ export function useDictation({
     window.addEventListener('hive-backgrounding', dismiss);
     return () => window.removeEventListener('hive-backgrounding', dismiss);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (locked) dismiss();
   }, [locked]);
   useEffect(() => {
@@ -231,11 +256,32 @@ export function useDictation({
         ?.focus();
     else micButton.current?.focus();
   }, [stage]);
+  function toggleDictation(e: KeyboardEvent) {
+    if (locked || (disabled && !busy)) return false;
+    if (
+      e.target instanceof Element &&
+      e.target.closest('input, textarea, [contenteditable]') &&
+      !e.target.closest('.composer')
+    )
+      return false;
+    if (e.repeat || working || stage === 'download' || captureStage.current !== stage) return true;
+    if (listening) void finish();
+    else {
+      press.current = { code: e.code || e.key, time: performance.now() };
+      void start(!(e.target instanceof Element && e.target.closest('.composer')));
+    }
+    return true;
+  }
+  function sendDictation() {
+    if (!onSend || !listening) return false;
+    if (canSend) void finish(true);
+    return true;
+  }
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || (disabled && !busy)) return;
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
-      if (e.key === 'Escape' && stage !== 'closed') {
+      if (e.key === 'Escape' && captureStage.current !== 'closed') {
         // Escape in another control (for example, Rename) belongs to it.
         if (
           e.target instanceof Element &&
@@ -247,28 +293,16 @@ export function useDictation({
         dismiss();
         return;
       }
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== 'KeyD') return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest('input, textarea, [contenteditable]') &&
-        !e.target.closest('.composer')
-      )
-        return;
-      e.preventDefault();
-      if (e.repeat || working || stage === 'download') return;
-      if (listening) void finish();
-      else {
-        press.current = performance.now();
-        void start(!(e.target instanceof Element && e.target.closest('.composer')));
-      }
+      if (shortcuts || !(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== 'KeyD') return;
+      if (toggleDictation(e)) e.preventDefault();
     };
     const released = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyD' || press.current === undefined) return;
-      const held = performance.now() - press.current;
+      if (press.current?.code !== (e.code || e.key)) return;
+      const held = performance.now() - press.current.time;
       press.current = undefined;
       if (held < 400) return;
-      if (listening || mic.current || speech.current) void finish();
-      else if (stage === 'checking') dismiss();
+      if (captureStage.current === 'recording') void finish();
+      else if (captureStage.current === 'checking') dismiss();
     };
     const blur = () => {
       if (press.current !== undefined) dismiss();
@@ -281,7 +315,7 @@ export function useDictation({
       document.removeEventListener('keyup', released);
       window.removeEventListener('blur', blur);
     };
-  }, [stage, disabled, hasDraft, draftId]);
+  }, [stage, disabled, locked, hasDraft, draftId, shortcuts]);
   useEffect(() => {
     if (!listening) return;
     const start = Date.now();
@@ -310,7 +344,19 @@ export function useDictation({
       if (generation.current === id) error('Model download failed. Check the connection and retry.');
     }
   }
+  function complete(text: string) {
+    ++generation.current;
+    press.current = undefined;
+    const { onText, onSend, canSend } = delivery.current;
+    const deliver = sendRequested.current && canSend && onSend ? onSend : onText;
+    sendRequested.current = false;
+    if (!text.trim()) return error('No speech detected. Try speaking closer to the microphone.');
+    set('closed');
+    deliver(destination.current, text);
+  }
   async function start(outside = false) {
+    if (captureStage.current !== stage || busy || locked || disabled) return;
+    sendRequested.current = false;
     destination.current = draftId;
     compact.current = hasDraft || outside;
     const id = ++generation.current;
@@ -344,15 +390,11 @@ export function useDictation({
             },
             onEnd: () => {
               if (!valid()) return;
-              press.current = undefined;
               clearTimeout(finishing.current);
               finishing.current = undefined;
               stopMeter();
               speech.current = null;
-              ++generation.current;
-              if (!phrases.length) return error('No speech detected. Try speaking closer to the microphone.');
-              onText(destination.current, phrases.join(' '));
-              set('closed');
+              complete(phrases.join(' '));
             },
           },
           stream.getAudioTracks()[0],
@@ -366,7 +408,9 @@ export function useDictation({
       const unsupported = audio.whisperUnsupportedReason();
       if (unsupported) return error(unsupported);
       if (!audio.hasWhisperConsent() && stage !== 'ready') return set('download');
-      const handle = await audio.startRecording(() => void finish());
+      const handle = await audio.startRecording(() => {
+        if (valid()) void finish();
+      });
       if (!valid()) {
         handle.cancel();
         return;
@@ -378,12 +422,14 @@ export function useDictation({
       if (valid()) error(audio.describeMicrophoneError(e));
     }
   }
-  async function finish() {
+  async function finish(send = false) {
+    if (captureStage.current !== 'recording') return;
+    sendRequested.current = send;
+    if (send) onRequestSend?.();
     press.current = undefined;
     const id = generation.current;
+    set('processing');
     if (speech.current) {
-      if (finishing.current !== undefined) return;
-      set('processing');
       // Hold the session through its final result so Cancel still aborts it.
       // A recognizer that never fires onend must not hold the microphone.
       finishing.current = window.setTimeout(() => {
@@ -399,15 +445,12 @@ export function useDictation({
     const handle = mic.current;
     if (!handle) return;
     mic.current = null;
-    set('processing');
     try {
       const samples = await handle.stop();
       if (id !== generation.current) return;
       const text = samples ? await audio.transcribe(engine, samples, () => {}) : '';
       if (id !== generation.current) return;
-      if (!text) return error('No speech detected. Try speaking closer to the microphone.');
-      onText(destination.current, text);
-      set('closed');
+      complete(text);
     } catch {
       if (id === generation.current) error('Could not transcribe this recording. Your draft is unchanged.');
     }
@@ -466,6 +509,9 @@ export function useDictation({
     ) : null;
 
   const acceptLabel = mic.current ? 'Stop and add text' : 'Stop dictation and add the text';
+  const dictateKeys = shortcuts ? ariaShortcut(shortcuts.dictate) : 'Control+Shift+D Meta+Shift+D';
+  const dictateHint = shortcuts ? formatShortcut(shortcuts.dictate) : 'Ctrl / ⌘ + Shift + D';
+  const sendHint = shortcuts ? formatShortcut(shortcuts.sendVoice) : '';
   const controls = busy ? (
     <div
       className={'speech-session ' + (compact.current ? 'mini' : 'wide')}
@@ -497,12 +543,34 @@ export function useDictation({
             ref={accept}
             className="voice-accept"
             aria-label={acceptLabel}
-            aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
-            data-tip="Finish dictation and add to draft"
-            onClick={finish}
+            aria-keyshortcuts={dictateKeys}
+            aria-description="Review and edit the transcript before sending"
+            data-tip={'Stop and review in draft' + (dictateHint ? ' · ' + dictateHint : '')}
+            onClick={() => void finish()}
           >
             <Square size={13} fill="currentColor" strokeWidth={2.5} />
+            {onSend && <span>Review</span>}
           </button>
+          {onSend && (
+            <button
+              type="button"
+              className="voice-send"
+              aria-label="Stop dictation and send"
+              aria-keyshortcuts={shortcuts && ariaShortcut(shortcuts.sendVoice)}
+              data-tip={
+                canSend
+                  ? 'Send draft after transcription' + (sendHint ? ' · ' + sendHint : '')
+                  : draftId !== destination.current
+                    ? 'Return to the original conversation to send'
+                    : 'Sending unavailable · Stop to review instead'
+              }
+              disabled={!canSend}
+              onClick={sendDictation}
+            >
+              <ArrowUp size={17} />
+              <span>Send</span>
+            </button>
+          )}
         </>
       ) : (
         <span className="voice-working voice-status" role="status">
@@ -521,13 +589,21 @@ export function useDictation({
       className="voice-mic"
       type="button"
       aria-label="Dictate"
-      aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
-      data-tip="Dictate on this device · Tap or hold Ctrl / ⌘ + Shift + D"
+      aria-keyshortcuts={dictateKeys}
+      data-tip={'Dictate on this device' + (dictateHint ? ' · Tap or hold ' + dictateHint : '')}
       disabled={disabled || stage === 'download'}
       onClick={() => void start()}
     >
       <Mic size={17} />
     </button>
   );
-  return { busy, controls, message, dismissMessage, destination: destination.current };
+  return {
+    busy,
+    controls,
+    message,
+    dismissMessage,
+    destination: destination.current,
+    toggleDictation,
+    sendDictation,
+  };
 }

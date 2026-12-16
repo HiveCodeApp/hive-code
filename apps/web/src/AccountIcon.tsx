@@ -12,7 +12,7 @@ export function AccountIcon({ account }: { account: Account }) {
     <span
       aria-hidden
       className="account-badge"
-      data-tip={accountLabel(account) + ' · ' + account.email}
+      data-tip={[accountLabel(account), account.email].filter(Boolean).join(' · ')}
       style={{ color: 'hsl(' + hue + ' 43% 30%)', background: 'hsl(' + hue + ' 54% 91%)' }}
     >
       <Icon size={14} strokeWidth={2} />

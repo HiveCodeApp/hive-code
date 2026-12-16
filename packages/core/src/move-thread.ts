@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import type { Thread } from '../../contracts/src/index.ts';
 import { mixedSession } from './recent-projects.ts';
 import { Store } from './store.ts';
@@ -15,14 +16,39 @@ export type MoveTarget = {
   isolated: boolean;
 };
 
+// Recovery records only a sibling filename. Never follow a link into a
+// different database, or open the same SQLite file through a second name.
+export function moveFiles(source: string, destination: string) {
+  const from = resolve(source);
+  const to = resolve(destination);
+  if (from === to || dirname(from) !== dirname(to)) throw Error('Invalid move destination');
+  for (const path of [from, to]) {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat && path === to) continue;
+    if (!stat?.isFile() || stat.nlink !== 1) throw Error('Unavailable project database');
+  }
+}
+
+export class MoveJournalFailure extends Error {}
+
+function completeTeam(t: Thread, rows: Map<string, Thread>) {
+  return (
+    (!t.parent || (!t.children.length && rows.get(t.parent)?.children.includes(t.id))) &&
+    new Set(t.children).size === t.children.length &&
+    t.children.every((id) => rows.get(id)?.parent === t.id)
+  );
+}
+
 /** Why this family has to stay, or null. Reads the saved state only. */
 export function moveBlocker(family: Thread[]): string | null {
+  const rows = new Map(family.map((t) => [t.id, t]));
   for (const t of family) {
-    if (t.parent && t.children.length) return 'This team can’t move between projects.';
+    if (!completeTeam(t, rows)) return 'This team can’t move between projects.';
     if (
       !['idle', 'stopped', 'failed', 'interrupted'].includes(t.status) ||
       t.active ||
       t.approval ||
+      t.secretRequest ||
       t.preparing ||
       t.queue.length ||
       t.schedule ||
@@ -55,6 +81,7 @@ function arriving(source: Thread, target: MoveTarget): Thread {
     'reportedEffort',
     'scratch',
     'scratchHistory',
+    'drainHistory',
     'isolated',
     'workspaceInputs',
     'specialistVersion',
@@ -87,6 +114,7 @@ function attachments(family: Thread[]) {
  * leaves the thread in one project or lets `resumeMoves` finish the removal.
  */
 export function moveThreads(source: Store, family: Thread[], target: MoveTarget, at: number, noteId: string) {
+  moveFiles(source.file, target.db);
   const name = basename(target.db);
   const destination = new Store(target.db);
   try {
@@ -101,10 +129,14 @@ export function moveThreads(source: Store, family: Thread[], target: MoveTarget,
         `Moved from ${target.from} to ${target.to}. The next message starts a new session in ${target.to}.` +
         ' Files from earlier work stay where they were.',
     });
-    source.write(
-      family.map((t) => ({ ...t, movingTo: name })),
-      'move',
-    );
+    try {
+      source.write(
+        family.map((t) => ({ ...t, movingTo: name })),
+        'move',
+      );
+    } catch {
+      throw new MoveJournalFailure('Could not save the move in this project.');
+    }
     const files = attachments(family);
     try {
       destination.receive(
@@ -118,11 +150,10 @@ export function moveThreads(source: Store, family: Thread[], target: MoveTarget,
         at,
       );
     } catch (error) {
-      // Nothing arrived, so the original stays usable.
-      if (!destination.holds(family.map((t) => t.id))) {
-        source.write(family, 'move-cancelled');
-        throw error;
-      }
+      // If the destination holds any member despite a failed commit, keep the
+      // journal. Only startup verification may release the source in that case.
+      if (!family.some((t) => destination.holds([t.id]))) source.write(family, 'move-cancelled');
+      throw error;
     }
     source.release(
       family.map((t) => t.id),
@@ -135,31 +166,71 @@ export function moveThreads(source: Store, family: Thread[], target: MoveTarget,
 }
 
 /** Finish or undo moves that a crash interrupted, before anything can use the threads. */
-export function resumeMoves(store: Store, file: string, now: number) {
+export function resumeMoves(store: Store, file: string, now: number, saved = store.read()) {
   const pending = new Map<string, Thread[]>();
-  for (const t of store.read())
-    if (t.movingTo) pending.set(t.movingTo, [...(pending.get(t.movingTo) ?? []), t]);
+  for (const t of saved) {
+    if (!t.movingTo) continue;
+    const group = pending.get(t.movingTo);
+    if (group) group.push(t);
+    else pending.set(t.movingTo, [t]);
+  }
   for (const [name, rows] of pending) {
-    const path = join(dirname(file), basename(name));
-    for (const t of rows) {
-      let arrived = false;
+    if (basename(name) !== name || name === basename(file)) throw Error('Invalid move destination');
+    const team = new Map(rows.map((t) => [t.id, t]));
+    if (rows.some((t) => !completeTeam(t, team))) throw Error('Incomplete team move');
+    const path = join(dirname(file), name);
+    // A missing file is an aborted move. A locked or unreadable file might
+    // already hold the only allowed copy. Leave the journal intact for retry.
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    const arrived = new Set<string>();
+    if (stat) {
+      if (!stat.isFile() || stat.nlink !== 1) throw Error('Unavailable move destination');
+      const db = new DatabaseSync(path, { readOnly: true });
       try {
-        if (existsSync(path)) {
-          const db = new DatabaseSync(path, { readOnly: true });
-          try {
-            arrived = !!db.prepare('SELECT 1 FROM threads WHERE id=?').get(t.id);
-          } finally {
-            db.close();
+        const copy = db.prepare('SELECT data FROM threads WHERE id=?');
+        const file = db.prepare('SELECT type, data FROM attachments WHERE id=?');
+        for (const t of rows) {
+          const row = copy.get(t.id);
+          if (!row) continue;
+          const found = JSON.parse(String(row.data)) as Thread;
+          // The owner might already have continued in the other project.
+          // A matching id alone doesn't establish that their old history survived.
+          if (
+            found.id !== t.id ||
+            found.created !== t.created ||
+            found.parent !== t.parent ||
+            !Array.isArray(found.messages) ||
+            !isDeepStrictEqual(found.messages.slice(0, t.messages.length), t.messages) ||
+            !Array.isArray(found.children) ||
+            !t.children.every((id) => found.children.includes(id))
+          )
+            throw Error('Unverified move destination');
+          const contents = new Set(attachments([found]));
+          for (const id of attachments([t])) {
+            const original = store.attachment(id);
+            const received = file.get(id);
+            if (
+              !contents.has(id) ||
+              !original ||
+              received?.type !== original.type ||
+              !(received.data instanceof Uint8Array) ||
+              !Buffer.from(original.data).equals(received.data)
+            )
+              throw Error('Unverified attachment in the destination project');
           }
+          arrived.add(t.id);
         }
-      } catch {
-        // Keep the original when the copy cannot be confirmed.
-      }
-      if (arrived) store.release([t.id], attachments([t]), now);
-      else {
-        const { movingTo: _, ...kept } = t;
-        store.write([kept], 'move-cancelled');
+      } finally {
+        db.close();
       }
     }
+    // receive() commits the entire family. A split across projects cannot
+    // be an ordinary interruption. Never remove one team member on its own.
+    for (const t of rows) {
+      if (t.parent && arrived.has(t.id) !== arrived.has(t.parent)) throw Error('Incomplete team move');
+    }
+    if (arrived.size) store.release([...arrived], attachments(rows.filter((t) => arrived.has(t.id))), now);
+    const kept = rows.filter((t) => !arrived.has(t.id)).map(({ movingTo: _, ...t }) => t);
+    if (kept.length) store.write(kept, 'move-cancelled');
   }
 }

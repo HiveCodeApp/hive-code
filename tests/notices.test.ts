@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createNotices } from '../scripts/notices.ts';
@@ -114,6 +114,33 @@ test('package collection refuses missing licenses, changed attribution, invalid 
   notices.include('repeated');
   assert.throws(() => notices.include('repeated', other), /Conflicting/);
   assert.throws(() => notices.include('alias', join(modules, 'repeated')), /metadata/);
+});
+
+test('the embedded Stratos icons keep their reviewed notice through desktop packaging', (t) => {
+  const { root, dep } = setup(t);
+  const dir = join(root, 'third-party', 'lucide');
+  mkdirSync(dir, { recursive: true });
+  const source = readFileSync(new URL('../third-party/lucide/LICENSE', import.meta.url), 'utf8');
+  const file = join(dir, 'LICENSE');
+  writeFileSync(file, source);
+  dep('lucide-react', 'Separate icon component license');
+  const web = createNotices(root);
+  web.include('lucide-react');
+  web.includeStratosIcons();
+  const desktop = createNotices(root).emit(web.emit());
+  const notices = parseNotices(desktop.text);
+  assert.equal(notices.length, 2);
+  assert.deepEqual(
+    notices.find((item) => item.name === 'lucide'),
+    {
+      name: 'lucide',
+      version: '0.468.0',
+      license: 'ISC',
+      text: source.trim(),
+    },
+  );
+  writeFileSync(file, 'changed attribution');
+  assert.throws(() => createNotices(root).includeStratosIcons(), /attribution changed/);
 });
 
 test('an unreviewed ONNX runtime cannot reuse the pinned attribution', (t) => {

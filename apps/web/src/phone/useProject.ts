@@ -11,10 +11,10 @@ type Connection = 'checking' | 'live' | 'waiting' | 'offline' | 'revoked' | 'awa
 type Receipt = { id: string | null };
 export type Send = (command: PhoneCommand) => Promise<boolean>;
 
-export type Draft = { text: string; destination?: string; dictated?: boolean };
+export type Draft = { text: string; destination?: string; dictated?: boolean; projectName?: string };
 
 // A new WebView can look up an unanswered receipt after the old one is
-// destroyed. Persist only opaque ids scoped to this project and key. Drafts,
+// destroyed. Persist only opaque ids scoped to this pairing and key. Drafts,
 // answers and conversation history stay in memory, never in a replay queue.
 function read(name: string) {
   try {
@@ -37,12 +37,15 @@ function layout(snapshot: PhoneSnapshot) {
   const d = snapshot.detail;
   return JSON.stringify([
     snapshot.draining,
+    snapshot.writeFailed,
     snapshot.alerts,
     snapshot.voice,
+    snapshot.projects,
     snapshot.accounts.map((a) => a.stamp),
     d
       ? [
           d.id,
+          d.project,
           d.status,
           d.destination,
           d.approval?.id,
@@ -54,13 +57,34 @@ function layout(snapshot: PhoneSnapshot) {
           d.team?.map((member) => [member.id, member.status]),
           d.messages.map((m) => m.id),
         ]
-      : snapshot.threads.map((t) => [t.id, t.status, t.queued, t.question, t.title, t.model, t.chatMode]),
+      : snapshot.threads.map((t) => [
+          t.id,
+          t.project,
+          t.status,
+          t.queued,
+          t.question,
+          t.title,
+          t.model,
+          t.chatMode,
+        ]),
   ]);
 }
 export function useProject(link: Link) {
   const base = 'hive.phone.' + link.audience + '.' + link.id;
   const last = base + '.thread',
-    waiting = base + '.receipt';
+    waiting = base + '.receipt',
+    preference = base + '.project';
+  const [project, setProject] = useState(() => {
+    try {
+      return link.all ? localStorage.getItem(preference) : null;
+    } catch {
+      return null;
+    }
+  });
+  function remember(id: string) {
+    keep(preference, id);
+    setProject(id);
+  }
   const [selected, select] = useState(() => read(last));
   const [snapshot, setSnapshot] = useState<PhoneSnapshot>();
   const [connection, connect] = useState<Connection>('checking');
@@ -93,8 +117,27 @@ export function useProject(link: Link) {
     },
     [last],
   );
+  // A command, a file preview or a state poll can be the first response
+  // after revocation. Don't depend on a later successful poll to hide data.
+  const revoked = useCallback(() => {
+    ready.current = false;
+    verify(false);
+    setSnapshot(undefined);
+    keep(waiting);
+    keep(last);
+    keep(preference);
+    setProject(null);
+    drafts.clear();
+    pending.current = undefined;
+    pendingDraft.current = undefined;
+    setUnknown(false);
+    setNotice('');
+    connect('revoked');
+  }, [waiting, last, preference, drafts]);
+  const unpaired = connection === 'revoked';
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
+    if (unpaired) return;
     let alive = true,
       timer: number | undefined,
       reading: AbortController | undefined;
@@ -111,16 +154,6 @@ export function useProject(link: Link) {
       verify(false);
       connect('offline');
     }
-    function revoked() {
-      ready.current = false;
-      setSnapshot(undefined);
-      keep(waiting);
-      keep(last);
-      drafts.clear();
-      pending.current = undefined;
-      setUnknown(false);
-      connect('revoked');
-    }
     async function poll() {
       // navigator.onLine can be false even with a working private tunnel.
       // Only a successful signed read can enable controls.
@@ -133,7 +166,12 @@ export function useProject(link: Link) {
         // original durable receipt with a new signature after reconnecting.
         if (pending.current) {
           const key = pending.current;
-          const receipt = await invoke<Receipt>(link, { kind: 'receipt', key }, signal);
+          const receipt = await invoke<Receipt>(link, { kind: 'receipt', key }, signal).catch((error) => {
+            // A storage failure can make receipts unreadable while the host can
+            // still show its last state. Keep the key and block another send.
+            if (error instanceof PhoneError && error.status === 503) return { id: null };
+            throw error;
+          });
           if (signal.aborted || !alive || pending.current !== key) return;
           if (receipt.id) {
             if (read(waiting) === key) keep(waiting);
@@ -231,7 +269,7 @@ export function useProject(link: Link) {
       window.removeEventListener('pagehide', offline);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [link, selected, revision, busy, open, last, waiting]);
+  }, [link, selected, revision, busy, open, last, waiting, unpaired, revoked]);
 
   const send: Send = async (command) => {
     if (!ready.current || writing.current || pending.current || document.hidden) return false;
@@ -284,6 +322,10 @@ export function useProject(link: Link) {
       return true;
     } catch (error) {
       if (controller.signal.aborted) return false;
+      if (error instanceof PhoneError && error.status === 403) {
+        revoked();
+        return false;
+      }
       if (!attempted) {
         setNotice(
           error instanceof PhoneError && error.status !== 0
@@ -324,9 +366,12 @@ export function useProject(link: Link) {
     !busy &&
     !unknown &&
     !snapshot?.draining &&
+    !snapshot?.writeFailed &&
     (!selected || snapshot?.detail?.id === selected);
   return {
     drafts,
+    project,
+    remember,
     selected,
     open,
     connection,
@@ -339,5 +384,6 @@ export function useProject(link: Link) {
     unknown,
     dismiss,
     delivered,
+    revoked,
   };
 }

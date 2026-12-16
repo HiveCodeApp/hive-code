@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { mergeHistory, type HistorySnapshot } from '../../../packages/contracts/src/thread-history.ts';
 
 // Events invalidate the snapshot. They never carry a partial update or a command.
@@ -43,7 +44,7 @@ export function watchSnapshots(
   function listen() {
     // A rejected event-stream handshake can leave EventSource permanently
     // CLOSED. Rebuild it, even when the next ordinary HTTP request succeeds.
-    const source = new EventSource('/api/events');
+    const source = new EventSource(apiPath('/api/events'));
     stream = source;
     const arm = () => {
       clearTimeout(timer);

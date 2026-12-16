@@ -1,3 +1,4 @@
+import { arcadePointerLock } from './arcade-input.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
@@ -61,6 +62,7 @@ export function arcadeWindow(
       });
       const wc = popup.webContents;
       const session = wc.session;
+      const canLock = arcadePointerLock(wc, (url) => url === page);
       let loaded = false;
       let listening = false;
       let shown = false;
@@ -122,6 +124,7 @@ export function arcadeWindow(
       session.setPermissionCheckHandler(
         (source, permission, from, details) =>
           source === wc &&
+          canLock() &&
           permission === 'pointerLock' &&
           details.isMainFrame &&
           (from === origin || from === origin + '/' || from === page) &&
@@ -133,7 +136,8 @@ export function arcadeWindow(
             permission === 'pointerLock' &&
             details.isMainFrame &&
             details.requestingUrl === page &&
-            wc.getURL() === page,
+            wc.getURL() === page &&
+            canLock(true),
         ),
       );
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));

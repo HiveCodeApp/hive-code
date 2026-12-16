@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, FileText, GitCompare, RefreshCw } from 'lucide-react';
 
@@ -26,7 +27,7 @@ function Comparison({
     fail(false);
     set(undefined);
     try {
-      const response = await fetch('/api/overlaps', {
+      const response = await fetch(apiPath('/api/overlaps'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(workspace),
@@ -128,7 +129,9 @@ export function Changes({
     const params = new URLSearchParams();
     if (file) params.set('file', file);
     if (workspace) params.set('workspace', workspace);
-    fetch('/api/changes' + (params.size ? '?' + params.toString() : ''), { signal: controller.signal })
+    fetch(apiPath('/api/changes') + (params.size ? '?' + params.toString() : ''), {
+      signal: controller.signal,
+    })
       .then(async (response) => {
         if (!response.ok) throw Error();
         const data = await response.json();

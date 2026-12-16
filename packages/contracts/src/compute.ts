@@ -26,7 +26,10 @@ export function taskIntent(
   choice: ComputeChoice = 'auto',
   previous?: ComputeIntent,
 ): ComputeIntent {
-  const intent = inferCompute(prompt, previous);
+  return withComputeChoice(inferCompute(prompt, previous), choice);
+}
+
+export function withComputeChoice(intent: ComputeIntent, choice: ComputeChoice = 'auto'): ComputeIntent {
   if (choice === 'cpu')
     return {
       ...intent,

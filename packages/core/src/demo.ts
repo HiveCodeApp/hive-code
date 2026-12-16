@@ -8,6 +8,8 @@ export type AdapterInput = Omit<Parameters<typeof runProvider>[0], 'provider'> &
   previousOutput?: string;
   demoWorkerApproval?: boolean;
   demoDelegation?: { nonce: string; count: number };
+  /** Raises a key request that runs nothing and changes no file. */
+  demoKey?: (kind: 'command' | 'file') => Promise<boolean>;
 };
 export type Adapter = (input: AdapterInput) => Promise<void>;
 
@@ -48,7 +50,7 @@ function simulation(prompt: string) {
   if (prompt.startsWith('HIVE_REVIEW'))
     return 'Review complete. Test error handling and verify the rollback path.';
   if (prompt.startsWith('HIVE_SUMMARY')) return summary(prompt);
-  return 'This is a simulated run. Try **/approval** for a decision, **/quota** to pause, or start a Swarm to see agents work together. Choose an installed provider in a new thread for real work.';
+  return 'This is a simulated run. Try **/approval** for a decision, **/key** for a private key request, **/quota** to pause, or start a Swarm to see agents work together. Choose an installed provider in a new thread for real work.';
 }
 
 // A local scripted provider. Deliberately never evaluates a prompt as code.
@@ -65,6 +67,7 @@ export function demo(
     onSteer,
     demoDelegation,
     demoWorkerApproval,
+    demoKey,
     previousOutput = '',
   }) => {
     const notes: string[] = [];
@@ -89,6 +92,17 @@ export function demo(
       return;
     }
     if (prompt.startsWith('/quota')) throw new Error('Usage limit reached. No automatic fallback.');
+    if (/^\/key(?:\s|$)/.test(prompt)) {
+      const file = /^\/key\s+file\b/.test(prompt);
+      if (!demoKey) return text('Key requests are not available on this host.');
+      if (!(await demoKey(file ? 'file' : 'command'))) return text('Key request declined.');
+      signal.throwIfAborted();
+      return text(
+        file
+          ? 'Key received. This was a simulation, so no file changed.'
+          : 'Key received. This was a simulation, so nothing ran.',
+      );
+    }
     const confirmation = 'Simulated edit confirmed. ';
     if (previousOutput.startsWith(confirmation)) {
       previousOutput = previousOutput.slice(confirmation.length);

@@ -104,6 +104,14 @@ try {
   await until("actions.some(a=>a[0]==='input'&&a[1].includes('line 2'))");
   await panel.keyboard.press('Control+Backquote');
   await until("actions.some(a=>a[0]==='hide')");
+  await panel.evaluate(
+    `receive({kind:'state',title:'ChatGPT sign-in',dark:false,login:true,shortcut:['Ctrl+J','H']})`,
+  );
+  await panel.keyboard.press('Control+Backquote');
+  await panel.keyboard.press('Control+j');
+  assert.equal(await panel.evaluate("actions.filter(a=>a[0]==='hide').length"), 1);
+  await panel.keyboard.press('h');
+  await until("actions.filter(a=>a[0]==='hide').length===2");
   await panel.evaluate('receive({kind:"exit",success:false})');
   await panel.getByText('Sign-in incomplete').waitFor();
   await panel.getByLabel('Close terminal').click();

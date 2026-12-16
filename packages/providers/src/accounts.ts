@@ -11,6 +11,7 @@ import { profileEnv, profileFolders, startProcess } from './process.ts';
 import type { ProviderName } from './types.ts';
 
 export type Billing = 'subscription' | 'api';
+export class AccountNameError extends Error {}
 type Identity = { email: string; plan?: string; billing?: 'api' };
 type RecordRow = {
   id: string;
@@ -229,6 +230,22 @@ export class Accounts {
   private matches(row: RecordRow, info: Identity) {
     return (info.billing ?? 'subscription') === row.billing && (!row.pin || pin(info.email) === row.pin);
   }
+  private checkedLabel(provider: ProviderName, input: string, except?: string) {
+    const label = input.trim();
+    if (!label || label.length > 64 || /[\p{C}]/u.test(label))
+      throw new AccountNameError('Choose a short account name without control characters.');
+    for (const row of this.profiles.values()) {
+      if (row.id !== except && row.provider === provider && row.label.toLowerCase() === label.toLowerCase())
+        throw new AccountNameError('That name is already in use for this provider. Choose another name.');
+    }
+    return label;
+  }
+  rename(id: string, input: string) {
+    const row = this.get(id);
+    const label = this.checkedLabel(row.provider, input, id);
+    this.db.prepare('UPDATE profiles SET label=? WHERE id=?').run(label, id);
+    row.label = label;
+  }
   async connect(
     provider: ProviderName,
     label: string,
@@ -238,10 +255,7 @@ export class Accounts {
     if (billing === 'api' && provider !== 'claude') throw Error('Choose a subscription for this provider.');
     if (system || !this.installed.includes(provider))
       throw Error('Install this provider and create a separate profile.');
-    label = label.trim();
-    if (!label || label.length > 64 || /[\p{C}]/u.test(label)) throw Error('Choose a short account name.');
-    if (this.list().some((a) => a.provider === provider && a.label.toLowerCase() === label.toLowerCase()))
-      throw Error('Choose a unique account name.');
+    label = this.checkedLabel(provider, label);
     const id = randomUUID();
     mkdirSync(join(this.folder, id), { mode: 0o700 });
     this.db
@@ -315,7 +329,13 @@ export class Accounts {
   instructions(id: string) {
     const provider = this.get(id).provider;
     const path = this.path(id);
-    const command = [provider, ...this.loginArgs(id)].join(' ');
+    // Without a screen, Codex would wait for a browser on that computer. A code works anywhere.
+    const headless = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+    const command = [
+      provider,
+      ...this.loginArgs(id),
+      ...(provider === 'codex' && headless ? ['--device-auth'] : []),
+    ].join(' ');
     const env = Object.entries(profileFolders(provider, path));
     if (process.platform === 'win32') {
       const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";

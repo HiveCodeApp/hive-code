@@ -1,3 +1,5 @@
+import { positionTooltip } from './tooltips';
+import { apiPath } from './api';
 import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, ViewTransition } from 'react';
 import {
   ArrowDownToLine,
@@ -31,7 +33,7 @@ type Kind = Manifest['kind'];
 type Action = 'enable' | 'disable' | 'rollback' | 'uninstall';
 
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch('/api/extensions' + path, {
+  const response = await fetch(apiPath('/api/extensions') + path, {
     ...(body !== undefined && {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -98,13 +100,7 @@ function AccessInfo({ manifest }: { manifest: Manifest }) {
     const el = tip.current;
     if (!el || el.matches(':popover-open')) return;
     el.showPopover();
-    const box = trigger.getBoundingClientRect();
-    const x = box.left + (box.width - el.offsetWidth) / 2;
-    const top = trigger.closest('.plug-summary')!.getBoundingClientRect().top;
-    const y = top - el.offsetHeight;
-    el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + 'px';
-    el.style.top =
-      Math.max(8, Math.min(y < 8 ? box.bottom + 8 : y, innerHeight - el.offsetHeight - 8)) + 'px';
+    positionTooltip(el, trigger, trigger.closest('.plug-summary')!.getBoundingClientRect().top);
   }
 
   return (
@@ -215,7 +211,11 @@ function Share({ item }: { item: Item }) {
             value={JSON.stringify(text, null, 2)}
           />
           {view && (
-            <a className="plug-save" download href={'/api/extensions/' + item.sha256 + '/' + view + '.json'}>
+            <a
+              className="plug-save"
+              download
+              href={apiPath('/api/extensions/') + item.sha256 + '/' + view + '.json'}
+            >
               <ArrowDownToLine size={14} />
               {view === 'package' ? 'Save package' : 'Save report'}
             </a>

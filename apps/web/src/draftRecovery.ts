@@ -104,13 +104,13 @@ function bytes(data: string) {
   return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 }
 
-function readEnvelope(storage: Storage, scope: string): Envelope | undefined {
-  const raw = storage.getItem(composerKey);
+function readEnvelope(storage: Storage, storageKey: string, scope: string): Envelope | undefined {
+  const raw = storage.getItem(storageKey);
   if (!raw) return;
   if (raw.length > 2_100_000) throw Error('Invalid draft');
   const item: Envelope = JSON.parse(raw);
   if (item.scope !== scope) {
-    storage.removeItem(composerKey);
+    storage.removeItem(storageKey);
     return;
   }
   if (
@@ -131,7 +131,11 @@ export async function openDrafts(
   unlock: Unlock,
   warn: (message: string) => void,
   storage?: Storage,
+  project?: string,
 ) {
+  // The same tab can visit several running projects on one host. Route aliases
+  // (the root and an explicit project link) must open the same checkpoint.
+  const storageKey = project ? composerKey + '.' + project : composerKey;
   let envelope: Envelope | undefined;
   let key: CryptoKey | undefined;
   let entries: Entry[] = [];
@@ -154,23 +158,35 @@ export async function openDrafts(
       }
   }
   let confirmed: string | undefined;
-  let paired: string | undefined;
-  const unavailable = () => {
+  // A network error can arrive while the user is typing the next request.
+  // Remember the unresolved text in this tab, including across edits and Undo.
+  const paired = new Set<string>();
+  let creating: { id: string; owner: string } | undefined;
+  const owner = (
+    row: Pick<Snapshot['threads'][number], 'provider' | 'accountId' | 'model' | 'effort'>,
+    permission: Snapshot['permission'],
+  ) => JSON.stringify([row.provider, row.accountId, row.model, row.effort, permission]);
+  let saveFailed = false;
+  const unavailable = (retry = false) => {
     try {
-      storage?.removeItem(composerKey);
+      storage?.removeItem(storageKey);
     } catch {
       // Storage may be forbidden. The open tab still has its in-memory drafts.
     }
-    key = undefined;
-    warn('Draft recovery is unavailable. Keep this tab open until you send or copy your work.');
+    if (!retry) key = undefined;
+    if (!saveFailed)
+      warn('Draft recovery is unavailable. Keep this tab open until you send or copy your work.');
+    saveFailed = true;
   };
   try {
     storage ??= sessionStorage;
-    envelope = readEnvelope(storage, scope);
+    envelope = readEnvelope(storage, storageKey, scope);
   } catch {
     unavailable();
   }
-  if (storage) {
+  {
+    // Even if the browser denied tab storage, keep owner continuity checks
+    // for any in-memory draft while this page stays open.
     // Transport errors must reach the connection manager. Do not overwrite
     // an existing checkpoint simply because its owner could not unlock yet.
     const recovery = await unlock(scope, envelope?.keys ?? []);
@@ -230,7 +246,7 @@ export async function openDrafts(
         dirty = false;
         if (!key || !storage) return;
         if (!entries.length && !pending.size) {
-          storage.removeItem(composerKey);
+          storage.removeItem(storageKey);
           return;
         }
         const deliveries = [...pending.values()];
@@ -244,14 +260,33 @@ export async function openDrafts(
           iv: base64(iv),
           data: base64(new Uint8Array(sealed)),
         };
-        storage.setItem(composerKey, JSON.stringify(record));
+        if (!key) return;
+        storage.setItem(storageKey, JSON.stringify(record));
+        if (saveFailed) {
+          saveFailed = false;
+          warn('');
+        }
       })
-      .catch(unavailable);
+      // Space may become available when the owner edits or clears a draft.
+      // Keep the in-memory key and retry with only the latest editor state.
+      .catch(() => unavailable(true));
     return writes;
   }
 
   return {
     scope,
+    discard() {
+      // Also prevent a slow encryption from recreating the old checkpoint.
+      key = undefined;
+      try {
+        storage?.removeItem(storageKey);
+      } catch {
+        // The next workspace cannot decrypt the old ciphertext.
+      }
+    },
+    newModel() {
+      return entries.find((entry) => entry.slot === '')?.options?.model;
+    },
     restore(state: Snapshot) {
       const drafts: Record<string, string> = {};
       const modes: Record<string, DraftMode> = {};
@@ -262,12 +297,20 @@ export async function openDrafts(
       for (const e of entries) {
         const { slot } = e;
         const thread = threads.get(slot.replace(/^team:/, ''));
-        if (slot && !thread) continue;
+        if (slot && !thread && !id.test(slot.replace(/^team:/, '')) && slot !== 'unavailable') continue;
         let text = e.text;
         if (e.review) reviews[slot] = e.review;
-        if (e.target !== draftTarget(thread, state.permission)) reviews[slot] = 'target';
+        if (
+          (!slot || thread) &&
+          e.target !== draftTarget(thread, state.permission, slot.startsWith('team:') ? threads : undefined)
+        )
+          reviews[slot] ??= 'target';
+        if (!slot && e.review === 'paired') paired.add(text);
         if (e.markers?.length) {
           for (const marker of e.markers) text = text.replace(marker, '');
+          // Insertion adds a separator even for a file-only message. A blank
+          // space should not block starter actions after the owner reviews it.
+          if (!text.trim()) text = '';
           reviews[slot] = 'files';
         }
         if (slot === '') {
@@ -284,15 +327,35 @@ export async function openDrafts(
       );
       return { drafts, modes, choices, reviews, options, confirmed, unconfirmed };
     },
+    created(
+      threadId: string,
+      command: Extract<Command, { kind: 'create' }>,
+      permission: Snapshot['permission'],
+    ) {
+      creating = { id: threadId, owner: owner(command, permission) };
+    },
     changed(state: Snapshot) {
       if (!entries.length) return [];
       const threads = new Map(state.threads.map((t) => [t.id, t]));
       return entries
-        .filter(
-          (e) =>
-            e.target !== draftTarget(threads.get(e.slot.replace(/^team:/, '')), state.permission) ||
-            workspaceChanged(e.options, state),
-        )
+        .filter((e) => {
+          const thread = threads.get(e.slot.replace(/^team:/, ''));
+          if (e.slot && !thread) return false;
+          // Only the matching create receipt in this tab authorizes initial
+          // binding. A broken bookmark never becomes a new-chat draft.
+          if (
+            thread &&
+            !e.target &&
+            creating?.id === e.slot &&
+            creating.owner === owner(thread, state.permission)
+          )
+            return false;
+          return (
+            e.target !==
+              draftTarget(thread, state.permission, e.slot.startsWith('team:') ? threads : undefined) ||
+            workspaceChanged(e.options, state)
+          );
+        })
         .map((e) => e.slot);
     },
     reviewed(slot: string, state: Snapshot) {
@@ -301,10 +364,11 @@ export async function openDrafts(
         entry.target = draftTarget(
           state.threads.find((t) => t.id === slot.replace(/^team:/, '')),
           state.permission,
+          slot.startsWith('team:') ? new Map(state.threads.map((t) => [t.id, t])) : undefined,
         );
         delete entry.review;
       }
-      if (slot === '') paired = undefined;
+      if (slot === '' && entry) paired.delete(entry.text);
     },
     capture(input: {
       state: Snapshot;
@@ -322,24 +386,34 @@ export async function openDrafts(
       entries = [];
       for (const [slot, text] of Object.entries(input.drafts)) {
         const thread = threads.get(slot.replace(/^team:/, ''));
+        const previous = prior.get(slot);
+        // Stripping file markers on reload is not an intentional deletion.
+        const removedOnReload = input.reviews[slot] === 'files' && !!previous?.markers?.length;
         // Clearing an uncertain draft intentionally starts a fresh message.
         // Transient edits while a response is on its way are not a discard.
-        if (!text && prior.get(slot)?.text && !input.sending) retire(slot);
-        if ((slot && !thread) || (!text && !input.reviews[slot])) continue;
-        const previous = prior.get(slot);
+        if (!text && previous?.text && !input.sending && !removedOnReload) {
+          retire(slot);
+          if (!slot) paired.clear();
+        }
+        if (slot && !thread && !id.test(slot.replace(/^team:/, '')) && slot !== 'unavailable') continue;
+        if (!text && !input.reviews[slot]) continue;
         const background = input.selected !== undefined && slot !== input.selected && previous !== undefined;
         entries.push({
           // One tab can change another chat's destination while we type.
           // Never rebind a draft as a side effect of checkpointing its siblings.
           slot,
           text,
-          target: previous?.target ?? draftTarget(thread, input.state.permission),
+          target:
+            previous?.target ||
+            (slot && !thread
+              ? ''
+              : draftTarget(thread, input.state.permission, slot.startsWith('team:') ? threads : undefined)),
           mode: background ? previous.mode : input.modes[slot],
           compute: input.choices[slot],
           options: slot ? undefined : background ? previous.options : input.options,
           markers: input.files[slot]?.map((f) => f.marker),
           fileSet: fileSet(input.files[slot]),
-          review: !slot && paired !== undefined && paired === text ? 'paired' : input.reviews[slot],
+          review: !slot && paired.has(text) ? 'paired' : input.reviews[slot],
         });
       }
       return save();
@@ -395,8 +469,27 @@ export async function openDrafts(
       }
       return save();
     },
+    awaitingHandoff(text: string) {
+      return paired.has(text);
+    },
+    // A placement can commit on a different service, where this tab cannot
+    // look up the receipt after a crash. Save a review marker before IPC.
+    async preparePlacement(text: string) {
+      await this.handoff(text);
+      if (!key || saveFailed || !entries.some((e) => !e.slot && e.text === text && e.review === 'paired')) {
+        await this.handoff(text, 'rejected');
+        throw Error(
+          'Could not save this draft for recovery. Check storage before sending to another computer.',
+        );
+      }
+    },
     handoff(text: string, result?: 'rejected' | 'delivered') {
-      paired = result ? undefined : text;
+      if (result) paired.delete(text);
+      else {
+        if (paired.size >= maxPending && !paired.has(text))
+          throw Error('Check the unconfirmed tasks on both machines before sending another.');
+        paired.add(text);
+      }
       const entry = entries.find((e) => e.slot === '');
       if (entry?.text === text) {
         if (result === 'delivered') entries = entries.filter((e) => e !== entry);

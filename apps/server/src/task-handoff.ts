@@ -191,7 +191,8 @@ export function openTaskHandoff(opts: Internal) {
     if (!closed) opts.notify();
   };
   const grant = () => {
-    if (!advertised || advertised.expiresAt <= now() + 1000 || opts.workerPaused?.()) return;
+    if (engine.writeFailed || !advertised || advertised.expiresAt <= now() + 1000 || opts.workerPaused?.())
+      return;
     const checks = opts.offerChecks?.();
     return {
       ...advertised,
@@ -301,6 +302,7 @@ export function openTaskHandoff(opts: Internal) {
     if (sender && pair.delivered && !delivered) throw Error(unavailable);
     const valid = () =>
       !closed &&
+      !engine.writeFailed &&
       opts.folder() === folder &&
       opts.trust.isTrusted(peerId) &&
       t.transferId === transfer &&
@@ -386,6 +388,7 @@ export function openTaskHandoff(opts: Internal) {
   async function request(body: unknown): Promise<string> {
     const parsed = taskAction.safeParse(body);
     if (closed || !parsed.success) throw Error('Invalid task request.');
+    if (engine.writeFailed && parsed.data.kind !== 'stop') throw Error(unavailable);
     if (parsed.data.kind === 'placement') {
       const { id, enabled } = parsed.data;
       if (!opts.trust.isTrusted(id) || (enabled && !opts.folder())) throw Error(unavailable);
@@ -491,6 +494,7 @@ export function openTaskHandoff(opts: Internal) {
       if (
         signal.aborted ||
         closed ||
+        engine.writeFailed ||
         opts.folder() !== folder ||
         !opts.trust.isTrusted(req.peer) ||
         opts.blocked() ||
@@ -566,6 +570,10 @@ export function openTaskHandoff(opts: Internal) {
       }
       function check() {
         signal.throwIfAborted();
+        // A rolled-back completion can leave a captured worker object with a
+        // reply that was never committed. Stop this exchange before sending
+        // any more heartbeats, results or receipts from either side.
+        if (engine.writeFailed) throw Error();
         if (
           (peerHub && !opts.joined(peerHub)) ||
           now() >= deadline ||
@@ -919,8 +927,9 @@ export function openTaskHandoff(opts: Internal) {
           if (!committed) {
             if (reservation) safe(() => leases().cancel(reservation!));
             if (connected) safe(() => put(63, 'stop'));
-            const message =
-              signal.aborted || thread()?.status === 'stopped'
+            const message = engine.writeFailed
+              ? 'Project storage failed. Check both computers for partial work.'
+              : signal.aborted || thread()?.status === 'stopped'
                 ? 'Task stopped. Check both computers for partial work.'
                 : failure;
             if (current.thread) safe(() => engine.finishHandoff(current.thread!, message));
@@ -933,6 +942,7 @@ export function openTaskHandoff(opts: Internal) {
             if (
               sender &&
               (committed || lostLink) &&
+              !engine.writeFailed &&
               !signal.aborted &&
               thread()?.status !== 'stopped' &&
               opts.trust.isTrusted(req.peer)

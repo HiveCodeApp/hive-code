@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { demo, type Adapter } from '../packages/core/src/demo.ts';
 import { Engine } from '../packages/core/src/engine.ts';
 import type { Command, Provider, Thread } from '../packages/contracts/src/index.ts';
+import type { Permission } from '../packages/providers/src/types.ts';
 
 const QUESTION = 'Allow a simulated edit in the demo workspace?';
 const EXPIRED = 'Expired approval request';
@@ -21,12 +22,17 @@ async function until(ok: () => boolean) {
   }
   assert.fail('Timed out');
 }
-function harness(ctx: { after: (fn: () => Promise<void>) => void }, run: Adapter = demo(1)) {
+function harness(
+  ctx: { after: (fn: () => Promise<void>) => void },
+  run: Adapter = demo(1),
+  permission?: () => Permission,
+) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-approval-recovery-'));
   const config = {
     cwd,
     db: join(cwd, 'test.db'),
-    available: ['demo'] as Provider[],
+    available: ['demo', 'claude'] as Provider[],
+    permission,
     run,
     blocked: (n: number) => (n ? 'slot full' : null),
     now: () => 1000,
@@ -224,6 +230,59 @@ test('a manual retry asks a fresh question and applies its decision exactly once
   assert.throws(() => h.cmd({ kind: 'retry', id }), /Cannot retry/);
   assert.equal(edits, 1);
 });
+
+for (const initial of ['ask', 'auto'] as const) {
+  const mandatory = initial === 'auto';
+  const scenario = mandatory ? 'a mandatory approval in Auto' : 'an ordinary edit in Ask';
+  test('a crash during ' + scenario + ' forces Ask on retry despite an Auto default', async (ctx) => {
+    let mode: Permission = initial;
+    const observed: [Permission | undefined, Permission | undefined][] = [];
+    let edits = 0;
+    const h = harness(
+      ctx,
+      async ({ permission, currentPermission, approve, signal }) => {
+        const live = currentPermission?.() ?? permission;
+        observed.push([permission, live]);
+        // A routine edit would run immediately in Auto. A mandatory request
+        // asks even in Auto, so also check both modes seen by the adapter.
+        if (mandatory || live !== 'auto') {
+          if (!(await approve('Apply this edit?', undefined, () => !mandatory))) return;
+        }
+        signal.throwIfAborted();
+        edits++;
+      },
+      () => mode,
+    );
+    const id = h.cmd({ kind: 'create', provider: 'claude', accountId: randomUUID(), prompt: 'Edit README' });
+    h.engine.tick();
+    await until(() => !!h.thread(id).approval);
+    const stale = h.thread(id).approval!.id;
+    assert.deepEqual(observed, [[initial, initial]]);
+
+    // A second window may have switched the machine to Auto before the crash.
+    mode = 'auto';
+    await h.restart();
+    assert.equal(h.thread(id).status, 'interrupted');
+    assert.equal(h.thread(id).approval, undefined);
+    assert.equal(edits, 0);
+    h.cmd({ kind: 'retry', id });
+    // The queued restriction must also survive a restart before admission.
+    await h.restart();
+    h.engine.tick();
+    await until(() => observed.length === 2);
+    assert.deepEqual(observed[1], ['ask', 'ask']);
+    const fresh = h.thread(id).approval?.id;
+    assert.ok(fresh && fresh !== stale);
+    assert.throws(() => h.cmd({ kind: 'decide', id, approval: stale, accept: true }), /Decision expired/);
+    assert.equal(h.thread(id).approval?.id, fresh);
+    assert.equal(edits, 0);
+
+    h.cmd({ kind: 'decide', id, approval: fresh, accept: true });
+    await until(() => h.thread(id).status === 'idle');
+    assert.equal(edits, 1);
+    assert.equal(system(h.thread(id), EXPIRED).length, 1);
+  });
+}
 
 test('a retried turn interrupted at its new approval gets its own record', async (ctx) => {
   const h = harness(ctx);

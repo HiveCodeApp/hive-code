@@ -206,7 +206,7 @@ export function ProjectPicker({
     if (!selectedAccount)
       return chooseAccount
         ? 'Choose an account below to ask an agent.'
-        : 'Connect an agent in Accounts to help find or create a project.';
+        : 'Connect an account in Settings → Providers to help find or create a project.';
     return (
       'Ask agent sends your search and candidate names to ' +
       (selectedAccount.provider === 'codex' ? 'Codex' : 'Claude') +
@@ -299,7 +299,7 @@ export function ProjectPicker({
                 ? 'Send your search and candidate names to ' + accountLabel(selectedAccount)
                 : chooseAccount
                   ? 'Choose an account below'
-                  : 'Connect an agent in Accounts'
+                  : 'Connect an account in Settings → Providers'
             }
           >
             <Sparkles size={15} />

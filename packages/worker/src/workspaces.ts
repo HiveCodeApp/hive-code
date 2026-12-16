@@ -1,7 +1,7 @@
 // Ownership is keyed by the project and immutable thread ID. Never adopt a directory
 // by name, even after a crash. Only Git may remove a registered worktree.
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, readdir, statfs } from 'node:fs/promises';
 import { DEFAULT_ADMISSION_POLICY } from './admission.ts';
@@ -179,6 +179,8 @@ interface Row {
   pin: number;
   state: string;
   owner: string | null;
+  /** The folder and Git registration, when they don't carry the thread's own ID. */
+  folder: string | null;
 }
 
 export const workspaceSpace = 'HIVE_WORKSPACE_SPACE';
@@ -213,6 +215,9 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
       PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS workspace_audit(
       project TEXT,id TEXT,at INTEGER,event TEXT);`);
+  // A chat can leave for another computer and come back, or leave work behind here.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('workspaces') WHERE name='folder'").get())
+    db.exec('ALTER TABLE workspaces ADD COLUMN folder TEXT');
   function anchors() {
     return [root, parent, scope, project, dot]
       .map((p) => identity(p))
@@ -225,12 +230,15 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     const admin = join(dot, 'worktrees');
     if (stat(admin)) identity(admin);
   }
-  function location(id: string) {
+  function known(id: string) {
     if (typeof id !== 'string' || !uuid.test(id)) throw Error('Invalid workspace ID.');
-    return join(scope, id);
+    return id;
   }
+  const folderOf = (id: string) => known(row(id)?.folder ?? id);
+  const location = (id: string) => join(scope, folderOf(id));
+  const registration = (id: string) => join(dot, 'worktrees', folderOf(id));
   function row(id: string) {
-    location(id);
+    known(id);
     return db.prepare('SELECT * FROM workspaces WHERE project=? AND id=?').get(project, id) as unknown as
       Row | undefined;
   }
@@ -240,7 +248,7 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
   function owner(id: string, expectedBase?: string) {
     guard();
     const path = location(id);
-    const admin = join(dot, 'worktrees', id);
+    const admin = registration(id);
     const link = join(path, '.git');
     const back = join(admin, 'gitdir');
     const common = join(admin, 'commondir');
@@ -386,7 +394,7 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     guard();
     if (fromLead !== undefined && base !== leadBase(fromLead, false))
       throw new WorkspaceUnusableError('Lead workspace base changed. Start a new thread.');
-    if (stat(dir) || stat(join(dot, 'worktrees', id)))
+    if (stat(dir) || stat(registration(id)))
       throw new WorkspaceUnusableError('Workspace already exists outside the ledger. Start a new thread.');
     db.prepare("INSERT INTO workspaces(project,id,base,created,state) VALUES(?,?,?,?,'creating')").run(
       project,
@@ -423,6 +431,69 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     signal.throwIfAborted();
     return dir;
   }
+  /** Hands a worktree to another ID. Its folder stays where it is. */
+  function rename(id: string, to: string) {
+    const r = row(id);
+    if (!r || row(to)) return;
+    db.prepare('UPDATE workspaces SET id=?,folder=? WHERE project=? AND id=?').run(
+      known(to),
+      folderOf(id),
+      project,
+      id,
+    );
+    audit(to, 'renamed from ' + id);
+  }
+  /**
+   * A worktree with the files of `snapshot`, for a thread that comes from another
+   * computer. The snapshot's parent is what was committed there, and the rest shows
+   * up as uncommitted changes. An older worktree of the same thread is kept under an
+   * ID of its own.
+   */
+  async function adopt(id: string, snapshot: string, signal: AbortSignal): Promise<string> {
+    signal.throwIfAborted();
+    guard();
+    if (!oid.test(snapshot)) throw Error('Invalid snapshot.');
+    const main = await verify(project, signal);
+    const head = (await git(project, ['rev-parse', '--verify', snapshot + '^1^{commit}'], signal)).trim();
+    if (!oid.test(head)) throw Error('Invalid snapshot.');
+    await tree(project, snapshot, signal, reserve);
+    // What the chat committed itself counts as its changes too.
+    const shared = await git(project, ['merge-base', main, head], signal).then(
+      (text) => text.trim(),
+      () => '',
+    );
+    const base = oid.test(shared) ? shared : head;
+    const folder = randomUUID();
+    if (row(id)) rename(id, randomUUID());
+    db.prepare(
+      "INSERT INTO workspaces(project,id,base,created,state,folder) VALUES(?,?,?,?,'creating',?)",
+    ).run(project, id, base, Date.now(), folder);
+    audit(id, 'creating from a snapshot');
+    const dir = location(id);
+    try {
+      mkdirSync(dir, { mode: 0o700 });
+      const created = identity(dir);
+      await git(project, ['worktree', 'add', '--detach', dir, snapshot]);
+      await git(dir, ['reset', '--quiet', '--mixed', head]);
+      if ((await verify(dir)) !== head || created !== identity(dir))
+        throw Error('Workspace creation changed unexpectedly.');
+      const { key } = owner(id, head);
+      db.prepare("UPDATE workspaces SET state='ready',owner=? WHERE project=? AND id=?").run(
+        key,
+        project,
+        id,
+      );
+      audit(id, 'ready');
+    } catch {
+      try {
+        audit(id, 'creation interrupted');
+      } catch {
+        /* The typed failure below matters more than the audit line. */
+      }
+      throw new WorkspaceUnusableError('Workspace creation did not finish.');
+    }
+    return dir;
+  }
   // The checks a first acquire would make, without reserving anything.
   async function supported(signal?: AbortSignal) {
     try {
@@ -440,7 +511,7 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
       if (r.pin) return 'Workspace is pinned.';
       const dir = path(id);
       if (!dir) return 'Workspace identity or registration changed.';
-      const admin = join(dot, 'worktrees', id);
+      const admin = registration(id);
       if (!oid.test(small(join(admin, 'HEAD')))) return 'Workspace is on a local branch.';
       if (
         [
@@ -512,7 +583,7 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     audit(id, 'removing');
     try {
       await git(project, ['worktree', 'remove', dir]);
-      if (stat(dir) || stat(join(dot, 'worktrees', id))) throw Error();
+      if (stat(dir) || stat(registration(id))) throw Error();
       db.prepare("UPDATE workspaces SET state='removed' WHERE project=? AND id=?").run(project, id);
       audit(id, 'removed');
       return true;
@@ -537,5 +608,17 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
   }
   // IDs stay reserved after cleanup, so a thread cannot get a second worktree here.
   const used = (id: string) => !!row(id);
-  return { acquire, supported, used, path, list, pin, inspect, clean, close: () => db.close() };
+  return {
+    acquire,
+    adopt,
+    rename,
+    supported,
+    used,
+    path,
+    list,
+    pin,
+    inspect,
+    clean,
+    close: () => db.close(),
+  };
 }

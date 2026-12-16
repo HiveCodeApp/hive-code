@@ -12,7 +12,16 @@ const {
 const live = path.join(path.dirname(exe), 'resources', 'app.asar');
 const backup = path.join(dir, 'previous.bin'),
   next = path.join(dir, 'next.bin');
-const cleanup = () => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+// A blocked rollback or a missing replacement window needs manual recovery.
+// Once a real project has opened, its data may require the newer application.
+let keepPrevious = false;
+async function cleanup() {
+  const remove = (file) => fs.promises.rm(file, { recursive: true, force: true, maxRetries: 5 });
+  if (!keepPrevious) return remove(dir);
+  // Discard the download, temporary Electron runtime and smoke-test profile.
+  const temporary = fs.readdirSync(dir).filter((name) => name !== path.basename(backup));
+  await Promise.all(temporary.map((name) => remove(path.join(dir, name))));
+}
 const env = { ...process.env };
 for (const key of Object.keys(env))
   if (key.startsWith('HIVE_PATCH_') || key === 'ELECTRON_RUN_AS_NODE' || key === 'ELECTRON_NO_ASAR')
@@ -103,12 +112,11 @@ async function replace(from, to) {
 async function install() {
   for (let i = 0; i < 600 && running(); i++) await delay(100);
   if (running()) return 3;
-  let replaced = false,
-    failed = false;
+  let failed = false;
   try {
     fs.copyFileSync(live, backup, fs.constants.COPYFILE_EXCL);
     await replace(next, live);
-    replaced = true;
+    keepPrevious = true;
     const check = cp.spawnSync(exe, ['--hive-smoke'], {
       env: { ...env, HIVE_SMOKE_ROOT: dir },
       timeout: 75000,
@@ -119,7 +127,8 @@ async function install() {
   } catch (error) {
     failed = true;
     if (test === 'yes') console.error('Patch smoke:', error.message);
-    if (replaced) await replace(backup, live);
+    if (keepPrevious) await replace(backup, live);
+    keepPrevious = false;
     env.HIVE_PATCH_ROLLBACK = 'yes';
   }
 
@@ -135,6 +144,7 @@ async function install() {
     });
     try {
       await waitForWindow(child, 60000);
+      keepPrevious = false;
       if (!splash.connected) throw Error('Animation ended before the workspace was visible');
     } finally {
       if (child.connected) child.disconnect();

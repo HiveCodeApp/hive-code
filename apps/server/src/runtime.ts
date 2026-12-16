@@ -19,6 +19,10 @@ export type Project = {
   scratchWorkspace?: (id: string) => string;
 };
 
+export function projectFile(cwd: string) {
+  return createHash('sha256').update(cwd).digest('hex') + '.sqlite';
+}
+
 function prepareScratch(root: string, id: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw Error('Invalid thread ID');
   const folder = join(root, id);
@@ -56,6 +60,8 @@ export function checkProject(
     throw Error('Choose a dedicated project folder outside Hive storage');
   }
 }
+export const restoreFolder = 'before-update.restore';
+
 export function openHome(directory = defaultHome()) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const root = realpathSync(directory);
@@ -71,6 +77,15 @@ export function openHome(directory = defaultHome()) {
     lock.close();
     throw Error('This Hive home already has a running service');
   }
+  // A crash can leave only part of a database and its journal in place. Check
+  // under the lock so a waiting process cannot race a failed restore.
+  try {
+    if (lstatSync(join(root, restoreFolder), { throwIfNoEntry: false }))
+      throw Error('An update could not restore Hive’s databases. Recover them from before-update first');
+  } catch (error) {
+    lock.close();
+    throw error;
+  }
   return {
     root,
     scratch,
@@ -79,10 +94,9 @@ export function openHome(directory = defaultHome()) {
       const cwd = realpathSync(path);
       if (!statSync(cwd).isDirectory()) throw Error('Choose an existing folder');
       checkProject(cwd, root, homedir());
-      const name = createHash('sha256').update(cwd).digest('hex');
       return {
         cwd,
-        db: join(root, name + '.sqlite'),
+        db: join(root, projectFile(cwd)),
         scratchWorkspace: relative(scratch, cwd) === '' ? (id) => prepareScratch(cwd, id) : undefined,
       };
     },

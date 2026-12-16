@@ -28,7 +28,8 @@ export function privatePhoneFile(
     | 'phone-trust.sqlite'
     | 'phone-alerts.sqlite'
     | 'shared-memory.sqlite'
-    | 'extensions.sqlite' = 'phone-trust.sqlite',
+    | 'extensions.sqlite'
+    | 'library.sqlite' = 'phone-trust.sqlite',
 ) {
   const dir = lstatSync(root);
   const posix = process.platform !== 'win32';
@@ -102,8 +103,9 @@ function record(row: Record<string, unknown>) {
 
 // Only the approved public keys and revocation records survive a restart.
 // A separate database keeps phone access out of project backups and exports.
-export function openPhoneTrust(root: string | undefined, cwd: string, now = Date.now) {
-  const project = digest(realpathSync.native(cwd)).toString('hex');
+// Without a folder, the phones can use every project on this computer.
+export function openPhoneTrust(root: string | undefined, cwd: string | undefined, now = Date.now) {
+  const project = cwd === undefined ? 'computer' : digest(realpathSync.native(cwd)).toString('hex');
   const db = new DatabaseSync(root === undefined ? ':memory:' : privatePhoneFile(root));
   try {
     db.exec(`PRAGMA busy_timeout=2000;
@@ -117,6 +119,7 @@ export function openPhoneTrust(root: string | undefined, cwd: string, now = Date
         role TEXT NOT NULL CHECK(role IN ('watch','control','revoked')),
         PRIMARY KEY(audience,id)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS phone_address(one INTEGER PRIMARY KEY CHECK(one=1), origin TEXT NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS active_phones ON phones(audience) WHERE role!='revoked'`);
     db.prepare('INSERT OR IGNORE INTO phone_projects VALUES (?,?)').run(project, randomUUID());
     const stored = db.prepare('SELECT audience FROM phone_projects WHERE project=?').get(project)?.audience;
@@ -158,6 +161,14 @@ export function openPhoneTrust(root: string | undefined, cwd: string, now = Date
     }
     return {
       audience,
+      address(): string | null {
+        const row = db.prepare('SELECT origin FROM phone_address').get();
+        return row ? String(row.origin) : null;
+      },
+      setAddress(origin: string | null) {
+        if (origin === null) db.exec('DELETE FROM phone_address');
+        else db.prepare('INSERT OR REPLACE INTO phone_address VALUES(1,?)').run(origin);
+      },
       invite(role: PhoneRole) {
         const started = time();
         requireValid(role === 'watch' || role === 'control');

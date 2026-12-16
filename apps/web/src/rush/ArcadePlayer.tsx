@@ -27,6 +27,7 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
+import { ownsAimLock, releaseAimLock } from './pointer';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
 import type { DraftVideo, Game, GameProps, Player, RollModule } from './games/player';
@@ -251,6 +252,22 @@ export function ArcadePlayer({
   }, [held, open, selected, sound]);
   useLayoutEffect(() => {
     if (!open) return;
+    // A pending request can arrive after the old game's listeners are gone.
+    const release = () => releaseAimLock();
+    const check = () => {
+      if (document.pointerLockElement && (held || !selected?.usesPointerLock || !ownsAimLock())) release();
+    };
+    check();
+    document.addEventListener('pointerlockchange', check);
+    window.addEventListener('pagehide', release);
+    return () => {
+      document.removeEventListener('pointerlockchange', check);
+      window.removeEventListener('pagehide', release);
+      release();
+    };
+  }, [open, selected, held]);
+  useLayoutEffect(() => {
+    if (!open) return;
     const quiet = () => sound.stop();
     window.addEventListener('blur', quiet);
     return () => {
@@ -271,7 +288,19 @@ export function ArcadePlayer({
     };
   }, [open, dialog]);
   if (!open) return null;
-  const fullLabel = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  // The header has one size button. F11 reaches fullscreen from the main window.
+  const windowed = detached || fullscreen;
+  const sizeLabel = fullscreen
+    ? 'Exit fullscreen'
+    : detached
+      ? 'Fullscreen'
+      : large
+        ? 'Fit to window'
+        : 'Expand game';
+  const toggleFullscreen = () => {
+    if (fullscreen) void document.exitFullscreen().catch(() => {});
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  };
   return (
     <dialog
       className={
@@ -282,6 +311,11 @@ export function ArcadePlayer({
       data-library={!selected}
       {...surface}
       aria-label="Agent Arcade"
+      onKeyDown={(e) => {
+        if (e.key !== 'F11' || !document.fullscreenEnabled) return;
+        e.preventDefault();
+        if (!e.repeat) toggleFullscreen();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         void dismiss();
@@ -343,25 +377,16 @@ export function ArcadePlayer({
               <PanelBottom size={16} />
             </button>
           )}
-          {!detached && !fullscreen && (
+          {(!windowed || document.fullscreenEnabled) && (
             <button
-              data-tip={large ? 'Fit to window' : 'Expand game'}
-              aria-label={large ? 'Fit to window' : 'Expand game'}
-              onClick={() => expand(!large)}
+              data-tip={sizeLabel}
+              aria-label={sizeLabel}
+              onClick={windowed ? toggleFullscreen : () => expand(!large)}
             >
-              {large ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-          )}
-          {(detached || large || fullscreen) && document.fullscreenEnabled && (
-            <button
-              aria-label={fullLabel}
-              data-tip={fullLabel}
-              onClick={() => {
-                if (fullscreen) void document.exitFullscreen().catch(() => {});
-                else void document.documentElement.requestFullscreen().catch(() => {});
-              }}
-            >
-              {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              <span className="rush-size" data-grown={fullscreen || (large && !detached)} aria-hidden>
+                <Maximize2 size={16} />
+                <Minimize2 size={16} />
+              </span>
             </button>
           )}
           <button data-tip="Close game" aria-label="Close game" onClick={() => void dismiss()}>
@@ -384,7 +409,7 @@ export function ArcadePlayer({
                     roll={roll}
                     draftVideo={
                       draftVideo && !held && !detached
-                        ? (link) => void dismiss(() => draftVideo(link))
+                        ? (link, id) => void dismiss(() => draftVideo(link, id))
                         : undefined
                     }
                   />

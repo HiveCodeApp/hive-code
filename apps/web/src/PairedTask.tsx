@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Dropdown, accountOption } from './Dropdown';
 import { useState } from 'react';
 import { ArrowUpRight, Network } from 'lucide-react';
@@ -7,7 +8,7 @@ import { RuntimeText } from './RuntimeCheck';
 import type { TaskAction } from '../../../packages/contracts/src/task-handoff.ts';
 
 export async function pairedTask(action: TaskAction, scope?: string): Promise<string> {
-  const response = await fetch('/api/task-handoff', {
+  const response = await fetch(apiPath('/api/task-handoff'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(scope && { 'x-hive-workspace': scope }) },
     signal: AbortSignal.timeout(45_000),

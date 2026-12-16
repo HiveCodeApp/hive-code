@@ -9,6 +9,7 @@ const player: Player = (slot, key) => {
   return {
     key,
     slot,
+    usesPointerLock: true,
     play: (props) => <Stratos session={session} {...props} />,
     dispose: () => {
       session.current?.dispose();

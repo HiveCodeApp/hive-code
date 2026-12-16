@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import {
@@ -50,7 +51,7 @@ export function AgentLibrarySetting() {
       if (action === 'save') next[index] = { name, focus };
       if (action === 'delete') next.splice(index, 1);
       const response = await fetch(
-        '/api/agent-library',
+        apiPath('/api/agent-library'),
         action === 'load'
           ? { signal }
           : {

@@ -21,6 +21,9 @@ export type Patch = {
 export type Offer = Patch | { page: string } | null;
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
+/** A preview sign-in problem that can be shown to the owner as written. */
+export class PreviewError extends Error {}
+
 /** The latest public release, if it is newer than this build. */
 export async function latest(
   build: number,

@@ -15,6 +15,9 @@ const secret = randomUUID();
 // TMP may live inside the checkout. Keep Git discovery inside this disposable project.
 await using project = await mkdtempDisposable(join(tmpdir(), 'hive-rush-'));
 process.env.GIT_CEILING_DIRECTORIES = tmpdir();
+const rhythm = process.argv.includes('--rhythm')
+  ? (await import('./rhythm-browser.ts')).rhythmAgent(project.path)
+  : undefined;
 const app = await serve({
   secret,
   port: 0,
@@ -23,6 +26,7 @@ const app = await serve({
   db: ':memory:',
   limit: 2,
   available: ['demo'],
+  simulation: rhythm?.simulate,
   // Don't let the software renderer's host load queue the demo past the race timer.
   sampleHost: () => syntheticSample(),
   sampleGpu: async () => [],
@@ -35,7 +39,7 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 async function testArcade() {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
-    hasTouch: !process.argv.includes('--stratos'),
+    hasTouch: !process.argv.includes('--stratos') && !process.argv.includes('--pointer'),
   });
   const issues: string[] = [];
   page.on('pageerror', (e) => issues.push(e.message));
@@ -86,6 +90,19 @@ async function testArcade() {
   const search = dialog.getByRole('textbox', { name: 'Search games' });
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
+  const clearSearch = async () => {
+    await button('Clear search').click();
+    // Clearing is deferred. Check the full gallery at the original viewport
+    // before resizing it or changing the motion preference for another case.
+    await grid
+      .getByRole('button')
+      .nth(arcadeGames.length - 1)
+      .waitFor();
+    await page.evaluate(async () => {
+      await (document as Document & { activeViewTransition?: ViewTransition }).activeViewTransition?.finished;
+    });
+    assert.equal(await grid.getByRole('button').count(), arcadeGames.length);
+  };
   await grid.waitFor();
   // A focused game check lives in tests/arcade/<flag>.ts, so a new game adds a file here
   // instead of a branch in this one.
@@ -101,11 +118,13 @@ async function testArcade() {
     console.log(summary);
     return;
   }
-  if (process.argv.includes('--rhythm')) {
+  if (rhythm) {
     const { checkRhythm } = await import('./rhythm-browser.ts');
-    await checkRhythm(page, () => meter.evaluate((read) => read()));
+    await checkRhythm(page, () => meter.evaluate((read) => read()), rhythm);
     assert.deepEqual(issues, []);
-    console.log('Rooftop Rhythm passed playback, timing, controls, local videos, maps and draft handoff');
+    console.log(
+      'Rooftop Rhythm passed playback, holds, keyboard and touch chords, timing, local videos and automatic agent import',
+    );
     return;
   }
   if (process.argv.includes('--floe')) {
@@ -358,10 +377,13 @@ async function testArcade() {
     await stage.locator('[data-low=true]').waitFor({ timeout: 19000 });
     assert.equal(await stage.getAttribute('data-rush'), 'true');
     const countdown = stage.locator('.mw-countdown > div [data-show=true]');
-    for (const second of [5, 4, 3, 2, 1]) {
-      await countdown.filter({ hasText: String(second) }).waitFor({ timeout: 1800 });
-      if (second === 5) await shot('rush');
-    }
+    // Capturing the stage can take longer than one beat on a software renderer.
+    const checkCountdown = async () => {
+      for (const second of [5, 4, 3, 2, 1]) {
+        await countdown.filter({ hasText: String(second) }).waitFor({ timeout: 1800 });
+      }
+    };
+    await Promise.all([checkCountdown(), shot('rush')]);
     await play(2).waitFor({ timeout: 12000 });
     await shot('ducks');
     await page.keyboard.down('ArrowRight');
@@ -505,7 +527,7 @@ async function testArcade() {
   await page.waitForFunction((read) => read().peak === 0, meter);
   await back.click();
   assert.equal(await search.inputValue(), '  LoCK ');
-  await button('Clear search').click();
+  await clearSearch();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(350);
   await screenshot('gallery-phone');
@@ -667,7 +689,7 @@ async function testArcade() {
       await assertFits();
     }
     await back.click();
-    await button('Clear search').click();
+    await clearSearch();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width: 1280, height: 800 });
   }

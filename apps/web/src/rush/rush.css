@@ -295,6 +295,24 @@ header .rush-launch {
   letter-spacing: -0.5px;
   color: white;
 }
+.rush-size {
+  display: grid;
+}
+.rush-size svg {
+  grid-area: 1 / 1;
+}
+.rush-size[data-grown='false'] svg:last-child,
+.rush-size[data-grown='true'] svg:first-child {
+  opacity: 0;
+  transform: scale(0.7);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rush-size svg {
+    transition:
+      opacity 180ms ease-out,
+      transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
 .rush-dialog button {
   color: inherit;
   padding: 8px;

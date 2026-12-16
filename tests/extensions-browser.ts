@@ -190,8 +190,11 @@ try {
   assert.equal(await board.locator('button').count(), 12);
   await shot(page, 'game');
   await click('Expand game');
-  await click('Fullscreen');
+  await button(arcade, 'Fit to window').waitFor();
+  assert.equal(await button(arcade, 'Fullscreen').count(), 0);
+  await page.keyboard.press('F11');
   await button(arcade, 'Exit fullscreen').waitFor();
+  assert.equal(await button(arcade, 'Fit to window').count(), 0);
   assert.ok(await page.evaluate(() => document.fullscreenElement === document.documentElement));
   await click('Exit fullscreen');
   await click('Fit to window');

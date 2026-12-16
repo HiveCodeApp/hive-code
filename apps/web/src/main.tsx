@@ -1,10 +1,27 @@
+import { KeyRequests } from './Secrets';
+import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
+import { HostPicker, changeProject, projectStatus } from './HostProjects';
+import {
+  AccountComputers,
+  ComputerSwitcher,
+  useComputers,
+  computerName,
+  openComputer,
+  ComputerNotice,
+} from './Computers';
+import { useChatMoves, usePlacement } from './ChatMoves';
+import { hostProjectId } from '../../../packages/contracts/src/host-projects';
+import { placementIdentities, startReply } from '../../../packages/contracts/src/placement';
+import { ownerOf, moveLabel, placementError, placementProject } from './computerProjects';
+import { CopyReader } from './CopyReader';
+import { projectDesktop, apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
 import { DraftTextarea } from './DraftField';
 import { Mark } from './Mark';
 import { watchSnapshots } from './snapshotStream';
 import { historyHeaders, type HistorySnapshot } from '../../../packages/contracts/src/thread-history.ts';
-import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
+import { accountTarget, draftTarget } from '../../../packages/contracts/src/draft-target.ts';
 import {
   draftSlot,
   openDrafts,
@@ -26,17 +43,18 @@ import { scheduleChoice } from './SchedulePanel';
 import { placeTask } from '../../../packages/contracts/src/task-placement.ts';
 import { pairedTask } from './PairedTask';
 import { RoutePreview, TaskHardware } from './TaskHardware';
-import { needsHardwareCheck, type ComputeChoice } from '../../../packages/contracts/src/compute.ts';
+import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
+import { readPreference, savePreference } from './browserPreference';
 import { useSidebarProjects } from './sidebarProjects';
 import { Dropdown } from './Dropdown';
 import { scratchProject, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
 import { RenameThread, ThreadTitle } from './ThreadTitle';
 import { ProjectPicker } from './ProjectPicker';
 import { TimeDialog, type Schedule } from './TimeDialog';
-import { QueueStatus, ThreadStatus } from './ThreadStatus';
+import { QueueStatus, RemoteStatus, SteerButton, ThreadStatus } from './ThreadStatus';
 import { ContextMeter, CompactionNotice } from './ContextMeter';
-import { ChatAlerts, ChatNotice, ConnectionNotice } from './ChatNotice';
+import { ChatAlerts, ChatNotice } from './ChatNotice';
 import {
   busy,
   placeThread,
@@ -51,7 +69,7 @@ import { latestReviews, threadAgents } from './threadAgents';
 import { AgentButton, AgentChat, AgentRow } from './AgentActivity';
 import { AgentReplies } from './AgentReplies';
 import { ToolActivity } from './ToolActivity';
-import { groupAgentSpawns, groupToolActivity, type ToolGroup } from './groupToolActivity';
+import { groupAgentSpawns, groupToolActivity, turnActivity, type ToolGroup } from './groupToolActivity';
 import { WorkspaceChoice } from './Workspaces';
 import {
   memo,
@@ -78,6 +96,7 @@ import {
   type DraftFile,
 } from './Attachments';
 import { AttachmentEditor, type MessageField } from './AttachmentEditor';
+import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
 import { loadingArt } from '../../shared/updateArt';
 import {
@@ -97,9 +116,12 @@ import {
   Folder,
   GitBranch,
   GitFork,
+  Hourglass,
   Menu,
   Mic,
   Monitor,
+  Ellipsis,
+  LoaderCircle,
   Moon,
   Pencil,
   RefreshCw,
@@ -120,10 +142,14 @@ import { ModeIcon, ModePicker, threadMode } from './ChatMode';
 import { readDefaultModel } from './DefaultModel';
 import { chatTextStyle, readChatText } from './ChatTextSetting';
 import { SettingsModal } from './Settings';
+import { WorkspaceHealth } from './WorkspaceHealth';
+import { ReopenedProject } from './ReopenedProject';
+import { updateWait } from './workspaceHealth';
 import { Modal, useModal } from './Tools';
 import { UsageButton } from './Usage';
 import { UpdateButton } from './UpdateButton';
 import type { DesktopBridge } from '../../../packages/contracts/src/updates.ts';
+import { projectStorageError } from '../../../packages/contracts/src/index.ts';
 import type {
   Command,
   ChatMode,
@@ -137,7 +163,9 @@ import type {
 import { Machine, MachineList, MachineControl } from './Machine';
 import { Changes } from './Changes';
 import { Arcade, type ArcadeHandle } from './rush/Arcade';
+import { useRhythmImports } from './rush/rhythm/useRhythmImports';
 import { useDictation } from './Dictation';
+import { ariaShortcut, formatShortcut, useShortcutActions, useShortcuts } from './shortcuts';
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
 import './style.css';
@@ -153,21 +181,31 @@ const root = document.documentElement;
 const [threadHash, openingOffset] = location.hash.slice(1).split('@');
 const openingThread = openingDraft(threadHash);
 if (openingOffset !== undefined) history.replaceState(null, '', '#' + openingThread);
-if (window.hiveDesktop?.customTitle) root.classList.add('desktop-frame');
+if (window.hiveDesktop?.customTitle) {
+  root.classList.add('desktop-frame');
+  // Keep the caption out of every drag region, even on the loading screen.
+  const caption = document.createElement('div');
+  caption.id = 'window-caption';
+  document.body.append(caption);
+}
 function subscribeTerminal(listener: () => void) {
   window.addEventListener('hive-terminal', listener);
   return () => window.removeEventListener('hive-terminal', listener);
 }
+function shortcutTip(label: string, keys: string[]) {
+  return keys.length ? label + ' · ' + formatShortcut(keys) : label;
+}
 function TerminalButton() {
+  const { terminal } = useShortcuts();
   const shown = useSyncExternalStore(subscribeTerminal, () => root.hasAttribute('data-terminal-visible'));
   if (!window.hiveDesktop?.terminal) return null;
   return (
     <button
       className="terminal-button"
-      data-tip={(shown ? 'Hide' : 'Show') + ' terminal · Ctrl+`'}
+      data-tip={shortcutTip(shown ? 'Hide terminal' : 'Show terminal', terminal)}
       aria-pressed={shown}
       aria-label="Terminal"
-      aria-keyshortcuts="Control+`"
+      aria-keyshortcuts={ariaShortcut(terminal)}
       onClick={() => window.hiveDesktop?.terminal?.()}
     >
       <SquareTerminal size={16} />
@@ -179,7 +217,7 @@ const applyTheme = (dark: boolean) => {
   root.style.removeProperty('background');
   window.hiveDesktop?.appearance?.(dark);
 };
-applyTheme(localStorage.getItem('hive.theme') !== 'light');
+applyTheme(readPreference('hive.theme') !== 'light');
 const loading = (
   <main className="hive-loading" role="status" aria-label="Loading Hive">
     <svg viewBox="0 0 340 160" aria-hidden dangerouslySetInnerHTML={{ __html: loadingArt }} />
@@ -230,7 +268,7 @@ const HistoryRow = memo(function HistoryRow({
   dictating,
 }: {
   item: Thread['messages'][number] | ToolGroup;
-  thread: string;
+  thread?: string;
   provider: Provider;
   parent: boolean;
   streaming: boolean;
@@ -238,6 +276,7 @@ const HistoryRow = memo(function HistoryRow({
   dictating: boolean;
   modelRevision?: number;
 }) {
+  if (!('events' in m) && m.role === 'assistant' && !m.text && !streaming) return null;
   return 'events' in m ? (
     <ToolActivity group={m} />
   ) : m.role === 'system' ? (
@@ -257,7 +296,6 @@ const HistoryRow = memo(function HistoryRow({
         )}
         <small>{time(m.at)}</small>
         {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
-        {streaming && <small>Writing…</small>}
       </div>
       {m.attachments?.length ? (
         <AttachedText text={m.text} files={m.attachments} />
@@ -277,7 +315,7 @@ class RequestError extends Error {
 }
 async function call(path: string, data?: unknown, signal?: AbortSignal, headers?: Record<string, string>) {
   const r = await fetch(
-    '/api/' + path,
+    apiPath('/api/' + path),
     data === undefined
       ? { signal, headers }
       : {
@@ -287,26 +325,30 @@ async function call(path: string, data?: unknown, signal?: AbortSignal, headers?
           body: JSON.stringify(data),
         },
   );
+  if (path === 'state' && tabProject !== null && [400, 404, 409, 410].includes(r.status))
+    throw new RequestError(r.status, 'Project unavailable');
   const body = await r.json();
   if (!r.ok) throw new RequestError(r.status, body);
   return body;
 }
 // Crossfade the chat only when entering or leaving the draft. Keep streaming updates live.
-function ChatWorkspace({ children }: { children: ReactNode }) {
+function ChatWorkspace({ children, reader }: { children: ReactNode; reader?: ReactNode }) {
   return (
     <ViewTransition update={{ default: 'none', draft: 'chat-change' }}>
-      <main className="workspace">{children}</main>
+      <main className="workspace">{reader ?? children}</main>
     </ViewTransition>
   );
 }
 function Intro({
   choose,
+  suggestionsDisabled,
   demo,
   project,
   switchProject,
   dictating,
 }: {
   choose: (s: string) => void;
+  suggestionsDisabled: boolean;
   demo: boolean;
   project: string;
   switchProject?: () => void;
@@ -365,7 +407,7 @@ function Intro({
       </h1>
       <div className="suggestions">
         {ideas.map(([Icon, label, value]) => (
-          <button key={label} onClick={() => choose(value)}>
+          <button key={label} disabled={suggestionsDisabled} onClick={() => choose(value)}>
             <Icon size={15} />
             {label}
           </button>
@@ -374,10 +416,8 @@ function Intro({
     </section>
   );
 }
-// Keep a real scrollbar, but don't let the animated height introduce one.
-function threadListOverflow(el: HTMLDivElement) {
-  return el.scrollHeight > el.clientHeight ? getComputedStyle(el).overflowY : 'hidden';
-}
+const settledPreviewSize = 12;
+
 function ThreadGroup({
   title,
   count,
@@ -394,7 +434,7 @@ function ThreadGroup({
   const group = title.toLowerCase();
   const key = `hive.${group}.expanded`;
   const [open, setOpen] = useState(
-    () => searching || (localStorage.getItem(key) ?? String(title !== 'Snoozed')) === 'true',
+    () => searching || (readPreference(key) ?? String(title !== 'Snoozed')) === 'true',
   );
   const expanded = open || !!revealId;
   const list = useRef<HTMLDivElement>(null);
@@ -404,37 +444,39 @@ function ThreadGroup({
     if (el && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
       // Sample the current frame so a second click reverses without a jump.
       beforeToggle.current = {
-        flexBasis: `${el.getBoundingClientRect().height}px`,
+        height: `${el.getBoundingClientRect().height}px`,
         opacity: getComputedStyle(el).opacity,
-        overflowY: threadListOverflow(el),
       };
     }
     setOpen(!expanded);
-    if (!searching) localStorage.setItem(key, String(!expanded));
+    if (!searching) savePreference(key, String(!expanded));
   };
   useLayoutEffect(() => {
     const from = beforeToggle.current;
     beforeToggle.current = null;
     const el = list.current;
     if (!el || !from) return;
-    // Let flexbox resolve the target from both groups and the available space.
     // Animate only manual toggles. Restores already have a shared row transition.
-    const to = { flexBasis: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
-    const overflowY = expanded ? threadListOverflow(el) : from.overflowY;
+    const to = { height: `${el.getBoundingClientRect().height}px`, opacity: Number(expanded) };
     const animation = el.animate(
-      [from, to].map((frame) => ({ ...frame, flexGrow: 0, flexShrink: 0, visibility: 'visible', overflowY })),
-      { duration: 340, easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)' },
+      [from, to].map((frame) => ({ ...frame, visibility: 'visible' })),
+      {
+        duration: 340,
+        easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)',
+      },
     );
     return () => animation.cancel();
   }, [expanded]);
   useLayoutEffect(() => {
     if (!revealId || !list.current) return;
     setOpen(true);
-    // A drop deep in a scrolling group should stay where the pointer left it.
-    list.current
-      .querySelector(`[data-thread-id="${CSS.escape(revealId)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [revealId]);
+    const row = list.current.querySelector(`[data-thread-id="${CSS.escape(revealId)}"]`);
+    if (!row) return;
+    // Show the heading on a restore, but keep deeper drops near the pointer.
+    if (title === 'Working' && row === list.current.firstElementChild)
+      list.current.closest('nav')?.scrollTo({ top: 0 });
+    else row.scrollIntoView({ block: 'nearest' });
+  }, [revealId, title]);
   return (
     <>
       <ViewTransition default="thread-heading">
@@ -488,17 +530,23 @@ function DraftNotice({ reason, done, team }: { reason?: DraftReview; done: () =>
 }
 
 function App() {
+  const shortcuts = useShortcuts();
+  const searchField = useRef<HTMLInputElement>(null);
   // A model list that loads can give an alias its version: draw every model name again.
   const modelRevision = useSyncExternalStore(subscribeModelNames, modelNamesVersion);
   const [keepHere, setKeepHere] = useState(false);
   const [separateDraft, setSeparateDraft] = useState(false);
   const [worktreeChoice, setWorktreeChoice] = useState<boolean>();
   const [version, setVersion] = useState<string>();
-  const [settings, showSettings] = useState<boolean | 'library' | 'extensions'>(false);
+  const [settings, showSettings] = useState<boolean | 'library' | 'extensions' | 'computers'>(false);
   const arcade = useRef<ArcadeHandle>(null);
   const [contextChoice, setContextChoice] = useState<ContextChoice>();
   const [profileRef, setProfileRef] = useState<DraftProfile>();
   const book = useRef<DraftBook>(undefined);
+  const [recoveryWarning, warnRecovery] = useState('');
+  const [tab] = useState(() => crypto.randomUUID());
+  const continuity = useRef<string>(undefined);
+  const [replacement, replaceProject] = useState<'same' | 'different'>();
   const [reviews, setReviews] = useState<Record<string, DraftReview>>({});
   const [dark, setDark] = useState(root.dataset.theme === 'dark');
   const [chatText, setChatText] = useState(readChatText);
@@ -508,15 +556,31 @@ function App() {
   const changeTheme = (value: boolean) => {
     setDark(value);
     applyTheme(value);
-    localStorage.setItem('hive.theme', value ? 'dark' : 'light');
+    savePreference('hive.theme', value ? 'dark' : 'light');
   };
   const theme = <ThemeSwitch dark={dark} change={changeTheme} />;
   const focus = useRef(openingThread);
   const stream = useRef<ReturnType<typeof watchSnapshots>>(undefined);
-  const [state, setState] = useState<HistorySnapshot>(),
+  const [snapshot, setSnapshot] = useState<HistorySnapshot>(),
+    [failedScope, markFailed] = useState<string>(),
     [locked, lock] = useState(false),
-    [online, setOnline] = useState(false),
+    [snapshotOnline, setOnline] = useState(false),
     [error, fail] = useState('');
+  // The command can report a storage failure before its status event. Don't
+  // let an older in-flight snapshot re-enable writes on that service.
+  const state = useMemo<HistorySnapshot | undefined>(() => {
+    if (!snapshot?.service || !failedScope || snapshot.workspaceScope !== failedScope) return snapshot;
+    return { ...snapshot, service: { ...snapshot.service, writeFailed: true } };
+  }, [snapshot, failedScope]);
+  const writeFailed = !!state?.service?.writeFailed;
+  const computers = useComputers();
+  const placement = usePlacement(computers, keepHere, () => setKeepHere(false));
+  const [placing, setPlacing] = useState(false);
+  const [placed, setPlaced] = useState<{ computer: string; project: string; thread: string }>();
+  const current = computers?.computers.find((c) => c.current);
+  const connected = snapshotOnline && (!current || current.phase === 'connected');
+  const online = connected && !writeFailed && !replacement;
+  const rhythm = useRhythmImports(online && !locked ? state?.threads : undefined);
   const [selected, pick] = useState(openingThread),
     [automatic, setAutomatic] = useState<{ provider: Provider; accountId: string } | null>({
       provider: 'demo',
@@ -532,6 +596,8 @@ function App() {
     [menu, showMenu] = useState(false),
     [details, showDetails] = useState('');
   const [changes, review] = useState(false);
+  const [build, setBuild] = useState<number>();
+  const [reviewSlot, setReviewSlot] = useState<string>();
   const [agentChat, showAgent] = useState<string>();
   const [revealReplies, revealAll] = useState(0);
   const [schedule, setSchedule] = useState<Schedule>(),
@@ -539,6 +605,11 @@ function App() {
     [managing, setManaging] = useState<Thread['schedule']>(),
     [savingPermission, setSavingPermission] = useState(false),
     [search, filter] = useState('');
+  const [showAllSettled, setShowAllSettled] = useState(false);
+  const loadMore = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setShowAllSettled(true);
+    else startTransition(() => setShowAllSettled(true));
+  };
   const [pending, wait] = useState(false);
   // The command response and the sidebar snapshot can arrive in either order.
   const [moving, setMoving] = useState<{
@@ -561,7 +632,10 @@ function App() {
     state?.threads,
     arrived ? moving?.order : undefined,
   );
-  const sidebar = useSidebarProjects();
+  const [missingProject, setMissingProject] = useState(false);
+  const [copyRow, readCopy] = useState<ProjectThread>();
+  const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
+  const canSwitch = !!projectDesktop || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
@@ -679,7 +753,9 @@ function App() {
   const editorDraft = drafts[editorThread] ?? '';
   const draft = drafts[selected] ?? '';
   const hasDraft = !!draft.trim();
-  const reviewRequired = reviews[selected];
+  const reviewRequired =
+    reviews[selected] ??
+    (!selected && !pending && book.current?.awaitingHandoff(draft) ? 'paired' : undefined);
   const reviewComplete = (slot: string) => {
     if (state) book.current?.reviewed(slot, state);
     setReviews((prev) => {
@@ -706,7 +782,16 @@ function App() {
   const queueLayout = useEffectEvent((next: Snapshot) => {
     const thread = next.threads.find((x) => x.id === selected);
     const head = thread?.status === 'queued' && thread.queue[0];
-    return head && [head.id, head.priority, thread.reason];
+    return thread?.queue.length
+      ? [
+          thread.queue.map((q) => q.id),
+          head && [head.priority, thread.reason],
+          thread.canSteer,
+          thread.waitFor,
+          next.service?.update,
+          next.service?.writeFailed,
+        ]
+      : undefined;
   });
   // Another snapshot can arrive after a move is scheduled but before React
   // commits it. Keep both in the same transition so the newer one can't
@@ -716,25 +801,55 @@ function App() {
     layoutPending.current = false;
   }, [state]);
   useEffect(() => {
-    if (locked) return;
+    if (locked || replacement) return;
     const motion = window.matchMedia('(prefers-reduced-motion: no-preference)');
     let previousLayout: string | undefined;
     let prepared: DraftBook | undefined;
     const subscription = watchSnapshots(
       async (signal, cursor) => {
-        const next = await call('state', undefined, signal, historyHeaders(cursor, focus.current));
+        const next = await call('state', undefined, signal, historyHeaders(cursor, focus.current)).catch(
+          (error) => {
+            if (
+              !signal.aborted &&
+              tabProject !== null &&
+              error instanceof RequestError &&
+              [400, 404, 409, 410].includes(error.status)
+            )
+              setMissingProject(true);
+            throw error;
+          },
+        );
+        signal.throwIfAborted();
         const scope = next.workspaceScope;
-        if (scope && book.current && book.current.scope !== scope) {
-          // The desktop can replace the host on the same port. Never apply a
-          // new project's data to the previous project's composer or receipts.
-          location.reload();
+        if (book.current && book.current.scope !== scope) {
+          // A service can restart on the same port. Never carry receipt IDs
+          // into its project or bind old drafts to its accounts and settings.
+          if (!sending.current && !Object.values(latestDraft.current.drafts).some((text) => text.trim())) {
+            location.reload();
+            throw Error('Project changed');
+          }
+          setSnapshot(undefined);
+          setOnline(false);
+          const tag = continuity.current;
+          const same =
+            !!scope && !!tag && (await call('recovery', { scope, keys: [], tab }, signal)).continuity === tag;
+          signal.throwIfAborted();
+          replaceProject(same ? 'same' : 'different');
           throw Error('Project changed');
         }
+        setMissingProject(false);
         if (scope && !book.current && prepared?.scope !== scope)
           prepared = await openDrafts(
             scope,
-            (scope, keys) => call('recovery', { scope, keys }, signal),
-            fail,
+            async (scope, keys) => {
+              const next = await call('recovery', { scope, keys, tab }, signal);
+              signal.throwIfAborted();
+              continuity.current = next.continuity;
+              return next;
+            },
+            warnRecovery,
+            undefined,
+            next.hostProjectId,
           );
         return next;
       },
@@ -750,12 +865,21 @@ function App() {
         if (restoring) enter(true);
         if (!next.checkingAccounts && !initial.current) {
           initial.current = true;
-          const saved = localStorage.getItem('hive.account');
+          const saved = readPreference('hive.account');
           // A saved profile can be disconnected or removed while Hive is
           // closed. A different subscription must still be an explicit choice.
-          const first = next.accounts.find((a) => a.connected && !a.mismatch && (!saved || a.id === saved));
+          const first =
+            saved !== undefined &&
+            next.accounts.find(
+              (a) =>
+                a.connected &&
+                !a.mismatch &&
+                !a.unconfirmed &&
+                (saved ? a.id === saved : a.billing !== 'api'),
+            );
           if (first) setAutomatic({ provider: first.provider, accountId: first.id });
-          else if (saved && saved !== 'demo') setAutomatic(null);
+          else if (saved !== 'demo' && (saved !== null || next.accounts.some((a) => a.connected)))
+            setAutomatic(null);
           if (next.accounts.some((a) => a.connected) || saved === 'demo') enter(true);
         }
         if (
@@ -807,6 +931,7 @@ function App() {
           snoozed.map((x) => [x.id, x.snoozedUntil, x.pinned, x.title]),
           settled.map((x) => [x.id, x.waitFor, x.status, x.goalPaused, x.title]),
           next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
+          next.threads.flatMap((t) => (t.secretRequest ? [t.secretRequest.id] : [])),
           queueLayout(next),
           next.handoff?.uncertain?.map((r) => r.transfer),
           next.handoff?.state && [next.handoff.state.run, next.handoff.state.phase],
@@ -832,8 +957,8 @@ function App() {
           !document.querySelector('dialog[open]')
         ) {
           layoutPending.current = true;
-          startTransition(() => setState(next));
-        } else setState(next.checkingAccounts && !restoring ? undefined : next);
+          startTransition(() => setSnapshot(next));
+        } else setSnapshot(next.checkingAccounts && !restoring ? undefined : next);
         previousLayout = next.checkingAccounts && !restoring ? undefined : layout;
       },
       (connected) => {
@@ -842,7 +967,7 @@ function App() {
         setOnline(connected);
       },
       () => {
-        setState(undefined);
+        setSnapshot(undefined);
         lock(true);
       },
     );
@@ -851,7 +976,7 @@ function App() {
       stream.current = undefined;
       subscription();
     };
-  }, [locked]);
+  }, [locked, replacement, tab]);
   useLayoutEffect(() => {
     if (focus.current === selected) return;
     focus.current = selected;
@@ -893,6 +1018,15 @@ function App() {
   const selectedTeam = draftMode ? draftMode.team : t?.reviewers;
   const preference = override ?? defaultModel;
   const { provider, accountId } = preference ?? automatic ?? { provider: 'demo', accountId: '' };
+  // A setting change in another window can't grant another destination to
+  // text already being composed. Restored drafts also have a pinned override.
+  const subscriptionOrder =
+    provider !== 'demo' && state?.drainage?.enabled ? state.drainage.order[provider] : undefined;
+  const orderKey = JSON.stringify(subscriptionOrder);
+  const [emptyOrder, setEmptyOrder] = useState<string>();
+  useLayoutEffect(() => {
+    if (!drafts[''] && !attachments.drafts['']?.length) setEmptyOrder(orderKey);
+  }, [orderKey, drafts[''], attachments.drafts['']]);
   const leadProvider = t?.provider ?? provider;
   const leadId = t ? t.accountId : accountId;
   const claudeIds =
@@ -914,9 +1048,7 @@ function App() {
       ? profiles.find((p) => p.id === profileRef.id && p.revision === profileRef.revision)
       : undefined;
   const chosen = state?.accounts.find(
-    (a) =>
-      a.connected &&
-      (t ? a.id === t.accountId : a.id === accountId && a.provider === provider && !a.mismatch),
+    (a) => a.connected && !a.mismatch && !a.unconfirmed && a.id === leadId && a.provider === leadProvider,
   );
   const catalogs = useModelCatalogs(
     state?.checkingAccounts ? '' : [...new Set([...claudeIds, ...(chosen ? [chosen.id] : [])])].join(','),
@@ -992,6 +1124,8 @@ function App() {
     captureDrafts();
   }, [
     state?.workspaceScope,
+    // A follow-up may already be in the editor when its first snapshot arrives.
+    t?.id,
     drafts,
     choices,
     modes,
@@ -1021,33 +1155,155 @@ function App() {
   const streamingMessage =
     t?.active && t.status === 'running' && last?.role === 'assistant' ? last : undefined;
   const showAccounts = manageAccounts || (!entered && !state?.accounts.some((a) => a.connected));
+  const projectUnavailable =
+    missingProject ||
+    (sidebar.host &&
+      tabProject !== null &&
+      !sidebar.projects.some((p) => p.current && 'open' in p && p.open));
+  const moves = useChatMoves(computers, fail, moveBlocker);
+  const blockedByMove = !!t && moves.busy(t.parent ?? t.id);
+  const workspaceReady =
+    !!state && !state.checkingAccounts && !locked && !replacement && !showAccounts && !projectUnavailable;
+  const composerReady =
+    workspaceReady &&
+    !copyRow &&
+    !blockedByMove &&
+    editorThread === selected &&
+    !loadingHistory &&
+    !t?.handoff &&
+    !t?.pairedRound &&
+    !t?.retired;
+  const voiceBlocked =
+    !composerReady || !online || pending || savingPermission || !!reviewRequired || !!missingThread;
+  type VoiceDraft = { id: string; text: string; files?: DraftFile[] };
+  const originalVoiceDraft = useRef<VoiceDraft>(undefined);
+  const voiceSubmission = useRef<VoiceDraft>(undefined);
+  const appendVoice = (id: string, text: string, sendNow = false) => {
+    const transcript = spellDraft(text, dictionary?.entries ?? []);
+    const append = (before: string) => [before, transcript].filter(Boolean).join(' ');
+    setDrafts((d) => ({ ...d, [id]: append(d[id]) }));
+    const original = originalVoiceDraft.current;
+    if (sendNow && original?.id === id && transcript.trim())
+      voiceSubmission.current = { ...original, text: append(original.text) };
+  };
   const {
     busy: dictating,
+    toggleDictation,
+    sendDictation,
     controls,
     message: voiceMessage,
     dismissMessage: dismissVoice,
     destination,
   } = useDictation({
+    shortcuts,
     chatNotices: true,
     draftId: selected,
     hasDraft,
-    disabled: !state || showAccounts || !!t?.retired || pending,
-    locked,
-    onText: (id, text) =>
-      setDrafts((d) => ({
-        ...d,
-        [id]: [d[id], spellDraft(text, dictionary?.entries ?? [])].filter(Boolean).join(' '),
-      })),
+    disabled: !composerReady || pending,
+    sendDisabled: voiceBlocked,
+    onRequestSend: () => {
+      originalVoiceDraft.current = { id: selected, text: draft, files: attachments.drafts[selected] };
+    },
+    locked: locked || !!replacement,
+    onText: appendVoice,
+    onSend: (id, text) => appendVoice(id, text, true),
   });
-  const unsent = Object.values(drafts).some((text) => text.trim());
-  const dirty = unsent || pending || dictating;
+  // Keep an editable transcript on any intervening edit or navigation, even if
+  // the user returns to the same thread before the recognizer finishes.
+  useLayoutEffect(() => {
+    const files = attachments.drafts[selected];
+    const matches = (item: VoiceDraft) =>
+      item.id === selected && selected === editorThread && item.text === draft && item.files === files;
+    if (dictating) {
+      if (originalVoiceDraft.current && !matches(originalVoiceDraft.current))
+        originalVoiceDraft.current = undefined;
+      return;
+    }
+    originalVoiceDraft.current = undefined;
+    // Wait for the combined draft to commit so routing, attachments and recovery
+    // all use the same text as a manual send. Never retry a blocked submission.
+    const request = voiceSubmission.current;
+    voiceSubmission.current = undefined;
+    if (
+      request &&
+      matches(request) &&
+      !voiceBlocked &&
+      !document.querySelector('dialog[open], [aria-modal="true"]')
+    )
+      void submit();
+  });
+  const draftSlots = useMemo(() => Object.keys(drafts).filter((slot) => drafts[slot].trim()), [drafts]);
+  const unsent = draftSlots.length > 0;
+  const dirty = unsent || pending || dictating || Object.values(attachments.drafts).some((f) => f.length);
+  function moveBlocker(id: string): string | undefined {
+    if (!online || pending || sending.current) return 'Wait for Hive to reconnect and finish saving.';
+    // The menu, a retry and the copy confirmation can each begin a move.
+    // A hidden agent's editor can still hold the only copy of a file or text.
+    const family = new Set([id]);
+    for (const member of family) {
+      if (
+        draftSlots.includes(member) ||
+        draftSlots.includes('team:' + member) ||
+        attachments.drafts[member]?.length ||
+        reviews[member] ||
+        reviews['team:' + member] ||
+        (dictating && destination === member)
+      )
+        return 'Send or clear unsent work in this thread and its team before moving. Find drafts in Settings → General → Workspace health.';
+      for (const thread of state?.threads ?? []) if (thread.parent === member) family.add(thread.id);
+    }
+  }
+  const confirmPageChange = () =>
+    !dirty ||
+    confirm('Switch projects? Copy any unsent work first. Unsaved edits and attachments may be lost.');
+  const confirmProject = () => !!window.hiveDesktop?.draftsChanged || confirmPageChange();
   // Retain the last signal while locked, offline, or restoring the editor.
   // A renderer reload must not silently clear the native quit safeguard.
   useLayoutEffect(() => {
     if (state?.workspaceScope && book.current?.scope === state.workspaceScope)
       window.hiveDesktop?.draftsChanged?.(dirty);
-  }, [state?.workspaceScope, dirty]);
-  const pickerReady = !!state && !state.checkingAccounts && !locked && !showAccounts && !dictating;
+  }, [state?.workspaceScope, dirty, drafts, attachments.drafts, dictating]);
+  // Follow only after the composer has cleared the accepted draft and the
+  // native leave guard has seen the result. Stay put for any newer work.
+  useEffect(() => {
+    if (!placed) return;
+    setPlaced(undefined);
+    const target = computers?.computers.find((c) => c.id === placed.computer);
+    const explain = () =>
+      fail(
+        'Chat started on ' +
+          (target ? computerName(target) : 'the other computer') +
+          '. Open it from the sidebar.',
+      );
+    if (dirty || !online || editorThread || copyRow || target?.phase !== 'connected') return explain();
+    void openComputer(placed.computer, placed.project, placed.thread).catch(explain);
+  }, [placed, computers, dirty, online, editorThread, copyRow]);
+  const pickerReady = workspaceReady && canSwitch && !dictating;
+  useShortcutActions(shortcuts, {
+    ...(window.hiveDesktop?.terminal && { terminal: () => window.hiveDesktop?.terminal?.() }),
+    ...(pickerReady && { openProject: () => showProjects('open') }),
+    ...(workspaceReady && {
+      newThread: () => newThread(),
+      settings: () => showSettings(true),
+      search: () => {
+        if (matchMedia('(max-width: 800px)').matches) showMenu(true);
+        requestAnimationFrame(() => searchField.current?.select());
+      },
+    }),
+    ...(composerReady && {
+      focus: () => {
+        showMenu(false);
+        box.current?.focus();
+      },
+    }),
+    // Consume the configured send key in the editor even during a move or
+    // recovery. A temporarily blocked send must leave the draft untouched.
+    send: () => {
+      if (composerReady) void submit();
+    },
+    ...((composerReady || dictating) && { dictate: toggleDictation }),
+    ...(dictating && { sendVoice: sendDictation }),
+  });
   useLayoutEffect(
     () =>
       window.hiveDesktop?.onOpenProject?.(() => {
@@ -1066,7 +1322,19 @@ function App() {
       {controls}
     </div>
   );
+  const viewCopy = (row?: ProjectThread) => {
+    showMenu(false);
+    showAgent(undefined);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) readCopy(row);
+    else
+      startTransition(() => {
+        addTransitionType('draft');
+        readCopy(row);
+      });
+  };
   const navigate = (id = '') => {
+    setReviewSlot(undefined);
+    if (copyRow) viewCopy();
     showAgent(undefined);
     editThread(id);
     if (!!id !== !!selected && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
@@ -1076,7 +1344,7 @@ function App() {
       });
     } else pick(id);
     if (!id && !editorThread) box.current?.focus();
-    history.replaceState(null, '', id ? '#' + id : location.pathname);
+    history.replaceState(null, '', id ? '#' + id : location.pathname + location.search);
     showMenu(false);
     showDetails('');
     fail('');
@@ -1085,6 +1353,15 @@ function App() {
     retry('');
     follow.current = true;
     setShowJump(false);
+  };
+  const reviewComposer = (slot: string) => {
+    const team = slot.startsWith('team:');
+    navigate(team ? slot.slice(5) : slot);
+    if (team) {
+      revealAll((n) => n + 1);
+      follow.current = false;
+    }
+    setReviewSlot(slot);
   };
   const restorePosition = useRef<string | undefined>(openingOffset);
   // A pop-out click can arrive over Settings or a schedule editor. Keep the
@@ -1114,14 +1391,32 @@ function App() {
       setShowJump(!follow.current);
     }
     if (follow.current) followToEnd(el);
-  }, [selected, t?.id, loadingHistory, followToEnd]);
+  }, [selected, t?.id, loadingHistory, followToEnd, copyRow]);
+  useLayoutEffect(() => {
+    if (reviewSlot === undefined || loadingHistory || state?.checkingAccounts) return;
+    const team = reviewSlot.startsWith('team:');
+    const id = team ? reviewSlot.slice(5) : reviewSlot;
+    if (id !== editorThread || id !== selected) return;
+    const field = team ? log.current?.querySelector<HTMLInputElement>('.review-message input') : box.current;
+    field?.focus({ preventScroll: true });
+    if (team)
+      field?.scrollIntoView({
+        block: 'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    setReviewSlot(undefined);
+  }, [reviewSlot, editorThread, selected, loadingHistory, state?.checkingAccounts]);
   // A response may disappear after SQLite committed the command. Retry the
   // same receipt only for transport errors, never a rejected user decision.
   const uncertain = useRef(new Map<string, string>());
   const send = async (command: Command, files?: DraftFile[], dropOrder?: ThreadOrder) => {
     if (!online || !state || state.checkingAccounts || sending.current) return;
     const slot = draftSlot(command);
-    if (slot !== undefined && (reviews[slot] || loadingHistory)) return;
+    if (
+      slot !== undefined &&
+      (reviews[slot] || loadingHistory || (slot === '' && book.current?.awaitingHandoff(drafts[slot])))
+    )
+      return;
     let move: typeof moving;
     if (command.kind === 'settle') move = { ...command, order: dropOrder };
     else if (
@@ -1141,6 +1436,102 @@ function App() {
     const signature = JSON.stringify([command, files?.map((f) => f.id)]);
     let accepted = false;
     try {
+      const recovery = book.current;
+      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
+      // A retry with an unresolved local receipt must go back to the same service.
+      if (command.kind === 'create' && window.hiveDesktop?.computers?.start) {
+        if (!computers || !current || current.id !== moves.here)
+          return fail('Wait for Hive to confirm the current computer before sending.');
+        if (placement?.missing) return fail('Choose an available computer before sending.');
+        if (placement && placement.choice !== moves.here) {
+          const explicit = placement.choice !== 'auto';
+          const localReceipt = previouslyUnconfirmed || uncertain.current.has(signature);
+          if (localReceipt && explicit)
+            return fail('Check the earlier delivery on this computer before choosing another.');
+          const reason = placementError(placement.list, placement.choice, moves.here, !!files?.length);
+          if (reason) return fail(reason);
+          // The order contains local account IDs. Applying a different computer's
+          // defaults would grant access to subscriptions the owner never selected.
+          if (command.drainOrder && explicit)
+            return fail('Choose one account before running on another computer.');
+          if (!localReceipt && !files?.length && !command.drainOrder) {
+            const project = sidebar.projects.filter((p) => p.current);
+            if (
+              project.length !== 1 ||
+              !recovery ||
+              !state.workspaceScope ||
+              recovery.scope !== state.workspaceScope
+            )
+              return fail('Could not confirm this project. Reopen it before sending.');
+            const origin = placementProject(project[0]);
+            if (
+              !hostProjectId.safeParse(origin.id).success ||
+              (moves.here !== 'local' && state.hostProjectId !== origin.id)
+            )
+              return fail('The current project changed. Reopen it before sending.');
+            const accounts = placementIdentities(
+              command,
+              state.accounts.filter((a) => a.connected && a.verified && !a.mismatch && !a.unconfirmed),
+            );
+            if (!accounts) return fail('Choose a verified account for each agent before sending.');
+            const destinations = placement.list.computers.flatMap((c) =>
+              c.host && c.phase === 'connected' && c.id !== moves.here
+                ? [{ computer: c.id, host: c.host }]
+                : [],
+            );
+            const key = crypto.randomUUID();
+            const text = drafts[''];
+            setPlacing(true);
+            try {
+              await recovery.preparePlacement(text);
+            } catch (error) {
+              return fail(error instanceof Error ? error.message : 'Could not save this draft for recovery.');
+            }
+            if (!unchanged() || book.current !== recovery || latestDraft.current.selected !== '') {
+              await recovery.handoff(text, 'rejected');
+              return fail('The draft changed. Review it before sending.');
+            }
+            try {
+              const reply = startReply.parse(
+                await window.hiveDesktop.computers.start({
+                  kind: 'start',
+                  key,
+                  source: moves.here,
+                  scope: state.workspaceScope,
+                  permission: state.permission,
+                  accounts,
+                  destinations,
+                  computer: placement.choice,
+                  project: origin,
+                  command,
+                }),
+              );
+              if (reply.key !== key || (!reply.ok && reply.uncertain)) throw Error();
+              if (!reply.ok) {
+                await recovery.handoff(text, 'rejected');
+                return fail(reply.reason);
+              }
+              if (!reply.here) {
+                if (
+                  reply.computer === moves.here ||
+                  (explicit && reply.computer !== placement.choice) ||
+                  !destinations.some((d) => d.computer === reply.computer)
+                )
+                  throw Error();
+                await recovery.handoff(text, 'delivered');
+                return { id: reply.thread, elsewhere: reply };
+              }
+              if (explicit) throw Error();
+              await recovery.handoff(text, 'rejected');
+              if (!unchanged() || book.current !== recovery || latestDraft.current.selected !== '')
+                return fail('The draft changed. Review it before sending.');
+            } catch {
+              if (unchanged()) setReviews((prev) => ({ ...prev, '': 'paired' }));
+              return fail('Could not confirm delivery. Check both computers before sending again.');
+            }
+          }
+        }
+      }
       let payload = command;
       if (files?.length && (command.kind === 'create' || command.kind === 'send')) {
         try {
@@ -1150,8 +1541,6 @@ function App() {
           return;
         }
       }
-      const recovery = book.current;
-      const previouslyUnconfirmed = slot !== undefined && recovery?.hasPending(slot, drafts[slot]);
       let key: string;
       try {
         key = recovery
@@ -1166,13 +1555,18 @@ function App() {
         fail(error instanceof Error ? error.message : 'Could not prepare this message. Try again.');
         return;
       }
+      const destination =
+        'id' in command ? state.threads.find((thread) => thread.id === command.id) : undefined;
       const target =
-        slot === undefined
-          ? undefined
-          : draftTarget(
-              'id' in command ? state.threads.find((thread) => thread.id === command.id) : undefined,
-              state.permission,
-            );
+        destination && (command.kind === 'configure' || command.kind === 'resume')
+          ? accountTarget(destination)
+          : slot === undefined && command.kind !== 'steerWaiting' && command.kind !== 'steerQueued'
+            ? undefined
+            : draftTarget(
+                destination,
+                state.permission,
+                command.kind === 'broadcast' ? new Map(state.threads.map((t) => [t.id, t])) : undefined,
+              );
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const id = (await call(
@@ -1181,6 +1575,13 @@ function App() {
             AbortSignal.timeout(45_000),
           )) as string;
           accepted = true;
+          if (command.kind === 'create') recovery?.created(id, command, state.permission);
+          // A receipt replay can have no effect on the server. If a fast
+          // follow-up already settled, waiting for a move would lock the sidebar.
+          if (move && previouslyUnconfirmed) {
+            setMoving(undefined);
+            stream.current?.refresh();
+          }
           void recovery?.finish(key, true);
           uncertain.current.delete(signature);
           return { id };
@@ -1208,9 +1609,11 @@ function App() {
             } else if (!recovery) uncertain.current.set(signature, key);
             if (e instanceof RequestError && e.status === 401) {
               setOnline(false);
-              setState(undefined);
+              setSnapshot(undefined);
               lock(true);
             }
+            if (e instanceof RequestError && e.status === 503 && e.message === projectStorageError)
+              markFailed(state.workspaceScope);
             fail((e as Error).message);
             return;
           }
@@ -1221,6 +1624,7 @@ function App() {
         'Delivery unconfirmed. Check the thread before retrying. Sending the same command again here will reuse its receipt.',
       );
     } finally {
+      setPlacing(false);
       if (move && !accepted) setMoving(undefined);
       sending.current = false;
       wait(false);
@@ -1253,12 +1657,54 @@ function App() {
         </form>
       </main>
     );
+  if (replacement)
+    return (
+      <ReopenedProject
+        same={replacement === 'same'}
+        drafts={replacement === 'same' ? drafts : undefined}
+        pending={pending}
+        check={() => replaceProject(undefined)}
+        discard={() => book.current?.discard()}
+        bar={<SetupBar theme={theme} />}
+      />
+    );
+  if (projectUnavailable)
+    return (
+      <main className="lock">
+        <div>
+          <h2>Project unavailable</h2>
+          <p>This project is closed or no longer available.</p>
+          <button className="gold" onClick={() => confirmPageChange() && visitProject()}>
+            Return to workspace
+          </button>
+          {sidebar.host && (
+            <>
+              <button onClick={() => showProjects('open')}>Open project</button>
+              {projectsOpen && (
+                <HostPicker
+                  host={sidebar.host}
+                  close={() => showProjects(undefined)}
+                  refresh={sidebar.refresh}
+                  confirmSwitch={confirmPageChange}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </main>
+    );
   if (!state) return loading;
-  const accounts = state.accounts.filter((a) => a.connected);
+  const accounts = state.accounts.filter((a) => a.connected && !a.mismatch && !a.unconfirmed);
   const newThread = () => {
     // Returning to an unsent draft should preserve its account, manual model,
     // and an explicit choice to ignore model suggestions.
-    if (drafts['']?.trim() || profileRef || contextChoice || attachments.preview(drafts[''])?.trim()) {
+    if (
+      drafts['']?.trim() ||
+      reviews[''] ||
+      profileRef ||
+      contextChoice ||
+      attachments.preview(drafts[''])?.trim()
+    ) {
       navigate();
       return;
     }
@@ -1267,6 +1713,39 @@ function App() {
       setModes((old) => ({ ...old, '': { mode: old['']?.mode ?? 'normal' } }));
     navigate();
   };
+  // A draft whose thread is gone must never be sent to a new destination
+  // implicitly, merged with an unrelated task, or acquire remote placement.
+  const occupied = !!drafts['']?.trim() || !!attachments.drafts['']?.length;
+  const destinationBusy =
+    occupied || !!schedule || !!reviews[''] || !!book.current?.hasPending('', drafts[''] ?? '');
+  const moveDraft = (
+    <div className="team-collapse" hidden={!hasDraft} inert={!hasDraft}>
+      <div className="draft-move">
+        <button
+          disabled={destinationBusy || pending || dictating || editorThread !== selected}
+          onClick={() => {
+            if (!selected || !hasDraft || !attachments.moveToNew()) return;
+            setReviews((current) => {
+              const next: Record<string, DraftReview> = {
+                ...current,
+                '': reviewRequired ?? current[''] ?? 'target',
+              };
+              delete next[selected];
+              return next;
+            });
+            setDrafts((d) => ({ ...d, '': d[selected], [selected]: '' }));
+            setKeepHere(true);
+            newThread();
+          }}
+        >
+          Move unsent draft to new thread
+        </button>
+        <div className="team-collapse" hidden={!destinationBusy} inert={!destinationBusy}>
+          <small>Finish or clear the draft and schedule in New thread first.</small>
+        </div>
+      </div>
+    </div>
+  );
   const live = t ? t.provider !== 'demo' : provider !== 'demo';
   const summarizing = !!t?.separateWorkers && t.active?.teamReports !== undefined;
   const active = live && !summarizing && (!t?.parent || t.swarmWorker) ? t?.active : undefined;
@@ -1326,6 +1805,25 @@ function App() {
     if (!t && next !== 'swarm' && next !== 'zerg') setSeparateDraft(false);
     setTeam(teamMode && (next === 'zerg' || next === 'swarm') ? reviewers : undefined, next);
   };
+  // The profile and effective model belong to an unsent message even when
+  // another conversation is visible. Only its own picker may retarget it.
+  function pinNewDraft() {
+    if (!destinationBusy && !(dictating && !destination)) return false;
+    const choice =
+      book.current?.newModel() ??
+      override ??
+      defaultModel ??
+      (automatic
+        ? { ...automatic, model: suggestion?.model ?? '', effort: !t ? draftEffort : undefined }
+        : undefined);
+    if (choice) setOverride(choice);
+    else setReviews((value) => ({ ...value, '': value[''] ?? 'target' }));
+    return true;
+  }
+  const rememberAccount = (id: string) => {
+    if (!savePreference('hive.account', id))
+      fail('Account selected for this window. Hive couldn’t save it for the next launch.');
+  };
   const chooseAccount = async (a?: Account, m = '', effort?: string) => {
     if (t) {
       if (a)
@@ -1349,7 +1847,7 @@ function App() {
     }
     if (profileRef) setProfileRef({ ...profileRef, manual: true, effort: undefined });
     const choice = { provider: a?.provider ?? 'demo', accountId: a?.id ?? '' } as const;
-    localStorage.setItem('hive.account', a?.id ?? 'demo');
+    rememberAccount(a?.id ?? 'demo');
     setAutomatic(choice);
     setOverride({ ...choice, model: m, effort });
     if (a && live && selectedTeam) {
@@ -1364,42 +1862,85 @@ function App() {
     manage(true);
     showMenu(false);
   };
-  const hold =
-    pending || !online
+  const hold = writeFailed
+    ? 'Copy your drafts, check storage, then quit Hive from the tray and reopen it.'
+    : pending || !online
       ? 'Waiting for Hive to reconnect or finish saving…'
       : terminalRunning
-        ? 'End the terminal session to restart. Open it with Ctrl+`.'
+        ? 'End the terminal session to restart.'
         : settings
           ? 'Close settings to restart.'
           : dictating
             ? 'Finish dictation to restart.'
             : unsent
-              ? 'Send or clear unsent drafts to restart.'
+              ? 'Send or clear unsent drafts to restart. Find them in Settings → General → Workspace health.'
               : '';
+  const finishAccounts = (a?: Account) => {
+    manage(false);
+    enter(true);
+    // Confirming a provider makes it available for future work. Only the
+    // draft's own model picker can change where its existing text is sent.
+    const pinned = pinNewDraft();
+    if (a) {
+      if (!pinned && !selected && defaultModel && defaultModel.accountId !== a.id) {
+        void chooseAccount(a);
+        return;
+      }
+      rememberAccount(a.id);
+      if (!pinned) {
+        setOverride(undefined);
+        if (!selected && provider === 'demo') setTeam(undefined);
+      }
+      setAutomatic({ provider: a.provider, accountId: a.id });
+    } else if (!accounts.length) {
+      if (!entered) rememberAccount('demo');
+      if (!pinned) {
+        if (!selected) setTeam(undefined);
+        setOverride(undefined);
+      }
+      setAutomatic({ provider: 'demo', accountId: '' });
+    }
+  };
+  const switchTo = (id: string) => {
+    if (!dictating && confirmProject()) void openComputer(id).catch((e) => fail(e.message));
+  };
+  const connection = (
+    <ComputerNotice
+      current={current}
+      online={connected}
+      home={() => switchTo('local')}
+      disabled={dictating}
+    />
+  );
   if (showAccounts)
     return (
       <>
         <SetupBar theme={theme} />
         {floatingVoice}
-        <Accounts
-          state={state}
-          first={!entered}
-          done={(a) => {
-            manage(false);
-            enter(true);
-            if (a) {
-              localStorage.setItem('hive.account', a.id);
-              setAutomatic({ provider: a.provider, accountId: a.id });
-              setOverride(undefined);
-              if (provider === 'demo') setTeam(undefined);
-            } else if (!accounts.length) {
-              if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
-              setAutomatic({ provider: 'demo', accountId: '' });
-              setTeam(undefined);
-              setOverride(undefined);
+        <main className="account-screen">
+          {computers && (
+            <div className="chat-notices account-notices">
+              <ChatAlerts inactive={false}>
+                {connection}
+                <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                  {error && <div role="alert">{error}</div>}
+                </ChatNotice>
+              </ChatAlerts>
+            </div>
+          )}
+          <Accounts
+            state={state}
+            first={!entered}
+            done={finishAccounts}
+            offline={!!computers && !online}
+            computer={
+              computers &&
+              current && (
+                <AccountComputers list={computers} current={current} open={switchTo} disabled={dictating} />
+              )
             }
-          }}
-        />
+          />
+        </main>
         <div className="setup-update">
           <UpdateButton hold="Return to the workspace to finish updating." />
         </div>
@@ -1460,6 +2001,7 @@ function App() {
   const handoffBusy = !!handoff && handoff.phase !== 'done' && handoff.phase !== 'failed';
   const routableDraft =
     editorThread === selected &&
+    (!placement || placement.choice === 'auto') &&
     !missingThread &&
     !reviewRequired &&
     !book.current?.hasPending('', draft) &&
@@ -1481,6 +2023,25 @@ function App() {
     t?.swarmWorker && t.parent ? state.threads.find((lead) => lead.id === t.parent) : undefined;
   const pastAssignment =
     t?.swarmWorker && !(teamLead?.status === 'waiting' && teamLead.reviewBatch?.includes(t.id));
+  const resumeButton = t &&
+    !activeThread &&
+    t.status !== 'idle' &&
+    t.status !== 'stopped' &&
+    (!t.lastFailed || t.status === 'sleeping' || (!pastAssignment && t.queue.length > 0)) && (
+      <button
+        className={t.waitFor ? 'gold' : undefined}
+        disabled={!online || pending || needsAccount}
+        onClick={() => send({ kind: 'resume', id: t.id })}
+      >
+        {t.waitFor
+          ? 'Continue now'
+          : !t.lastFailed
+            ? 'Resume'
+            : t.status === 'sleeping'
+              ? 'Wake to review'
+              : 'Skip failed turn and run queue'}
+      </button>
+    );
   const routing = state.handoff?.placement;
   // Calculate eligibility separately from consent. A saved or explicitly
   // selected model pins this draft until its owner chooses the provider default.
@@ -1507,6 +2068,27 @@ function App() {
   const decision = pinnedWorkspace || keepHere || model ? undefined : availableRoute;
   const pinnedModel = !!model && !!availableRoute?.peer;
   const destinationMachine = decision?.peer ? state.machines.find((m) => m.id === decision.peer) : undefined;
+  const drainOrder =
+    !t &&
+    !preference &&
+    chosen &&
+    mode === 'normal' &&
+    !schedule &&
+    !destinationMachine &&
+    !state.scratchWorkspace &&
+    !localContext &&
+    !profileRef &&
+    !attachments.files.length &&
+    emptyOrder === orderKey &&
+    subscriptionOrder &&
+    subscriptionOrder.length > 1 &&
+    subscriptionOrder.includes(chosen.id)
+      ? subscriptionOrder
+      : undefined;
+  const poolLabel = subscriptionOrder
+    ?.slice(0, 2)
+    .map((id) => accounts.find((a) => a.id === id)?.label)
+    .join(' → ');
   const transfer = async (peer: string, code: string, automatic?: true) => {
     if (sending.current || !online || !canTransfer) throw Error('Check the current task before sending.');
     sending.current = true;
@@ -1555,6 +2137,7 @@ function App() {
   };
   const submit = async () => {
     if (
+      blockedByMove ||
       editorThread !== selected ||
       missingThread ||
       loadingHistory ||
@@ -1628,11 +2211,14 @@ function App() {
             model: model.trim() || undefined,
             effort: draftEffort,
             accountId: chosen?.id,
+            drainOrder,
             ...settings,
             ...schedule,
           },
       attachments.files,
     );
+    if (result?.elsewhere) setPlaced(result.elsewhere);
+    else if (result) rhythm.submitted(draft, result.id);
     if (result && unchanged()) {
       setModes((old) => {
         const next = { ...old };
@@ -1657,24 +2243,42 @@ function App() {
         resetContext();
         setSeparateDraft(false);
         setSchedule(undefined);
-        if (latestDraft.current.selected === '') navigate(result.id);
+        if (!result.elsewhere && latestDraft.current.selected === '') navigate(result.id);
       }
     }
   };
   const query = search.toLowerCase();
-  const preview = attachments.preview(drafts[''])?.trim();
-  const includeLocal = !sidebar.filter || sidebar.projects.some((p) => p.current && p.id === sidebar.filter);
+  const missingFiles = (slot: string) => (reviews[slot] === 'files' ? 'Reattach files' : '');
+  const preview = attachments.preview(drafts[''])?.trim() || missingFiles('');
+  const includeLocal = !sidebar.filter || sidebar.options.some((p) => p.current && p.id === sidebar.filter);
   const showDraft = includeLocal && !!preview && preview.toLowerCase().includes(query);
   const orphanDrafts = (includeLocal ? Object.keys(drafts) : []).filter(
     (id) =>
       id &&
       !id.startsWith('team:') &&
-      drafts[id].trim() &&
+      (drafts[id].trim() || missingFiles(id)) &&
       !state.threads.some((row) => row.id === id) &&
-      drafts[id].toLowerCase().includes(query),
+      (drafts[id].trim() || missingFiles(id)).toLowerCase().includes(query),
   );
-  const rows = sidebarRows(state.threads, sidebar.catalog, sidebar.filter, query, Date.now());
+  const rows = sidebarRows(
+    state.threads,
+    { projects: sidebar.options, threads: sidebar.catalog?.threads ?? [] },
+    sidebar.filter,
+    query,
+    Date.now(),
+    sidebar.group,
+  );
   const { working, settled, snoozed } = threadGroups(rows, order);
+  const settledDrop = arrived && moving?.settled && moving.order ? moving.id : undefined;
+  const previewSettled = !search && !showAllSettled && settled.length > settledPreviewSize;
+  // A drop after the last preview row must be visible when ThreadGroup scrolls to it.
+  if (
+    previewSettled &&
+    settledDrop &&
+    settled.findIndex((row) => row.id === settledDrop) >= settledPreviewSize
+  )
+    setShowAllSettled(true);
+  const visibleSettled = previewSettled ? settled.slice(0, settledPreviewSize) : settled;
   const moveThread = (id: string, drop: ThreadDrop) => {
     const next = placeThread(state.threads, order, id, drop);
     if (!next) return;
@@ -1691,10 +2295,14 @@ function App() {
     showMenu(false);
     showDetails(id);
   };
+  const waitingElsewhere = sidebar.host?.projects.reduce(
+    (total, p) => total + (p.current ? 0 : p.waiting),
+    0,
+  );
   const projectName = state.project.split(/[\\/]/).at(-1);
   const threadProject =
     sidebar.projects.find((p) => p.current)?.name ??
-    (window.hiveDesktop && projectName === 'scratch' ? undefined : projectName);
+    (projectDesktop && projectName === 'scratch' ? undefined : projectName);
   const projectLabel = projectName === 'scratch' ? 'Scratch' : projectName || 'Project';
   const agents = threadAgents(state.threads);
   // Show an interrupted turn once, with its controls on the resume notice.
@@ -1730,7 +2338,10 @@ function App() {
   const localWorkers = timeline.filter(isWorker);
   const focusedAgent = localWorkers.find((g) => g.id === agentChat);
   const canCompose = !t?.handoff && !t?.pairedRound && !t?.retired;
-  const failedTurn = canCompose && !activeThread && t?.lastFailed && t.status !== 'stopped' ? t : undefined;
+  const failedTurn =
+    canCompose && !activeThread && t?.lastFailed && ['failed', 'interrupted', 'idle'].includes(t.status)
+      ? t
+      : undefined;
   // A reviewer has its own thread. Keep the lead and siblings available there
   // unless the reviewer is itself the parent of native agents.
   const parent = (t?.parent && !localWorkers.length && state.threads.find((x) => x.id === t.parent)) || t;
@@ -1761,7 +2372,7 @@ function App() {
     afterDispatch.text === reviewThreads[0].reviewResult
       ? afterDispatch
       : undefined;
-  const board = t && !t.historyDeferred && !!t.children.length && (
+  const board = t && !t.historyDeferred && (!!t.children.length || !!drafts['team:' + t.id]) && (
     <SwarmBoard
       state={state}
       key={t.id}
@@ -1770,20 +2381,42 @@ function App() {
       threads={state.threads}
       navigate={navigate}
       send={send}
-      pending={pending || !online || loadingHistory}
+      pending={pending || !online || loadingHistory || blockedByMove}
       reviewDraft={!!reviews['team:' + t.id]}
       draft={drafts['team:' + t.id] ?? ''}
       write={(text) => setDrafts((prev) => ({ ...prev, ['team:' + t.id]: text }))}
     />
   );
-  const confirmProject = () =>
-    !!window.hiveDesktop?.draftsChanged ||
-    !unsent ||
-    confirm('Switching projects will discard unsent drafts. Continue?');
+  const machineName = (row?: ProjectThread) => {
+    const owner = row?.copy ? ownerOf(computers, row.copy.host) : current;
+    return owner ? computerName(owner) : (row?.copy?.computer ?? sidebar.host?.machine ?? state.machine);
+  };
+  const multiple = (computers?.computers.length ?? 0) > 1 || sidebar.catalog?.threads.some((t) => t.copy);
   const openOther = async (x: ProjectThread) => {
-    if (dictating || !confirmProject()) return;
+    if (dictating) return;
+    const owner = x.copy && ownerOf(computers, x.copy.host);
+    if (x.copy && owner?.phase !== 'connected') return viewCopy(x);
+    if (!(sidebar.host && !owner ? confirmPageChange() : confirmProject())) return;
     try {
-      const reason = await window.hiveDesktop!.openProject(
+      if (owner) {
+        await openComputer(owner.id, x.project, x.id);
+        return;
+      }
+      if (sidebar.host) {
+        const before = latestDraft.current;
+        const id = await changeProject({ kind: 'open', id: x.project });
+        if (id !== x.project) return reportSidebar('Could not confirm the destination project.');
+        const after = latestDraft.current;
+        if (
+          after.drafts !== before.drafts ||
+          after.files !== before.files ||
+          after.selected !== before.selected
+        )
+          return reportSidebar('The draft changed. Review it before switching projects.');
+        visitProject(id, x.id);
+        return;
+      }
+      const reason = await projectDesktop!.openProject(
         x.project === scratchProject
           ? { kind: 'scratch', thread: x.id }
           : { kind: 'saved', id: x.project, thread: x.id },
@@ -1794,9 +2427,12 @@ function App() {
     }
   };
   const relocate = async (id: string, project: string) => {
+    const blocker = moveBlocker(id);
+    if (blocker) return reportSidebar(blocker);
+    if (!state.threads.some((x) => x.id === id)) return;
     reportSidebar('');
     try {
-      const reason = await window.hiveDesktop!.moveThread!(id, project);
+      const reason = await projectDesktop!.moveThread!(id, project);
       if (reason) return reportSidebar(reason);
       if (focus.current === id) navigate();
       await sidebar.refresh();
@@ -1816,14 +2452,20 @@ function App() {
     }
   };
   const target = context.target;
-  const menuThread = target && rows.find((t) => t.id === target.id);
+  const menuThread =
+    target && (rows.find((t) => t.id === target.id) ?? (target.id === t?.id ? t : undefined));
+  const copyOwner = copyRow?.copy && ownerOf(computers, copyRow.copy.host);
   const threadRow = (x: SidebarThread) => {
     const remote = 'project' in x;
-    const name = remote ? sidebar.projects.find((p) => p.id === x.project)?.name : threadProject;
+    const progress = moves.progress(x.id);
+    const machine = progress ? moveLabel(progress, computers!) : machineName(remote ? x : undefined);
+    const name = remote
+      ? (x.copy?.projectName ?? sidebar.projects.find((p) => p.id === x.project)?.name)
+      : threadProject;
     const tip = remote ? name : state.project;
     const compact = !!(x.settled || x.snoozedUntil);
     const draggable = !remote && !x.snoozedUntil;
-    const chosen = !remote && x.id === selected;
+    const chosen = copyRow ? x.id === copyRow.id : !remote && x.id === selected;
     const changing = renaming === x.id && !remote;
     const generating = writing.includes(x.id);
     const editing = !remote && !!(drafts[x.id]?.trim() || drafts['team:' + x.id]?.trim());
@@ -1886,14 +2528,20 @@ function App() {
               )}
               <span>{x.title}</span>
             </span>
-            {!remote && !x.snoozedUntil && <ThreadStatus thread={x} />}
-            {!remote && !compact && (
+            {remote ? (
+              <RemoteStatus waiting={x.waiting} compact={compact} />
+            ) : (
+              !x.snoozedUntil && <ThreadStatus thread={x} />
+            )}
+            {(!remote || multiple) && !compact && (
               <span className="thread-footer">
-                <span className="thread-machine" data-tip={state.machine}>
+                <span className="thread-machine" data-tip={machine}>
                   <Monitor size={13} />
-                  <span>{state.machine}</span>
+                  <ViewTransition default="thread-heading">
+                    <span>{machine}</span>
+                  </ViewTransition>
                 </span>
-                {!x.parent && x.provider !== 'demo' && (
+                {!remote && !x.parent && x.provider !== 'demo' && (
                   <span className="thread-lead" data-tip={'Lead · ' + names[x.provider]}>
                     <AgentIcon provider={x.provider} />
                   </span>
@@ -1927,6 +2575,14 @@ function App() {
                 </span>
               )
             )}
+            {compact && multiple && (
+              <span className="thread-machine compact-computer" data-tip={machine}>
+                <Monitor size={12} />
+                <ViewTransition default="thread-heading">
+                  <span>{machine}</span>
+                </ViewTransition>
+              </span>
+            )}
             {compact && name && (
               <span className="thread-project" data-tip={tip}>
                 {name}
@@ -1958,12 +2614,17 @@ function App() {
     );
   };
   return (
-    <div className="app" style={chatTextStyle(chatText)}>
+    <div className="app" data-browser-project={tabProject ?? undefined} style={chatTextStyle(chatText)}>
+      {moves.dialog}
       {target && menuThread && (
         <ThreadMenu
           key={target.opened}
           target={target}
           thread={menuThread}
+          destinations={
+            moves.busy(target.id) ? [] : moves.destinations.map((c) => ({ id: c.id, name: computerName(c) }))
+          }
+          continueOn={(to) => moves.run({ kind: 'move', thread: target.id, from: moves.here, to })}
           projects={sidebar.projects}
           close={context.close}
           disabled={'project' in menuThread ? dictating : pending || !online}
@@ -1995,9 +2656,18 @@ function App() {
           }}
         />
       )}
-      {projectsOpen && window.hiveDesktop && (
+      {projectsOpen && sidebar.host && (
+        <HostPicker
+          host={sidebar.host}
+          refresh={sidebar.refresh}
+          close={() => showProjects(undefined)}
+          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          confirmSwitch={confirmPageChange}
+        />
+      )}
+      {projectsOpen && projectDesktop && (
         <ProjectPicker
-          desktop={window.hiveDesktop}
+          desktop={projectDesktop}
           accounts={accounts}
           selected={chosen?.id}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
@@ -2015,13 +2685,16 @@ function App() {
           <label className="search">
             <Search size={15} />
             <input
+              ref={searchField}
               aria-label="Find a thread"
+              aria-keyshortcuts={ariaShortcut(shortcuts.search)}
+              data-tip={shortcutTip('Find a thread', shortcuts.search)}
               value={search}
               placeholder="Find a thread"
               onChange={(e) => filter(e.target.value)}
             />
           </label>
-          {window.hiveDesktop && (
+          {canSwitch && (
             <button
               aria-label="Projects"
               aria-haspopup="dialog"
@@ -2032,11 +2705,16 @@ function App() {
               <Folder size={17} />
             </button>
           )}
-          <button aria-label="New thread" data-tip="New thread" onClick={newThread}>
+          <button
+            aria-label="New thread"
+            aria-keyshortcuts={ariaShortcut(shortcuts.newThread)}
+            data-tip={shortcutTip('New thread', shortcuts.newThread)}
+            onClick={newThread}
+          >
             <Pencil size={16} />
           </button>
         </div>
-        {sidebar.projects.length > 1 && (
+        {sidebar.options.length > 1 && (
           <ViewTransition default="thread-heading">
             <Dropdown
               aria-label="Filter by project"
@@ -2044,8 +2722,20 @@ function App() {
               value={sidebar.filter}
               onChange={sidebar.choose}
               options={[
-                { value: '', label: 'All projects' },
-                ...sidebar.projects.map((p) => ({ value: p.id, label: p.name })),
+                {
+                  value: '',
+                  label: waitingElsewhere
+                    ? 'All projects · ' + waitingElsewhere + ' waiting elsewhere'
+                    : 'All projects',
+                },
+                ...sidebar.options.map((p) => {
+                  const hostProject = sidebar.host?.projects.find((item) => item.id === p.id);
+                  return {
+                    value: p.id,
+                    label: p.name,
+                    description: hostProject && projectStatus(hostProject),
+                  };
+                }),
               ]}
             />
           </ViewTransition>
@@ -2099,7 +2789,7 @@ function App() {
                   <span className="draft-label">Unavailable thread</span>
                   <span className="thread-summary">
                     <Pencil size={12} />
-                    <span>{drafts[id].slice(0, 120)}</span>
+                    <span>{drafts[id].trim().slice(0, 120) || missingFiles(id)}</span>
                   </span>
                 </button>
               </ViewTransition>
@@ -2119,13 +2809,15 @@ function App() {
             </ThreadGroup>
           )}
           {!!settled.length && (
-            <ThreadGroup
-              title="Settled"
-              count={settled.length}
-              searching={!!search}
-              revealId={arrived && moving?.settled && moving.order ? moving.id : undefined}
-            >
-              {settled.map(threadRow)}
+            <ThreadGroup title="Settled" count={settled.length} searching={!!search} revealId={settledDrop}>
+              {visibleSettled.map(threadRow)}
+              {previewSettled && (
+                <ViewTransition default="thread-move">
+                  <button className="thread-load-more" onClick={loadMore}>
+                    Load more
+                  </button>
+                </ViewTransition>
+              )}
             </ThreadGroup>
           )}
           {!rows.length && !showDraft && !orphanDrafts.length && (
@@ -2133,7 +2825,18 @@ function App() {
           )}
         </ThreadNav>
         <div className="sidebar-tools">
-          <MachineControl state={state} online={online} open={openMachine} />
+          {computers && current ? (
+            <ComputerSwitcher
+              list={computers}
+              current={current}
+              disabled={dictating}
+              open={switchTo}
+              activity={() => openMachine('local')}
+              manage={() => showSettings('computers')}
+            />
+          ) : (
+            <MachineControl state={state} online={online} open={openMachine} />
+          )}
           <UsageButton
             accounts={accounts}
             chosen={chosen}
@@ -2144,6 +2847,8 @@ function App() {
           <UpdateButton
             onVersion={setVersion}
             hold={hold}
+            onBuild={setBuild}
+            waitingFor={writeFailed ? hold : state.service?.update && updateWait[state.service.update]}
             active={state.threads.some((thread) => !!thread.active)}
             readingPosition={() => {
               const el = log.current;
@@ -2153,25 +2858,96 @@ function App() {
           <button
             className="utility"
             aria-label="Settings"
-            data-tip="Settings"
+            aria-keyshortcuts={ariaShortcut(shortcuts.settings)}
+            data-tip={shortcutTip('Settings', shortcuts.settings)}
             onClick={() => showSettings(true)}
           >
             <Settings size={17} />
           </button>
         </div>
       </aside>
-      <ChatWorkspace>
+      <ChatWorkspace
+        reader={
+          copyRow && (
+            <CopyReader
+              key={copyRow.id}
+              row={copyRow}
+              name={machineName(copyRow)}
+              actions={
+                copyOwner &&
+                copyOwner.id !== moves.here && (
+                  <div className="computer-actions">
+                    {copyOwner.phase === 'connected' && hostProjectId.safeParse(copyRow.project).success && (
+                      <button
+                        className="gold"
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() => {
+                          if (confirmProject())
+                            void openComputer(copyOwner.id, copyRow.project, copyRow.id).catch((e) =>
+                              fail(e.message),
+                            );
+                        }}
+                      >
+                        Open on {computerName(copyOwner)}
+                      </button>
+                    )}
+                    {window.hiveDesktop?.computers?.move && (
+                      <button
+                        disabled={moves.busy(copyRow.id)}
+                        onClick={() =>
+                          moves.run({ kind: 'move', thread: copyRow.id, from: copyOwner.id, to: moves.here })
+                        }
+                      >
+                        Continue here
+                      </button>
+                    )}
+                  </div>
+                )
+              }
+              menu={() => showMenu(true)}
+              close={() => viewCopy()}
+              theme={theme}
+              notice={
+                <>
+                  {connection}
+                  {moves.notice(copyRow.id)}
+                  <ChatNotice timerKey={error} dismiss={() => fail('')}>
+                    {error && <div role="alert">{error}</div>}
+                  </ChatNotice>
+                </>
+              }
+            >
+              {(thread) =>
+                groupToolActivity(thread.messages).map((item) => (
+                  <HistoryRow
+                    key={item.id}
+                    item={item}
+                    provider={thread.provider}
+                    parent={false}
+                    streaming={false}
+                    speak={false}
+                    dictating={false}
+                  />
+                ))
+              }
+            </CopyReader>
+          )
+        }
+      >
         <header inert={state.checkingAccounts}>
           <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
             <Menu size={19} />
           </button>
-          {window.hiveDesktop ? (
+          {canSwitch ? (
             <button
               className="project-picker"
               aria-label="Open project"
+              aria-keyshortcuts={ariaShortcut(shortcuts.openProject)}
               disabled={dictating}
               data-tip={
-                dictating ? 'Finish dictation before switching projects' : 'Open project · ' + state.project
+                dictating
+                  ? 'Finish dictation before switching projects'
+                  : shortcutTip('Open project · ' + state.project, shortcuts.openProject)
               }
               onClick={() => showProjects('open')}
             >
@@ -2238,20 +3014,39 @@ function App() {
           >
             <GitBranch size={16} />
           </button>
-          <TerminalButton />
-          {t && !activeThread && !t.retired && !t.handoff && !t.pairedRound && t.status !== 'sleeping' && (
-            <button
-              data-tip="Sleep"
-              aria-label="Sleep"
-              aria-haspopup="dialog"
-              onClick={() => {
-                fail('');
-                showTime(true);
-              }}
-            >
-              <Moon size={15} />
-            </button>
+          {t && !t.parent && moves.destinations.length > 0 && (
+            <ViewTransition default="thread-heading">
+              <button
+                aria-label="Thread actions"
+                data-tip="Thread actions"
+                aria-haspopup="menu"
+                onClick={(e) => context.header(t.id, e.currentTarget, !e.detail)}
+              >
+                <Ellipsis size={17} />
+              </button>
+            </ViewTransition>
           )}
+          <TerminalButton />
+          {t &&
+            !activeThread &&
+            !t.retired &&
+            !t.handoff &&
+            !t.pairedRound &&
+            t.status !== 'sleeping' &&
+            !pastAssignment &&
+            online && (
+              <button
+                data-tip="Sleep"
+                aria-label="Sleep"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  fail('');
+                  showTime(true);
+                }}
+              >
+                <Moon size={15} />
+              </button>
+            )}
           <Arcade
             ref={arcade}
             draftSong={
@@ -2295,7 +3090,14 @@ function App() {
                   : undefined
               }
               checkingAccounts={state.checkingAccounts}
-              disabled={!online || pending || state.checkingAccounts}
+              paused={
+                writeFailed
+                  ? 'Hive stopped work because it could not save changes.'
+                  : state.service?.update
+                    ? 'Hive will start queued work after the update.'
+                    : undefined
+              }
+              disabled={!online || pending || state.checkingAccounts || !!state.service?.update}
               start={(item, override) =>
                 t &&
                 void send({
@@ -2308,10 +3110,50 @@ function App() {
               }
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
-              <ConnectionNotice online={online} />
+              {connection}
+              {moves.notice(t?.parent ?? selected)}
+              <ChatNotice>
+                {(writeFailed || error === projectStorageError) && (
+                  <div className="storage-failure" role="alert">
+                    <strong>Hive couldn’t save changes. Work has stopped.</strong>
+                    Copy your drafts and check disk space and folder permissions.{' '}
+                    {window.hiveDesktop
+                      ? 'Quit Hive from the tray and reopen it.'
+                      : 'Restart the project service and reconnect.'}{' '}
+                    Check for partial work before retrying.
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice>
+                {recoveryWarning && (
+                  <div role="alert">
+                    <RuntimeText text={recoveryWarning} />
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice>
+                {looksLikeSecret(editorDraft) && (
+                  <div role="status">
+                    This looks like a key. Ask the agent to request it privately.{' '}
+                    <button onClick={() => write('')}>Clear draft</button>
+                  </div>
+                )}
+              </ChatNotice>
+              <ChatNotice
+                icon={rhythm.notice?.failed ? undefined : Sparkles}
+                timerKey={rhythm.notice?.key}
+                dismiss={rhythm.dismiss}
+                dismissLabel="Dismiss song notice"
+              >
+                {rhythm.notice && (
+                  <div role={rhythm.notice.failed ? 'alert' : 'status'}>
+                    <RuntimeText text={rhythm.notice.text} />
+                  </div>
+                )}
+              </ChatNotice>
               <CompactionNotice key={t?.id} thread={t} />
               <ChatNotice timerKey={error} dismiss={() => fail('')}>
-                {error && !timeOpen && !snoozeTarget && !reviewRequest && (
+                {error && error !== projectStorageError && !timeOpen && !snoozeTarget && !reviewRequest && (
                   <div role="alert">
                     <RuntimeText text={error} />
                   </div>
@@ -2320,7 +3162,8 @@ function App() {
               <ChatNotice>
                 {online && missingThread && unavailable === missingThread && (
                   <div role="alert">
-                    This thread is unavailable. Choose another thread or start a new one.
+                    <span>This thread is unavailable. Choose another thread or start a new one.</span>
+                    {moveDraft}
                   </div>
                 )}
               </ChatNotice>
@@ -2333,8 +3176,25 @@ function App() {
                 team
                 done={() => reviewComplete('team:' + selected)}
               />
+              <ChatNotice icon={Hourglass}>
+                {canCompose && t?.waitFor && editorThread === selected && (
+                  <div role="status" className="thread-wait" key={t.id}>
+                    {waitingFor ? (
+                      <span>
+                        Waiting for
+                        <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
+                          <RuntimeText text={waitingFor.title} />
+                        </button>
+                      </span>
+                    ) : (
+                      <RuntimeText text={t.reason || 'Waiting for another thread'} />
+                    )}
+                    {resumeButton}
+                  </div>
+                )}
+              </ChatNotice>
               <ChatNotice timerKey={t?.reason && t.id + t.reason} dismissLabel="Dismiss thread notice">
-                {canCompose && t?.reason && t.status !== 'queued' && !waitingFor && (
+                {canCompose && t?.reason && t.status !== 'queued' && !t.waitFor && (
                   <div role="status">
                     <RuntimeText text={t.reason} />
                   </div>
@@ -2444,17 +3304,21 @@ function App() {
               scrollingFrom.current = null;
             }}
           >
-            <div className="team-collapse" hidden={!loadingHistory}>
-              <p role="status" className="muted">
-                Loading conversation…
-              </p>
-            </div>
             {!t ? (
               <Intro
                 demo={provider === 'demo'}
                 project={projectLabel}
-                switchProject={window.hiveDesktop ? () => showProjects('open') : undefined}
+                switchProject={canSwitch ? () => showProjects('open') : undefined}
                 dictating={dictating}
+                suggestionsDisabled={
+                  !!selected ||
+                  !!editorThread ||
+                  !!editorDraft ||
+                  !!reviewRequired ||
+                  !!attachments.files.length ||
+                  pending ||
+                  dictating
+                }
                 choose={(v) => {
                   write(v);
                   box.current?.focus();
@@ -2491,6 +3355,15 @@ function App() {
                   ),
                 )}
                 {!reviewAnchor && board}
+                <ChatActivity
+                  phase={
+                    loadingHistory
+                      ? 'Loading'
+                      : online && t.status === 'running'
+                        ? turnActivity(t.messages.at(-1))
+                        : undefined
+                  }
+                />
                 {queued.map((q) => (
                   <ViewTransition key={q.id} default="thread-move">
                     <div className="queued-message">
@@ -2502,24 +3375,13 @@ function App() {
                             ? 'Goal iteration ' + q.progress.iteration
                             : 'Queued'}
                         {queuedHardware(t, q)}
-                        {t.active &&
-                          !q.attachments?.length &&
-                          (!q.requireAsk || t.active.permission === 'ask') &&
-                          t.canSteer &&
-                          ['running', 'approval'].includes(t.status) &&
-                          (q.kind === 'review' ||
-                            (q.kind === 'chat' &&
-                              !needsHardwareCheck(q, t.lastCompute?.intent, q.displayIntent))) && (
-                            <button
-                              disabled={!online || pending}
-                              data-tip="Send this message to the current turn now"
-                              onClick={() =>
-                                send({ kind: 'steerQueued', id: t.id, item: q.id, turn: t.active!.id })
-                              }
-                            >
-                              <CornerDownRight size={14} /> Steer
-                            </button>
-                          )}
+                        <SteerButton
+                          thread={t}
+                          item={q}
+                          disabled={!online || pending}
+                          send={send}
+                          explain={fail}
+                        />
                         {removeQueued(t, q)}
                       </div>
                       {/* The interrupted request is already in the conversation. */}
@@ -2528,7 +3390,7 @@ function App() {
                           {q.attachments?.length ? (
                             <AttachedText text={q.prompt} files={q.attachments} />
                           ) : (
-                            q.prompt
+                            (q.wake ?? q.prompt)
                           )}
                         </div>
                       )}
@@ -2547,6 +3409,17 @@ function App() {
             />
           )}
           <div className="bottom" ref={measureDock} inert={state.checkingAccounts || loadingHistory}>
+            {t && (
+              <KeyRequests
+                key={t.id}
+                threads={state.threads}
+                lead={t.id}
+                project={state.project}
+                machine={state.machine}
+                disabled={!online || pending}
+                notify={fail}
+              />
+            )}
             {t?.approval && (
               <details className="approval" key={t.approval.id} open>
                 <summary>
@@ -2586,29 +3459,7 @@ function App() {
                 {floatingVoice}
                 Workspace retired · History only
                 <button onClick={newThread}>New thread</button>
-                {draft && (
-                  <button
-                    disabled={dictating && destination === selected}
-                    onClick={() => {
-                      if (!attachments.moveToNew()) return;
-                      if (reviewRequired) {
-                        setReviews((current) => {
-                          const next: Record<string, DraftReview> = { ...current, '': reviewRequired };
-                          delete next[selected];
-                          return next;
-                        });
-                      }
-                      setDrafts((d) => ({
-                        ...d,
-                        '': [d[''], d[selected]].filter(Boolean).join('\n\n'),
-                        [selected]: '',
-                      }));
-                      newThread();
-                    }}
-                  >
-                    Move unsent draft to new thread
-                  </button>
-                )}
+                {moveDraft}
               </div>
             ) : (
               <ViewTransition default="thread-move">
@@ -2664,13 +3515,7 @@ function App() {
                         attachments.insert(e.clipboardData.files);
                       }
                     }}
-                    onKeyDown={(e) => {
-                      attachments.erase(e);
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        void submit();
-                      }
-                    }}
+                    onKeyDown={attachments.erase}
                   >
                     {attachments.files.length ? (
                       <AttachmentEditor box={box} draft={editorDraft} attachments={attachments} />
@@ -2684,6 +3529,7 @@ function App() {
                           activeThread ? 'Send a follow-up…' : 'Describe a task, ask a question, or dictate…'
                         }
                         aria-label="Message"
+                        aria-keyshortcuts={ariaShortcut(shortcuts.focus)}
                         maxLength={32000}
                         value={editorDraft}
                         onValue={write}
@@ -2698,6 +3544,26 @@ function App() {
                     keep={() => setKeepHere(true)}
                   />
                   {voiceTarget}
+                  <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
+                    <div className="context-conflict" role="status">
+                      <RuntimeText
+                        text={
+                          subscriptionOrder
+                            ? 'Subscription order · ' +
+                              poolLabel +
+                              (subscriptionOrder.length > 2 ? ' +' + (subscriptionOrder.length - 2) : '')
+                            : ''
+                        }
+                      />
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => setOverride({ provider, accountId, model, effort: draftEffort })}
+                      >
+                        Keep selected account
+                      </button>
+                    </div>
+                  </div>
                   <div className="team-collapse" hidden={!selectedLabel} inert={!selectedLabel}>
                     <div className="context-conflict" role="status">
                       <RuntimeText text={selectedLabel ? 'Specialist · ' + selectedLabel : ''} />
@@ -2854,15 +3720,8 @@ function App() {
                               className="thread-worktree"
                               data-tip="This thread edits its own Git worktree. Its changes stay separate from the project folder until you integrate them."
                             >
-                              <GitFork size={14} /> Own worktree
-                            </span>
-                          )}
-                          {waitingFor && (
-                            <span className="thread-wait" role="status">
-                              Waiting for{' '}
-                              <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
-                                {waitingFor.title}
-                              </button>
+                              <GitFork size={14} />
+                              <span>Own worktree</span>
                             </span>
                           )}
                           {t.status === 'sleeping' && !t.waitFor && (
@@ -2896,14 +3755,7 @@ function App() {
                                   <RefreshCw size={14} />
                                 </button>
                               )}
-                              {t.status !== 'idle' && t.status !== 'stopped' && !t.lastFailed && (
-                                <button
-                                  disabled={!online || pending || needsAccount}
-                                  onClick={() => send({ kind: 'resume', id: t.id })}
-                                >
-                                  {t.waitFor ? 'Continue now' : 'Resume'}
-                                </button>
-                              )}
+                              {!t.waitFor && resumeButton}
                               {resetAt && (
                                 <button
                                   disabled={!online || pending}
@@ -2929,12 +3781,13 @@ function App() {
                                   .map((a) => (
                                     <button
                                       key={a.id}
+                                      disabled={pending || !online}
                                       onClick={() => {
                                         if (
                                           confirm(
                                             (t.schedule
                                               ? 'Send queued and future scheduled prompts and attachments to '
-                                              : 'Send queued prompts to ') +
+                                              : 'Send queued prompts and attachments to ') +
                                               accountLabel(a) +
                                               ' in a new session using its default model?',
                                           )
@@ -2974,8 +3827,9 @@ function App() {
                     )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
+                    {!selected && placement?.picker(pending)}
                     <div className="composer-project-slot">
-                      {window.hiveDesktop ? (
+                      {canSwitch ? (
                         <button
                           className="composer-project"
                           aria-label={'Project · ' + projectLabel}
@@ -3014,19 +3868,33 @@ function App() {
                         <button
                           key={stopThread ? 'stop' : 'send'}
                           className="submit"
-                          aria-label={stopThread ? stopLabel : 'Send'}
+                          aria-busy={(placing && !selected) || undefined}
+                          aria-label={
+                            placing && !selected ? 'Starting chat' : stopThread ? stopLabel : 'Send'
+                          }
+                          aria-keyshortcuts={
+                            stopThread || (placing && !selected) ? undefined : ariaShortcut(shortcuts.send)
+                          }
                           data-tip={
-                            !online
-                              ? 'Disconnected · commands paused'
-                              : stopThread
-                                ? stopLabel
-                                : destinationMachine
-                                  ? 'Send to ' + destinationMachine.name
-                                  : activeThread
-                                    ? 'Queue follow-up'
-                                    : 'Send'
+                            writeFailed
+                              ? 'Unable to save changes · work stopped'
+                              : placing && !selected
+                                ? 'Starting chat…'
+                                : !connected
+                                  ? 'Disconnected · commands paused'
+                                  : stopThread
+                                    ? stopLabel
+                                    : shortcutTip(
+                                        destinationMachine
+                                          ? 'Send to ' + destinationMachine.name
+                                          : activeThread
+                                            ? 'Queue follow-up'
+                                            : 'Send',
+                                        shortcuts.send,
+                                      )
                           }
                           disabled={
+                            blockedByMove ||
                             editorThread !== selected ||
                             !!missingThread ||
                             loadingHistory ||
@@ -3042,7 +3910,10 @@ function App() {
                           {stopThread ? (
                             <Square size={15} fill="currentColor" rx={3} />
                           ) : (
-                            <ArrowUp size={19} />
+                            <span className="send-icon">
+                              <ArrowUp size={19} />
+                              {placement && !selected && <LoaderCircle className="starting-chat" size={18} />}
+                            </span>
                           )}
                         </button>
                       )}
@@ -3096,13 +3967,34 @@ function App() {
       )}
       {settings && (
         <SettingsModal
+          computers={computers}
+          showComputers={settings === 'computers'}
+          hostProjects={!!sidebar.host}
           version={version}
           library={settings === 'library'}
           extensions={settings === 'extensions'}
           playGame={(id) => void settingsModal.dismiss(() => arcade.current?.play(id))}
           online={online}
           defaultModel={defaultModel}
-          setDefaultModel={setDefaultModel}
+          setDefaultModel={(value) => {
+            pinNewDraft();
+            setDefaultModel(value);
+          }}
+          health={
+            <WorkspaceHealth
+              state={state}
+              slots={draftSlots}
+              local={{ connected, build, sending: pending, dictating, terminal: terminalRunning }}
+              review={(slot) => void settingsModal.dismiss(() => reviewComposer(slot))}
+              read={(slot) => drafts[slot] ?? ''}
+              discard={(slot) => {
+                if (!slot.startsWith('team:') || state.threads.some((thread) => thread.id === slot.slice(5)))
+                  return;
+                setDrafts((current) => ({ ...current, [slot]: '' }));
+                reviewComplete(slot);
+              }}
+            />
+          }
           machines={
             <MachineList
               state={state}
@@ -3111,9 +4003,8 @@ function App() {
             />
           }
           state={state}
-          chosen={chosen}
           modal={settingsModal}
-          manage={openAccounts}
+          selectAccount={finishAccounts}
           dark={dark}
           theme={changeTheme}
           chatText={chatText}
@@ -3121,6 +4012,7 @@ function App() {
           turnMode={restricted ? undefined : active?.permission}
           permission={savePermission}
           autoTitles={(enabled) => call('auto-titles', enabled)}
+          saveDrainage={(value) => call('account-drainage', value)}
           saveAutoSettle={(value) => call('auto-settle', value)}
           saveDefaults={(values) => call('coordination', values)}
         />

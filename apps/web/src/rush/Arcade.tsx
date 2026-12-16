@@ -154,8 +154,8 @@ export function Arcade({
         open={open}
         draftVideo={
           draftSong &&
-          ((url) => {
-            const task = rhythmTask(url);
+          ((url, id) => {
+            const task = rhythmTask(url, id);
             if (task) draftSong(task);
           })
         }

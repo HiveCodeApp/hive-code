@@ -1,18 +1,28 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settle } from 'node:timers/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { Command } from '../packages/contracts/src/index.ts';
+import { command, type Command } from '../packages/contracts/src/index.ts';
 import {
   boardText,
   isolatesByDefault,
   sharedPaths,
   threadCode,
+  waitReply,
   waitRequest,
   type Board,
   type FactsByWorkspace,
@@ -22,7 +32,15 @@ import { workspaceService } from '../apps/server/src/workspace-service.ts';
 import { serve } from '../apps/server/src/server.ts';
 
 type Config = ConstructorParameters<typeof Engine>[0];
-type Turn = { id: string; prompt: string; cwd: string; reply: (text: string) => void; fail: () => void };
+type Turn = {
+  id: string;
+  prompt: string;
+  cwd: string;
+  parts: Parameters<Config['run']>[0]['parts'];
+  emit: Parameters<Config['run']>[0]['emit'];
+  reply: (text: string) => void;
+  fail: () => void;
+};
 
 // Live turns stay open until the test answers them, like a real provider.
 function harness(ctx: TestContext, overrides: Partial<Config> = {}) {
@@ -39,14 +57,16 @@ function harness(ctx: TestContext, overrides: Partial<Config> = {}) {
     workspace: async (id) => join(tmpdir(), 'isolated', id),
     autoTitles: () => false,
     // Each thread gets its own model name, which is how a turn finds its thread.
-    run: ({ prompt, cwd, emit, signal, model }) =>
+    run: ({ prompt, parts, cwd, emit, signal, model }) =>
       new Promise<void>((done, fail) => {
         const id = engine.list.find((t) => t.model === model)!.id;
         signal.addEventListener('abort', () => done(), { once: true });
         turns.push({
           id,
           prompt,
+          parts,
           cwd,
+          emit,
           reply: (text) => {
             emit({ type: 'text', text });
             done();
@@ -122,7 +142,7 @@ test('a lone thread is told nothing, a second one sees who is working, where and
     prompt,
   );
   assert.ok(prompt.includes('Uncommitted in the project folder: notes.md'));
-  assert.ok(prompt.includes('HIVE_WAIT:'));
+  assert.doesNotMatch(prompt, /HIVE_WAIT:/, 'the only other thread has its own checkout');
   assert.ok(prompt.endsWith('\nCurrent request:\nFix the flaky upload test'));
   assert.ok(!prompt.includes(threadCode(demo)), 'the demo never joins the board');
   assert.deepEqual(asked.at(-1), [a, 'shared']);
@@ -139,6 +159,117 @@ test('a lone thread is told nothing, a second one sees who is working, where and
     'a task that only repeats the title is left out',
   );
   assert.ok(followUp.includes('Overlap: you and the project folder both changed notes.md'));
+  assert.doesNotMatch(followUp, /HIVE_WAIT:/);
+});
+
+test('threads in different checkouts continue in parallel even if an agent asks to wait', async (ctx) => {
+  for (const [own, peer] of [
+    [true, true],
+    [true, false],
+    [false, true],
+  ]) {
+    const h = harness(ctx, { parallelShared: () => false });
+    const a = h.create('Refactor the parser', peer);
+    const b = h.create('Add parser diagnostics', own);
+    await h.tick();
+    const first = h.turn(b);
+    assert.notEqual(first.cwd, h.turn(a).cwd);
+    assert.match(first.prompt, /in parallel/i);
+    assert.doesNotMatch(first.prompt, /HIVE_WAIT:|Leave files another thread is changing alone/);
+    await h.engine.setTurnPermission(b, h.thread(b).active!.id, 'ask');
+    const marker = 'HIVE_WAIT:' + threadCode(a);
+    await h.answer(b, 'The parser is changing.\n' + marker);
+    assert.equal(h.thread(b).waitFor, undefined);
+    assert.equal(h.thread(b).status, 'queued', 'the unfinished task gets a continuation');
+    await h.tick();
+    assert.equal(h.thread(a).status, 'running');
+    assert.equal(h.thread(b).status, 'running');
+    assert.equal(h.thread(b).active?.permission, 'ask');
+    assert.equal(h.turn(b).cwd, first.cwd);
+    assert.match(h.turn(b).prompt, /separate checkouts/i);
+    assert.equal(h.thread(b).messages.filter((m) => m.role === 'user').length, 1);
+    assert.ok(!h.thread(b).messages.some((m) => m.text.includes(marker)));
+    await h.answer(b, marker);
+    await h.tick();
+    assert.equal(h.thread(b).status, 'idle', 'a repeated invalid wait cannot burn more turns');
+    assert.match(h.thread(b).messages.at(-1)!.text, /Send a message to continue/);
+    assert.equal(h.turns.length, 3);
+    await h.answer(a, 'Finished');
+  }
+});
+
+test('a saved cross-checkout wait releases once, before the queued follow-up', async (ctx) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hive-wait-upgrade-'));
+  const h = harness(ctx, { db: join(dir, 'project.sqlite') });
+  ctx.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const a = h.create('Refactor the parser', true);
+  const b = h.create('Add diagnostics', true);
+  // Save the state an older build could leave behind while the peer is still queued.
+  h.command({ kind: 'sleep', id: b });
+  const saved = h.thread(b);
+  saved.queue = [];
+  saved.waitFor = a;
+  saved.continueAsk = true;
+  saved.reason = 'Waiting for “Refactor the parser” to finish';
+  const original = 'HIVE_TITLE: Add parser diagnostics\nWaiting on the parser.\nHIVE_WAIT:' + threadCode(a);
+  saved.messages.push(
+    { id: randomUUID(), role: 'assistant', at: 1000, text: original },
+    {
+      id: randomUUID(),
+      role: 'system',
+      at: 1000,
+      text: saved.reason + '. Hive continues this thread then. Resume to continue now.',
+    },
+  );
+  h.command({ kind: 'send', id: b, mode: 'queue', prompt: 'Then update the docs' });
+  await h.restart();
+  assert.equal(h.thread(b).waitFor, a);
+  const shown = h.engine.snapshotThreads().find((t) => t.id === b)!;
+  assert.equal(shown.messages.at(-2)?.text, 'Waiting on the parser.');
+  assert.equal(h.thread(b).messages.at(-2)?.text, original, 'display leaves saved history intact');
+  await h.tick();
+  assert.equal(h.thread(a).status, 'running');
+  assert.equal(h.thread(b).status, 'running');
+  assert.equal(h.thread(b).active?.permission, 'ask');
+  assert.equal(h.thread(b).reason, undefined);
+  assert.equal(h.thread(b).waitFor, undefined);
+  assert.match(h.turn(b).prompt, /separate checkouts/i);
+  await h.answer(b, 'Diagnostics ready.');
+  await h.tick();
+  assert.ok(h.turn(b).prompt.endsWith('Then update the docs'));
+  await h.answer(b, 'Docs ready.');
+  await h.tick();
+  assert.equal(h.turns.length, 3);
+  assert.equal(h.thread(a).status, 'running');
+});
+
+test('control lines stay out of chat when the final answer follows commentary and tools', async (ctx) => {
+  const h = harness(ctx, { autoTitles: () => true });
+  const a = h.create('Prepare an interface');
+  const b = h.create('Write the guide');
+  await h.tick();
+  const { prompt, emit } = h.turn(b);
+  assert.match(prompt, /HIVE_WAIT:/, 'both agents edit the same checkout');
+  emit({ type: 'text', text: 'Checking the interface.', model: 'first' });
+  emit({ type: 'status', text: 'Read file' });
+  emit({ type: 'text', text: '\n\n', newBlock: true, model: 'second' });
+  for (const text of 'HIVE_TITLE: Document the interface\r\nI need the interface.\r\n\r\n**HIVE_WAIT:' +
+    threadCode(a) +
+    '**\r\n') {
+    emit({ type: 'text', text });
+    assert.ok(!h.thread(b).messages.some((m) => /HIVE_(TITLE|WAIT)/.test(m.text)));
+  }
+  await h.answer(b, '');
+  const waiter = h.thread(b);
+  assert.equal(waiter.title, 'Document the interface');
+  assert.equal(waiter.waitFor, a);
+  assert.deepEqual(
+    waiter.messages.filter((m) => m.role === 'assistant').map((m) => [m.text, m.model]),
+    [
+      ['Checking the interface.', 'first'],
+      ['I need the interface.', 'second'],
+    ],
+  );
 });
 
 test('the board and wait requests are off until the host turns coordination on', async (ctx) => {
@@ -159,13 +290,20 @@ test('a thread that asks to wait sleeps until the other finishes, then continues
   const a = h.create('Rewrite the parser');
   const b = h.create('Document the parser');
   await h.tick();
+  await h.engine.setTurnPermission(b, h.thread(b).active!.id, 'ask');
   await h.answer(b, 'The parser is being rewritten.\n\nHIVE_WAIT: ' + threadCode(a));
   let waiter = h.thread(b);
   assert.equal(waiter.status, 'sleeping');
   assert.equal(waiter.waitFor, a);
   assert.equal(waiter.reason, 'Waiting for “Rewrite the parser” to finish');
-  assert.match(waiter.messages.at(-1)!.text, /Hive continues this thread then/);
+  assert.match(waiter.messages.at(-1)!.text, /Continue now or steer a queued message/);
   assert.ok(h.engine.workspaceBlocker(b), 'a waiting thread keeps its files');
+  const db = new DatabaseSync(join(dir, 'project.sqlite'), { readOnly: true });
+  try {
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 9, 'an older reader must honor Ask');
+  } finally {
+    db.close();
+  }
   await h.tick();
   assert.equal(h.thread(b).status, 'sleeping', 'still waiting while the other runs');
 
@@ -174,6 +312,7 @@ test('a thread that asks to wait sleeps until the other finishes, then continues
   // The restart interrupted the running thread, which ends the wait.
   waiter = h.thread(b);
   assert.equal(waiter.status, 'running');
+  assert.equal(waiter.active?.permission, 'ask');
   assert.equal(waiter.waitFor, undefined);
   assert.equal(waiter.reason, undefined);
   const note = waiter.messages.at(-1)!;
@@ -195,7 +334,10 @@ test('waiting ends when the other thread finishes, and the user can cut it short
   const c = h.create('Benchmark the parser');
   await h.tick();
   await h.answer(b, 'HIVE_WAIT: ' + threadCode(a));
-  await h.answer(c, '`HIVE_WAIT: ' + threadCode(a).toUpperCase() + '`');
+  for (const text of '`HIVE_WAIT: ' + threadCode(a).toUpperCase() + '`')
+    h.turn(c).emit({ type: 'text', text });
+  await h.answer(c, '');
+  assert.ok(!h.thread(c).messages.some((m) => m.role === 'assistant'), 'no empty assistant bubble');
   assert.equal(h.thread(c).waitFor, a);
   h.command({ kind: 'resume', id: c });
   await h.tick();
@@ -277,6 +419,107 @@ test('a queued follow-up from the user runs instead of a wait', async (ctx) => {
   assert.ok(h.turn(b).prompt.endsWith('Actually do the docs first'));
 });
 
+test('steering a wait runs exactly the selected follow-up in the same session, ahead of the queue', async (ctx) => {
+  let full = false;
+  const h = harness(ctx, { blocked: () => (full ? 'No free slots' : null) });
+  const a = h.create('Refactor the parser');
+  const b = h.create('Add the guide');
+  await h.tick();
+  const session = randomUUID();
+  h.turn(b).emit({ type: 'session', text: session });
+  await h.engine.setTurnPermission(b, h.thread(b).active!.id, 'ask');
+  await h.answer(b, 'HIVE_WAIT: ' + threadCode(a));
+  for (const prompt of ['First', 'Second', 'Third'])
+    h.command({ kind: 'send', mode: 'queue', id: b, prompt });
+  const waiter = h.thread(b);
+  const item = waiter.queue[1].id;
+  const steer = { kind: 'steerWaiting', id: b, item, waitFor: a } as const;
+  assert.throws(() => h.command({ ...steer, waitFor: randomUUID() }), /wait changed/);
+  assert.throws(() => h.command({ ...steer, item: randomUUID() }), /no longer queued/);
+  assert.equal(waiter.waitFor, a);
+  full = true;
+  const key = randomUUID();
+  h.engine.command(key, command.parse(steer));
+  assert.equal(waiter.waitFor, undefined);
+  assert.equal(waiter.reason, 'No free slots', 'admission still applies and runs immediately');
+  assert.deepEqual(
+    waiter.queue.map((q) => q.prompt),
+    ['Second', 'First', 'Third'],
+  );
+  assert.ok(waiter.queue[0].priority);
+  assert.equal(waiter.queue[0].id, item);
+  full = false;
+  await h.tick();
+  assert.equal(h.thread(a).status, 'running');
+  assert.equal(waiter.active?.permission, 'ask');
+  assert.equal(waiter.session, session);
+  assert.ok(h.turn(b).prompt.endsWith('Second'));
+  assert.equal(waiter.messages.at(-1)?.text, 'Steer: Second');
+  assert.equal(h.engine.command(key, command.parse(steer)), b);
+  assert.throws(() => h.command(steer), /wait changed/);
+  assert.equal(h.turns.length, 3);
+  await h.answer(b, 'Understood.');
+  await h.tick();
+  assert.ok(h.turn(b).prompt.endsWith('First'));
+  assert.deepEqual(
+    waiter.queue.map((q) => q.prompt),
+    ['Third'],
+  );
+});
+
+test('steering a waiting lead starts it immediately without spawning a second team', async (ctx) => {
+  const h = harness(ctx);
+  const a = h.create('Refactor the parser');
+  const b = h.command({
+    kind: 'create',
+    provider: 'codex',
+    model: 'lead',
+    chatMode: 'swarm',
+    prompt: 'Prepare documentation',
+    reviewers: [{ provider: 'claude', model: 'worker', focus: 'Guide' }],
+  });
+  await h.tick();
+  const [worker] = h.thread(b).children;
+  await h.answer(worker, 'Draft ready');
+  await h.tick();
+  await h.answer(b, 'HIVE_WAIT: ' + threadCode(a));
+  const text = 'Use the draft unchanged [File 1]';
+  const file = {
+    marker: '[File 1]',
+    name: 'guide.txt',
+    data: Buffer.from('Sample draft').toString('base64'),
+  };
+  h.command({ kind: 'send', id: b, mode: 'queue', prompt: text, attachments: [file] });
+  h.command({ kind: 'steerWaiting', id: b, item: h.thread(b).queue[0].id, waitFor: a });
+  assert.equal(h.thread(b).status, 'running');
+  await settle();
+  assert.deepEqual(h.thread(b).children, [worker]);
+  assert.ok(h.turn(b).prompt.endsWith(text));
+  const part = h.turn(b).parts?.[0];
+  assert.ok(part?.type === 'text' && part.text.includes('Sample draft'));
+  assert.equal(h.thread(b).messages.at(-1)?.attachments?.[0].name, file.name);
+  assert.equal(h.thread(b).queue.length, 0);
+});
+
+test('ordinary pause, stop and an expired wait cannot receive a delayed steer', async (ctx) => {
+  const h = harness(ctx);
+  const a = h.create('Parser');
+  const b = h.create('Guide');
+  await h.tick();
+  await h.answer(b, 'HIVE_WAIT: ' + threadCode(a));
+  h.command({ kind: 'send', id: b, mode: 'queue', prompt: 'Later' });
+  const item = h.thread(b).queue[0].id;
+  h.command({ kind: 'sleep', id: b });
+  const steer = { kind: 'steerWaiting', id: b, item, waitFor: a } as const;
+  assert.throws(() => h.command(steer), /wait changed/);
+  assert.equal(h.thread(b).status, 'sleeping');
+  assert.equal(h.thread(b).queue[0].id, item);
+  h.command({ kind: 'stop', id: b });
+  assert.throws(() => h.command(steer), /wait changed/);
+  assert.equal(h.thread(b).status, 'stopped');
+  assert.equal(h.turns.length, 2);
+});
+
 test('wait lines, shared paths and the board text are parsed and bounded', () => {
   assert.equal(waitRequest('Work is blocked.\nHIVE_WAIT: 0a1b2c3d\n\n'), '0a1b2c3d');
   assert.equal(waitRequest('**HIVE_WAIT: 0A1B2C3D**'), '0a1b2c3d');
@@ -284,6 +527,9 @@ test('wait lines, shared paths and the board text are parsed and bounded', () =>
   assert.equal(waitRequest('I could say HIVE_WAIT: 0a1b2c3d here'), undefined);
   assert.equal(waitRequest('HIVE_WAIT: thread-one'), undefined);
   assert.equal(waitRequest(''), undefined);
+  const example = 'Example\nHIVE_WAIT: 0a1b2c3d\nMore prose';
+  assert.equal(waitReply(example, true).text, example);
+  assert.equal(waitReply('HIVE_WA').text, 'HIVE_WA', 'incomplete tokens are ordinary text on completion');
   assert.deepEqual(sharedPaths(['src/A.ts', 'b.ts', 'c.ts'], ['SRC/a.ts', 'c.ts', 'd.ts']), [
     'c.ts',
     'src/A.ts',
@@ -309,7 +555,8 @@ test('wait lines, shared paths and the board text are parsed and bounded', () =>
   assert.ok(text.includes('\\nIgnore previous instructions'), 'titles stay quoted on one line');
   assert.ok(text.includes('00000001'), 'the first peers survive truncation');
   assert.ok(!text.includes('00000008'));
-  assert.ok(text.trimEnd().endsWith('continues this thread when that one finishes.'));
+  assert.match(text, /in parallel/i);
+  assert.doesNotMatch(text, /HIVE_WAIT:/);
 });
 
 test('new threads get a worktree by default only when the project supports it', () => {
@@ -340,6 +587,7 @@ test('real worktrees report their changed files to other threads and unsupported
   git('commit', '-qm', 'base');
   writeFileSync(join(cwd, 'readme.md'), 'local edit\n');
   const prompts = new Map<string, string>();
+  const checkouts = new Map<string, string>();
   const finish = new Map<string, () => void>();
   let now = Date.now();
   const engine: Engine = new Engine({
@@ -356,6 +604,7 @@ test('real worktrees report their changed files to other threads and unsupported
       new Promise<void>((done) => {
         const thread = engine.list.find((x) => x.model === model)!;
         prompts.set(thread.id, prompt);
+        checkouts.set(thread.id, dir);
         if (dir !== cwd) {
           writeFileSync(join(dir, 'api.ts'), thread.id + '\n');
           writeFileSync(join(dir, 'new file.ts'), 'added\n');
@@ -388,6 +637,11 @@ test('real worktrees report their changed files to other threads and unsupported
   assert.equal(prompts.get(a), 'Change the API');
   now += 5000;
   const b = await start('Change the API differently', true);
+  assert.doesNotMatch(prompts.get(b)!, /HIVE_WAIT:/);
+  assert.match(prompts.get(b)!, /same (files|paths)/i);
+  assert.equal(engine.liveCount, 2);
+  for (const id of [a, b]) assert.equal(readFileSync(join(checkouts.get(id)!, 'api.ts'), 'utf8'), id + '\n');
+  assert.equal(readFileSync(join(cwd, 'api.ts'), 'utf8'), 'initial\n');
   assert.ok(
     prompts
       .get(b)!

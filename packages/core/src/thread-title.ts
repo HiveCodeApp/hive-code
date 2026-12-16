@@ -1,6 +1,7 @@
 import { threadTitle, type Thread } from '../../contracts/src/index.ts';
 import { redact } from './redact.ts';
 import { titleLimit } from '../../contracts/src/thread-title.ts';
+import { accountBoundary } from './recent-projects.ts';
 
 // Give queued, offline and demo threads a useful label even without a model response.
 export function initialTitle(prompt: string) {
@@ -58,12 +59,12 @@ export function titleStream(suggest: (title: string) => void) {
 
 // Earlier messages stay with the account that wrote them, so start after the
 // last switch. Recent turns show where a long thread ended up.
-const switched = /^(Connected to a new account\.|New provider session\.)/;
 export function titlePrompt(t: Thread) {
-  const start = t.messages.findLastIndex((m) => m.role === 'system' && switched.test(m.text)) + 1;
+  const start = t.messages.findLastIndex(accountBoundary) + 1;
   const messages = t.messages
     .slice(start)
-    .filter((m) => m.role !== 'system' && !m.agent && m.text.trim())
+    // A verdict belongs to the reviewer, even when both profiles use the same provider.
+    .filter((m) => m.role !== 'system' && !m.agent && !m.verdict && m.text.trim())
     .filter((m) => !m.provider || m.provider === t.provider);
   if (!messages.some((m) => m.role === 'user')) return;
   const excerpt = [messages[0], ...messages.slice(1).slice(-6)].map(({ role, text }) => ({

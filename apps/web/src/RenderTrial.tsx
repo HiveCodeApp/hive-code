@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Dropdown } from './Dropdown';
 import { useState } from 'react';
 import { Check, Copy, Download, Film, ShieldCheck, Square } from 'lucide-react';
@@ -35,7 +36,7 @@ function Results({ trial, peer }: { trial: TrialState; peer: string }) {
             {codec[timing.codec]} · {seconds(timing.encodeMs)} encode · {seconds(timing.verifyMs)} check
           </small>
           <a
-            href={'/api/render-trial/' + trial.run + '/' + which + '.mp4'}
+            href={apiPath('/api/render-trial/') + trial.run + '/' + which + '.mp4'}
             download
             aria-label={'Save ' + which + ' video'}
           >
@@ -146,18 +147,18 @@ export function RenderTrial({ state, online }: { state: Snapshot; online: boolea
     try {
       const response =
         action.kind === 'send' && file
-          ? await fetch('/api/render-trial/source', {
+          ? await fetch(apiPath('/api/render-trial/source'), {
               method: 'POST',
               headers: { 'content-type': 'video/mp4', 'x-hive-peer': action.peer },
               body: file,
             })
           : action.kind === 'receive' && count
-            ? await fetch('/api/render-batch', {
+            ? await fetch(apiPath('/api/render-batch'), {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ ...action, count, code: clean.slice(1) }),
               })
-            : await fetch('/api/render-trial', {
+            : await fetch(apiPath('/api/render-trial'), {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(action),

@@ -1,5 +1,7 @@
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { Computers } from '../../../packages/contracts/src/computers.ts';
+import { captionHeight, captionWidth } from './caption.ts';
+import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
 
 // Only forward a real click, keyboard activation or middle click. Keep the
 // renderer without a general-purpose browser launcher and deny all popups.
@@ -14,6 +16,26 @@ function openChatLink(event: MouseEvent) {
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);
 
+// Before the page draws, so it opens in the theme the owner chose on the last computer.
+try {
+  for (const [key, value] of Object.entries(ipcRenderer.sendSync('hive:look') ?? {}))
+    if (typeof value === 'string') localStorage.setItem(key, value);
+} catch {
+  // A page without storage keeps the defaults.
+}
+
+// Child view bounds are in DIPs while the workspace can zoom independently.
+if (process.platform === 'win32') {
+  function reserveCaption() {
+    const zoom = webFrame.getZoomFactor();
+    const style = document.documentElement.style;
+    style.setProperty('--controls', Math.ceil(captionWidth / zoom) + 'px');
+    style.setProperty('--controls-height', Math.ceil(captionHeight / zoom) + 'px');
+  }
+  document.addEventListener('DOMContentLoaded', reserveCaption);
+  window.addEventListener('resize', reserveCaption);
+}
+
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
   ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
@@ -25,22 +47,6 @@ if (windows) {
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));
   });
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (
-        !e.ctrlKey ||
-        e.altKey ||
-        e.shiftKey ||
-        e.code !== 'Backquote' ||
-        document.querySelector('dialog[open]')
-      )
-        return;
-      e.preventDefault();
-      if (!e.repeat) ipcRenderer.send('hive:terminal');
-    },
-    true,
-  );
   document.addEventListener(
     'beforetoggle',
     (e) => {
@@ -51,7 +57,24 @@ if (windows) {
 }
 // No paths, credentials, filesystem operations or general IPC in the renderer.
 contextBridge.exposeInMainWorld('hiveDesktop', {
+  computer: ipcRenderer.sendSync('hive:computer'),
+  computers: {
+    list: () => ipcRenderer.invoke('hive:computers'),
+    act: (request) => ipcRenderer.invoke('hive:computers-act', request),
+    start: (request) => ipcRenderer.invoke('hive:computers-start', request),
+    move: (request) => ipcRenderer.invoke('hive:computers-move', request),
+    onChange: (listener) => {
+      const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
+      ipcRenderer.on('hive:computers-changed', receive);
+      return () => {
+        ipcRenderer.removeListener('hive:computers-changed', receive);
+      };
+    },
+  },
   arcade: {
+    ...(process.platform === 'win32'
+      ? { prepareRawMouse: () => ipcRenderer.invoke('arcade:prepare-mouse') }
+      : {}),
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
     close: () => ipcRenderer.send('hive:arcade-close'),
@@ -75,6 +98,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   ...(windows
     ? {
         terminal: () => ipcRenderer.send('hive:terminal'),
+        terminalShortcut: (keys: string[]) => ipcRenderer.send('hive:terminal-shortcut', keys),
         background: (next?: import('../../../packages/contracts/src/updates.ts').DesktopSettings) =>
           ipcRenderer.invoke('hive:background', next),
       }

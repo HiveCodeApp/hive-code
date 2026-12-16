@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { Command, Snapshot, Thread } from '../packages/contracts/src/index.ts';
+import { licenseFile } from '../packages/contracts/src/notices.ts';
 
 const stages = ['launch', 'first task', 'cancellation', 'restart', 'backup', 'restore', 'cleanup'] as const;
 let stage: (typeof stages)[number] = 'launch';
@@ -67,6 +68,10 @@ async function pilot(root: string) {
       const script = html.match(/<script [^>]*src="(\/assets\/[\w.-]+\.js)"/)?.[1];
       assert.ok(script);
       assert.ok((await (await request(script)).arrayBuffer()).byteLength);
+      const license = await request('/' + licenseFile);
+      assert.match(license.headers.get('content-type') ?? '', /^text\/plain/);
+      const original = readFileSync(new URL('../LICENSE', import.meta.url));
+      assert.ok(Buffer.from(await license.arrayBuffer()).equals(original));
       const catalog = await request('/assets/components.json');
       assert.match(catalog.headers.get('content-type') ?? '', /^application\/json/);
       const { bomFormat, specVersion, components } = await catalog.json();

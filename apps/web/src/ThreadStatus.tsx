@@ -1,5 +1,6 @@
 import { useEffect, useState, ViewTransition, type ReactNode } from 'react';
 import {
+  ArrowUpRight,
   Play,
   FastForward,
   RefreshCw,
@@ -16,7 +17,9 @@ import {
   CircleAlert,
   UsersRound,
 } from 'lucide-react';
-import type { Thread } from '../../../packages/contracts/src/index.ts';
+import type { Command, Thread, Work } from '../../../packages/contracts/src/index.ts';
+import { canSteerItem } from '../../../packages/contracts/src/coordination.ts';
+import { needsHardwareCheck } from '../../../packages/contracts/src/compute.ts';
 
 const states = {
   running: [LoaderCircle, 'Working', 'working'],
@@ -54,6 +57,15 @@ export function Elapsed({ start, end }: { start: number; end?: number }) {
       {hours ? hours + ':' : ''}
       {pad(Math.floor(seconds / 60) % 60)}:{pad(seconds % 60)}
     </time>
+  );
+}
+
+export function RemoteStatus({ waiting, compact }: { waiting?: true; compact: boolean }) {
+  const [Icon, label, tone] = states.approval;
+  return (
+    <span className={'thread-status ' + tone} aria-hidden={!waiting} data-tip={waiting && label}>
+      <Icon size={compact ? 14 : 16} aria-label={label} role="img" />
+    </span>
   );
 }
 
@@ -100,6 +112,54 @@ export function ThreadStatus({ thread }: { thread: Thread }) {
   );
 }
 
+export function SteerButton({
+  thread,
+  item,
+  disabled,
+  send,
+  explain,
+}: {
+  thread: Thread;
+  item: Work;
+  disabled: boolean;
+  send: (command: Command) => void;
+  explain: (reason: string) => void;
+}) {
+  if (thread.handoff || thread.retired || !canSteerItem(item)) return null;
+  const { id, active, status, waitFor } = thread;
+  let command: Command;
+  let reason: string | undefined;
+  if (status === 'sleeping' && waitFor && item.kind === 'chat') {
+    command = { kind: 'steerWaiting', id, item: item.id, waitFor };
+  } else if (active && (status === 'running' || status === 'approval')) {
+    command = { kind: 'steerQueued', id, item: item.id, turn: active.id };
+    if (!thread.canSteer)
+      reason = 'The agent isn’t accepting live messages right now. This message stays queued.';
+    else if (item.requireAsk && active.permission !== 'ask')
+      reason = 'Switch this turn to Ask to steer this message.';
+    else if (item.kind === 'chat' && item.compute && item.compute !== 'auto')
+      reason = 'This message specifies hardware. Choose Auto to allow live steering of a regular message.';
+    else if (item.kind === 'chat' && needsHardwareCheck(item, thread.lastCompute?.intent, item.displayIntent))
+      reason = 'This message needs a separate hardware check. Hive will run it from the queue.';
+  } else return null;
+  const hint =
+    reason ??
+    (waitFor ? 'End the wait and run this message first' : 'Send this message to the current turn now');
+  return (
+    <button
+      type="button"
+      className="queue-steer"
+      disabled={disabled}
+      aria-disabled={reason ? true : undefined}
+      aria-description={hint}
+      data-tip={hint}
+      onClick={() => (reason ? explain(reason) : send(command))}
+    >
+      Steer <ArrowUpRight size={14} aria-hidden />
+    </button>
+  );
+}
+
 function queueNotice(reason?: string) {
   const recovery = reason?.match(
     /^recovering from pressure: (\d+) of (\d+) clear samples over (\d+)s of (\d+)s$/,
@@ -126,7 +186,7 @@ function queueNotice(reason?: string) {
       detail: `CPU usage is at ${cpu[1]}%. Starting now may slow other work.`,
     };
   if (reason === 'Waiting for the shared project writer')
-    return { detail: 'Another thread is editing this project. Hive will start when it finishes.' };
+    return { detail: 'Another thread is editing the same folder. Hive will start when it finishes.' };
   return { detail: reason || 'Checking whether this turn can start…' };
 }
 
@@ -134,17 +194,19 @@ export function QueueStatus({
   thread,
   resume,
   checkingAccounts,
+  paused,
   disabled,
   start,
 }: {
   thread?: Thread;
   resume?: { hardware: ReactNode; remove: ReactNode };
   checkingAccounts?: boolean;
+  paused?: string;
   disabled: boolean;
   start: (item: string, override?: 'cpu' | 'recovery') => void;
 }) {
   const first = thread?.status === 'queued' ? thread.queue[0] : undefined;
-  const reason = first && (checkingAccounts ? 'Checking saved accounts…' : thread?.reason);
+  const reason = first && (paused || (checkingAccounts ? 'Checking saved accounts…' : thread?.reason));
   // Keep just the displayed fields while the notification closes, never the queued prompt.
   const [last, setLast] = useState<{ id: string; at?: number; priority?: boolean; reason?: string }>();
   const id = first?.id;
