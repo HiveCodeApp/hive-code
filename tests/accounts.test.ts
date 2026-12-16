@@ -50,6 +50,29 @@ test('installed CLIs never enroll an account or inherit a system login', async (
   await assert.rejects(accounts.connect('codex', 'personal'));
 });
 
+test('renaming changes only the local name and preserves confirmation across restarts', async (ctx) => {
+  const h = isolated(ctx);
+  await h.accounts.connect('codex', 'Home');
+  await h.accounts.connect('codex', 'Work');
+  await h.accounts.connect('claude', 'Personal');
+  const [{ id }] = h.accounts.list();
+  h.set(id, 'owner@example.invalid');
+  await h.accounts.refresh(id);
+  h.accounts.confirm(id);
+  const before = h.accounts.list();
+  const env = h.accounts.env(id, 'codex');
+  for (const label of [' ', ' wOrK ', 'bad\u0000name', 'x'.repeat(65)])
+    assert.throws(() => h.accounts.rename(id, label));
+  assert.deepEqual(h.accounts.list(), before);
+  h.accounts.rename(id, '  Personal  ');
+  h.accounts.rename(id, 'PERSONAL');
+  assert.deepEqual(h.accounts.list(), [{ ...before[0], label: 'PERSONAL' }, ...before.slice(1)]);
+  h.reopen();
+  await h.accounts.refresh(id);
+  assert.deepEqual(h.accounts.env(id, 'codex'), env);
+  assert.deepEqual(h.accounts.list().find((a) => a.id === id), { ...before[0], label: 'PERSONAL' });
+});
+
 test('explicitly confirmed accounts are isolated, survive restart and require a matching CLI identity', async (ctx) => {
   const h = isolated(ctx);
   await h.accounts.connect('codex', 'One');

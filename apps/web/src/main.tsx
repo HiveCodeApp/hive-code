@@ -1427,30 +1427,27 @@ function App() {
             : unsent
               ? 'Send or clear unsent drafts to restart.'
               : '';
+  const finishAccounts = (a?: Account) => {
+    manage(false);
+    enter(true);
+    if (a) {
+      localStorage.setItem('hive.account', a.id);
+      setAutomatic({ provider: a.provider, accountId: a.id });
+      setOverride(undefined);
+      if (provider === 'demo') setTeam(undefined);
+    } else if (!accounts.length) {
+      if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
+      setAutomatic({ provider: 'demo', accountId: '' });
+      setTeam(undefined);
+      setOverride(undefined);
+    }
+  };
   if (showAccounts)
     return (
       <>
         <SetupBar theme={theme} />
         {floatingVoice}
-        <Accounts
-          state={state}
-          first={!entered}
-          done={(a) => {
-            manage(false);
-            enter(true);
-            if (a) {
-              localStorage.setItem('hive.account', a.id);
-              setAutomatic({ provider: a.provider, accountId: a.id });
-              setOverride(undefined);
-              if (provider === 'demo') setTeam(undefined);
-            } else if (!accounts.length) {
-              if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
-              setAutomatic({ provider: 'demo', accountId: '' });
-              setTeam(undefined);
-              setOverride(undefined);
-            }
-          }}
-        />
+        <Accounts state={state} first={!entered} done={finishAccounts} />
         <div className="setup-update">
           <UpdateButton hold="Return to the workspace to finish updating." />
         </div>
@@ -3229,9 +3226,8 @@ function App() {
             />
           }
           state={state}
-          chosen={chosen}
           modal={settingsModal}
-          manage={openAccounts}
+          selectAccount={finishAccounts}
           dark={dark}
           theme={changeTheme}
           chatText={chatText}

@@ -234,6 +234,7 @@ try {
     });
     await page.getByText('On send', { exact: true }).waitFor();
     await button('Close task hardware').click();
+    await dialog.waitFor({ state: 'detached' });
     await check('work-default');
     await button('Keep here').waitFor();
     assert.deepEqual(sent, []);
