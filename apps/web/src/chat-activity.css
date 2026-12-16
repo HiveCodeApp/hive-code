@@ -15,6 +15,7 @@
   width: 24px;
   height: 22px;
   transform: translateY(1px);
+  filter: saturate(14%);
 }
 .chat-activity span {
   grid-area: 1 / 2;
