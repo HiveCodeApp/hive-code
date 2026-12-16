@@ -1,3 +1,4 @@
+import type { CopiedThread } from './library.ts';
 import type { Thread } from './index.ts';
 
 export type SavedProject = { id: string; name: string; repo?: string; current: boolean };
@@ -16,6 +17,8 @@ export type ProjectThread = Pick<
   project: string;
   /** It or one of its agents needs the owner, for an approval or a key. */
   waiting?: true;
+  /** Set when another computer owns it. `project` is then its ID on that computer. */
+  copy?: CopiedThread & { projectName: string; repo?: string };
 };
 export type ProjectThreads = {
   /** Every saved project, then scratch, whose ID is `scratch`. */

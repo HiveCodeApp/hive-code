@@ -186,6 +186,9 @@ test('projects run side by side and keep their threads apart', async (t) => {
   });
   assert.equal(crossed.status, 409);
 
+  const info = (await host.call(undefined, 'host-info')).body;
+  assert.match(info.host, /^[0-9a-f-]{36}$/);
+  assert.deepEqual([info.api, info.build, info.service], ['dev', 0, false]);
   const { projects, threads } = (await host.call(alpha, 'host-projects')).body;
   assert.deepEqual(
     projects.map((p: { open: boolean; current: boolean; working: number }) => [p.open, p.current, p.working]),

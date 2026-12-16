@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, resolve } from 'node:path';
+import { hostDefines } from './api-version.ts';
 import { createNotices } from './notices.ts';
 
 // Build on a development machine. The destination needs only Node, plus
@@ -13,7 +14,7 @@ const result = await build({
   target: 'node24',
   format: 'esm',
   bundle: true,
-  define: { __HIVE_HEADLESS__: 'true' },
+  define: { __HIVE_HEADLESS__: 'true', ...hostDefines(process.cwd()) },
   minify: true,
   metafile: true,
   write: false,

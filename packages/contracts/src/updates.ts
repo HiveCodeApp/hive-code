@@ -31,6 +31,13 @@ export interface ArcadeReceiver {
   close(): void;
 }
 export interface DesktopBridge {
+  /** The computer this page shows. Pages of another computer can't reach this PC's folders. */
+  computer?: string;
+  computers?: {
+    list(): Promise<import('./computers').Computers>;
+    act(request: import('./computers').ComputerRequest): Promise<import('./computers').ComputerReply>;
+    onChange(listener: (value: import('./computers').Computers) => void): () => void;
+  };
   arcade?: {
     open(): Promise<boolean>;
     publish(value: ArcadeFrame): void;

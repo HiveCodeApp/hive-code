@@ -5,6 +5,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { checkArchive, ptyFiles } from './archive-check.ts';
+import { hostDefines } from './api-version.ts';
 import { createNotices, noticeFile, inventoryFile } from './notices.ts';
 const notices = createNotices(process.cwd());
 async function bundle(options) {
@@ -35,7 +36,11 @@ const options = { platform: 'node', target: 'node24', bundle: true, external: ['
 await bundle({
   ...options,
   entryPoints: ['apps/desktop/src/main.ts'],
-  define: { __HIVE_BUILD__: String(buildNumber), __HIVE_PREVIEW__: String(preview) },
+  define: {
+    __HIVE_BUILD__: String(buildNumber),
+    __HIVE_PREVIEW__: String(preview),
+    ...hostDefines(process.cwd(), buildNumber),
+  },
   format: 'esm',
   outfile: dir + '/main.mjs',
 });

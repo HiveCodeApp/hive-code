@@ -22,6 +22,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:pa
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { turnLimit } from '../apps/server/src/runtime.ts';
+import { hostDefines } from './api-version.ts';
 
 const unitName = 'hive.service';
 const marker = '# Written by Hive. Run `pnpm host:install` again to change it.';
@@ -178,7 +179,7 @@ export async function buildService(checkout: string, web: string) {
       target: 'node24',
       format: 'esm',
       bundle: true,
-      define: { __HIVE_WEB__: '"web"' },
+      define: { __HIVE_WEB__: '"web"', ...hostDefines(checkout) },
       logLevel: 'error',
     });
     cpSync(web, join(folder, 'web'), { recursive: true });

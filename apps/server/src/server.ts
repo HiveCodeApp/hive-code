@@ -1,3 +1,4 @@
+import { hostInfo } from './host-info.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -143,6 +144,8 @@ export async function serve(
     simulation?: ReturnType<typeof demo>;
     /** Encryption for saved keys, held by the desktop sign-in, such as Electron's safeStorage. */
     protector?: Parameters<typeof secretService>[0]['protector'];
+    /** Runs as an always-on service, which the desktop app can update. */
+    service?: boolean;
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -730,6 +733,7 @@ export async function serve(
     !testing();
   const closeWorkspaces = () => Promise.all([...open.values()].map((w) => w.close()));
   const sessions = new Set<string>();
+  const info = opts.accountRoot ? hostInfo(opts.accountRoot, !!opts.service) : undefined;
   const recoveryRequest = z.strictObject({ scope: z.uuid(), keys: z.array(z.uuid()).max(64) });
   const ownerCommand = request.extend({
     scope: z.uuid().optional(),
@@ -886,6 +890,8 @@ export async function serve(
         return send(200, await phones.remote(path, body, disconnect.signal));
       }
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
+      if (path === '/api/host-info' && req.method === 'GET')
+        return info ? send(200, info) : send(404, 'Not found');
       const target = route ? open.get(route.project) : main;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {

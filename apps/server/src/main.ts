@@ -54,6 +54,7 @@ const app = await serve({
   accountRoot: home.root,
   webRoot: typeof __HIVE_WEB__ === 'undefined' ? undefined : join(import.meta.dirname, __HIVE_WEB__),
   catalog,
+  service,
 }).catch((error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE')
     refuse(`Port ${port} is already in use. Stop the program using it, or set HIVE_PORT.`);
