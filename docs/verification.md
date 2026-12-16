@@ -170,6 +170,7 @@ Use the following owner checks after building. They run on loopback with scripte
 
 - `draft-storage-browser.ts` denies browser storage, simulates a full store and checks recovery when writes resume. `draft-restart-browser.ts` restarts the host on the same port. Only the original owner and project can reveal text still in the open tab for copying. No old receipt query, submission, file contents or thread metadata may cross that boundary.
 - `team-draft-browser.ts` changes worker accounts and returns to the first account. Select the recipients again. `thread-move-drafts-browser.ts` checks that unsent lead, worker, team and attachment drafts stay available.
+- `account-drainage-browser.ts` checks explicit consent, account order, unsent drafts, failed saves and reduced motion. `account-drainage.test.ts` covers paid profiles, stale orders, shared usage limits, interrupted retries and failed storage reads. `phone-controls-browser.ts` checks that the activity row follows the end of the chat without moving a reader who scrolled up.
 - `daily-recovery-browser.ts` exercises wake and retry, a restart paused by hidden drafts, clipboard failures, diagnostics privacy and a failed SQLite transaction. Check the warning and health panel at intermediate frames and with reduced motion enabled.
 
 Run these scripts one at a time with `pnpm exec tsx tests/<name>.ts`. See [draft recovery](windows.md#recover-an-unsent-message) for what survives a restart and [workspace health](windows.md#check-workspace-health) for storage recovery. The storage and move tests inject failures in disposable databases. Never simulate a full disk by filling a real drive.
@@ -197,7 +198,7 @@ The owner asks for focused reads above 12 threads, 512 messages or 262,144 messa
 
 | Injected condition | Required result |
 | --- | --- |
-| Account runs out with no known reset | Affected tasks pause. Offer a chosen time or another account. No guessed time or automatic spend |
+| Account runs out with no known reset | Pause for a decision. Only new automatic requests with an approved subscription order can try another eligible account before work begins. Never infer a reset time or choose API billing. |
 | Host restarts across a schedule, clock change or daylight-saving boundary | One documented occurrence or deliberate skip, never a burst of catch-up runs |
 | Phone goes offline while answering | A stale decision cannot supersede the answer from another device |
 | Worker loses the network or the coordinator changes | A stale lease cannot publish. Reconcile side effects before retrying |

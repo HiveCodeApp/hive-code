@@ -48,6 +48,7 @@ function snapshot(readings: Partial<Snapshot['host']> = {}): Snapshot {
     threads: [],
     accounts: [],
     checkingAccounts: false,
+    drainage: { enabled: false, order: {} },
     usage: [],
     machines: [],
     project: '/fixture',

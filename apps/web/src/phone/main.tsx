@@ -828,6 +828,18 @@ function Conversation({
   useLayoutEffect(() => {
     if (log.current && following) log.current.scrollTop = log.current.scrollHeight;
   });
+  useLayoutEffect(() => {
+    const area = log.current;
+    const activity = area?.querySelector('.chat-activity');
+    if (!area || !activity || !following) return;
+    // The activity row keeps growing after the last snapshot. Follow its
+    // actual height until the reader chooses an earlier part of the log.
+    const observer = new ResizeObserver(() => {
+      area.scrollTop = area.scrollHeight;
+    });
+    observer.observe(activity);
+    return () => observer.disconnect();
+  }, [following]);
   const messages = t.messages.filter((message) => !workspacePreparation(message));
   const canRead = t.workspace === 'isolated' || t.workspace === 'project';
   const mode = t.restricted === 'read-only' ? 'Read-only' : t.permission === 'ask' ? 'Ask' : 'Auto';

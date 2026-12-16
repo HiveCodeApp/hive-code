@@ -989,6 +989,15 @@ function App() {
   const selectedTeam = draftMode ? draftMode.team : t?.reviewers;
   const preference = override ?? defaultModel;
   const { provider, accountId } = preference ?? automatic ?? { provider: 'demo', accountId: '' };
+  // A setting change in another window can't grant another destination to
+  // text already being composed. Restored drafts also have a pinned override.
+  const subscriptionOrder =
+    provider !== 'demo' && state?.drainage?.enabled ? state.drainage.order[provider] : undefined;
+  const orderKey = JSON.stringify(subscriptionOrder);
+  const [emptyOrder, setEmptyOrder] = useState<string>();
+  useLayoutEffect(() => {
+    if (!drafts[''] && !attachments.drafts['']?.length) setEmptyOrder(orderKey);
+  }, [orderKey, drafts[''], attachments.drafts['']]);
   const leadProvider = t?.provider ?? provider;
   const leadId = t ? t.accountId : accountId;
   const claudeIds =
@@ -1775,6 +1784,27 @@ function App() {
   const decision = pinnedWorkspace || keepHere || model ? undefined : availableRoute;
   const pinnedModel = !!model && !!availableRoute?.peer;
   const destinationMachine = decision?.peer ? state.machines.find((m) => m.id === decision.peer) : undefined;
+  const drainOrder =
+    !t &&
+    !preference &&
+    chosen &&
+    mode === 'normal' &&
+    !schedule &&
+    !destinationMachine &&
+    !state.scratchWorkspace &&
+    !localContext &&
+    !profileRef &&
+    !attachments.files.length &&
+    emptyOrder === orderKey &&
+    subscriptionOrder &&
+    subscriptionOrder.length > 1 &&
+    subscriptionOrder.includes(chosen.id)
+      ? subscriptionOrder
+      : undefined;
+  const poolLabel = subscriptionOrder
+    ?.slice(0, 2)
+    .map((id) => accounts.find((a) => a.id === id)?.label)
+    .join(' → ');
   const transfer = async (peer: string, code: string, automatic?: true) => {
     if (sending.current || !online || !canTransfer) throw Error('Check the current task before sending.');
     sending.current = true;
@@ -1896,6 +1926,7 @@ function App() {
             model: model.trim() || undefined,
             effort: draftEffort,
             accountId: chosen?.id,
+            drainOrder,
             ...settings,
             ...schedule,
           },
@@ -3091,6 +3122,26 @@ function App() {
                     keep={() => setKeepHere(true)}
                   />
                   {voiceTarget}
+                  <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
+                    <div className="context-conflict" role="status">
+                      <RuntimeText
+                        text={
+                          subscriptionOrder
+                            ? 'Subscription order · ' +
+                              poolLabel +
+                              (subscriptionOrder.length > 2 ? ' +' + (subscriptionOrder.length - 2) : '')
+                            : ''
+                        }
+                      />
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => setOverride({ provider, accountId, model, effort: draftEffort })}
+                      >
+                        Keep selected account
+                      </button>
+                    </div>
+                  </div>
                   <div className="team-collapse" hidden={!selectedLabel} inert={!selectedLabel}>
                     <div className="context-conflict" role="status">
                       <RuntimeText text={selectedLabel ? 'Specialist · ' + selectedLabel : ''} />

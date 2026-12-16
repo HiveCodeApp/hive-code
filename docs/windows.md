@@ -156,7 +156,13 @@ Close Hive completely, preserve the state folder and check free space. Extract t
 
 ## Continue after a usage limit
 
-Hive holds the affected turn until you choose **Resume**, set a wake time or switch accounts. [Sleep until reset](schedules.md#wait-for-a-usage-reset) offers a single retry when the affected profile has a usable reset time. For a standalone thread, **Switch to** lists other connected profiles, including those on the same provider. Confirming sends queued prompts to that profile in a fresh session using its default model. The existing chat stays visible in Hive. Scheduled runs on that thread also use its selected profile. Swarm participants and unfinished turns saved by the updater stay on their assigned accounts. No switch happens automatically.
+By default Hive holds the affected turn until you choose **Resume**, set a wake time or switch accounts. [Sleep until reset](schedules.md#wait-for-a-usage-reset) offers a single retry when the affected profile has a usable reset time. For a standalone thread, **Switch to** lists other connected profiles, including those on the same provider. Confirming sends queued prompts to that profile in a fresh session using its default model. The existing chat stays visible in Hive. Scheduled runs on that thread also use its selected profile. Swarm participants and unfinished turns saved by the updater stay on their assigned accounts.
+
+**Settings → Providers → Account drainage** is optional. Review the verified subscriptions on this computer, enable the setting and use the arrows to order them within each provider. Only use accounts you have permission to use for that project. A change to the list requires a fresh review. Console accounts with API billing are always excluded.
+
+For a new Normal chat with automatic account selection, the composer shows the subscription order. Choose **Keep selected account** to stay on one account. Hive can start with an available subscription or retry the initial request if a quota rejection arrives before a session, approval or work begins. A retry on another account starts fresh. Earlier messages, approvals and project notes stay with the first account. If all subscriptions are full, the request waits for your decision.
+
+Choosing an account or a saved model keeps that selection. Existing chats, restored drafts, phone requests, schedules, attachments, specialists and teams keep their assigned accounts. If Hive restarts during an automatic retry, review the queued request before resuming.
 
 If the first request is rejected before a session opens, retrying can include the same project notes only on the same profile with unchanged settings. The retry leaves a single copy of the user prompt in the thread. See the [overnight rehearsal](overnight.md) for the tested scenarios.
 

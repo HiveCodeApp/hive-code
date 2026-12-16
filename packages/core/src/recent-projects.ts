@@ -57,10 +57,15 @@ export function threadRepositories(thread: Thread) {
   return [...evidence(thread).repos.keys()];
 }
 
-export function mixedSession(thread: Thread) {
-  return thread.messages.some(
-    (m) => m.role === 'system' && /^(Connected to a new account\.|New provider session\.)/.test(m.text),
+export function accountBoundary(m: Thread['messages'][number]) {
+  return (
+    m.role === 'system' &&
+    /^(Connected to a new account\.|New provider session\.|Account drainage:)/.test(m.text)
   );
+}
+
+export function mixedSession(thread: Thread) {
+  return thread.messages.some(accountBoundary);
 }
 
 type Candidate = { repo: string; chats: number; relevance: number; recent: number };

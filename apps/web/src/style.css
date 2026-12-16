@@ -1107,6 +1107,27 @@ pre {
   border-color: #bd9a53;
   box-shadow: 0 3px 20px #efb6321c;
 }
+.subscription-choice .context-conflict {
+  gap: 4px 10px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .subscription-choice {
+    transition-timing-function: ease-in-out, ease-in-out, linear;
+    overflow-clip-margin: 6px;
+  }
+  .subscription-choice .context-conflict {
+    transition: transform 180ms ease-in-out;
+  }
+  .subscription-choice[hidden] .context-conflict {
+    transform: translateY(-5px);
+  }
+  @starting-style {
+    .subscription-choice .context-conflict {
+      transform: translateY(-5px);
+    }
+  }
+}
 .composer :is(textarea, .attachment-editor) {
   resize: none;
   field-sizing: content;

@@ -1,9 +1,4 @@
-import {
-  accountDrainageSettings,
-  defaultDrainage,
-  drainageOrder,
-  type AccountDrainageSettings,
-} from '../../../packages/contracts/src/account-drainage.ts';
+import { accountDrainage } from './account-drainage.ts';
 import type { extensionService } from './extensions.ts';
 import { runtimeCheck } from './runtime-check.ts';
 import { projectCheck } from './project-check.ts';
@@ -217,15 +212,6 @@ export async function serve(
       // Missing or invalid settings leave threads in Working.
     }
   }
-  const drainageFile = opts.accountRoot && join(opts.accountRoot, 'account-drainage.json');
-  let drainage: AccountDrainageSettings = defaultDrainage;
-  if (drainageFile) {
-    try {
-      drainage = accountDrainageSettings.parse(JSON.parse(readFileSync(drainageFile, 'utf8')));
-    } catch {
-      // Missing or invalid settings drain accounts in the order they were added.
-    }
-  }
   const spentAccounts = new Map<string, number>();
   const readHost = () => {
     const sample = (opts.sampleHost ?? sampleHost)(opts.cwd);
@@ -289,6 +275,7 @@ export async function serve(
     );
   };
   const profiles = new Profiles(opts.accountRoot, available, broadcast, abort.signal, opts.desktopLogin);
+  const drainage = accountDrainage(opts.accountRoot, profiles);
   const simulate = opts.simulation ?? demo();
   const gate = new AdmissionGate({ limit });
   let globalMemory: GlobalMemory | undefined;
@@ -376,13 +363,10 @@ export async function serve(
         testing() ? 'Checking machine hardware' : gate.assess(host, liveCount() - engine.liveCount + n),
       connected: (p, id) => profiles.connected(p, id),
       spentAccounts,
-      drainage: () =>
-        drainage.enabled
-          ? {
-              order: drainageOrder(drainage, profiles.list()),
-              label: (id) => profiles.list().find((a) => a.id === id)?.label,
-            }
-          : null,
+      drainage: () => {
+        const { enabled, order } = drainage.read();
+        return enabled ? { order, label: (id) => profiles.list().find((a) => a.id === id)?.label } : null;
+      },
       run: async (input) => {
         if (input.provider === 'demo') return simulate(input);
         const profileEnv = await profiles.environment(input.provider, input.accountId);
@@ -1000,6 +984,7 @@ export async function serve(
           '/api/command',
           '/api/secrets',
           '/api/permission',
+          '/api/account-drainage',
           '/api/regenerate-title',
           '/api/integration',
           '/api/project-context',
@@ -1242,11 +1227,10 @@ export async function serve(
       }
       if (req.method === 'POST' && path === '/api/account-drainage') {
         if (draining || closed) return send(409, 'Update pending');
-        const parsed = accountDrainageSettings.safeParse(body);
-        if (!parsed.success) return send(400, 'Choose the order to use accounts.');
-        if (drainageFile) writeFileSync(drainageFile, JSON.stringify(parsed.data), { mode: 0o600 });
-        drainage = parsed.data;
-        for (const w of open.values()) w.engine.tick();
+        const result = drainage.save(body);
+        if (result === 'invalid') return send(400, 'Choose the order to use accounts.');
+        if (result === 'stale') return send(409, 'The accounts changed. Review the order before saving.');
+        if (result === 'storage') return send(503, 'Could not save account preferences.');
         broadcast();
         return send(200, true);
       }
@@ -1499,7 +1483,7 @@ export async function serve(
           permission,
           autoTitles,
           autoSettle: { enabled: autoSettle.since !== null, minutes: autoSettle.minutes },
-          drainage: { enabled: drainage.enabled, order: drainageOrder(drainage, profiles.list()) },
+          drainage: drainage.read(),
           installed: available,
           accounts: profiles.list(),
           checkingAccounts: profiles.checking,

@@ -119,6 +119,8 @@ try {
   await button(child, 'Stratos').click();
   await child.locator('[data-do="settings"]').click();
   await child.getByText(/Direct aim keeps/).waitFor();
+  assert.equal(await child.getByLabel('Sensitivity scale').count(), 0);
+  await child.getByLabel('Score display').click();
   await child.locator('[data-do="apply"]').click();
   await child.locator('#start').click();
   await child.locator('#game').waitFor();

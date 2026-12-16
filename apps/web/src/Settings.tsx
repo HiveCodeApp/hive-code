@@ -59,6 +59,7 @@ import {
   type Snapshot,
 } from '../../../packages/contracts/src/index.ts';
 import { AccountDrainage } from './AccountDrainage';
+import type { DrainageChange } from '../../../packages/contracts/src/account-drainage.ts';
 import { Accounts } from './Accounts';
 import { Modal, type ModalControls } from './Tools';
 import { arcadeGames } from '../../../packages/extensions/src/games.ts';
@@ -335,7 +336,7 @@ export function SettingsModal({
   turnMode?: Snapshot['permission'];
   permission: (mode: Snapshot['permission']) => Promise<unknown>;
   autoTitles: (enabled: boolean) => Promise<unknown>;
-  saveDrainage: (value: Snapshot['drainage']) => Promise<unknown>;
+  saveDrainage: (value: DrainageChange) => Promise<unknown>;
   saveAutoSettle: (value: AutoSettleSettings) => Promise<unknown>;
   saveDefaults: (values: CoordinationSettings) => Promise<unknown>;
 }) {

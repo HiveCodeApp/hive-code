@@ -276,6 +276,64 @@ try {
   assert.match(answer(messages.slice(next)), /for real work\.$/);
   await screen(phone, 'done');
 
+  // A background turn can grow the activity row after React's layout pass.
+  // Follow it at the end of a long log, but leave an earlier reader alone.
+  const log = phone.locator('.log');
+  await phone.emulateMedia({ reducedMotion: 'no-preference' });
+  const frames = await phone.evaluateHandle(() => {
+    const samples: number[] = [];
+    document.addEventListener('transitionrun', (event) => {
+      const el = event.target;
+      if (
+        !(el instanceof HTMLElement) ||
+        !el.matches('.log .chat-activity') ||
+        event.propertyName !== 'height'
+      )
+        return;
+      for (const animation of el.getAnimations()) {
+        animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+      }
+      samples.push(el.getBoundingClientRect().height);
+    });
+    return samples;
+  });
+  paused = true;
+  await command({
+    kind: 'send',
+    id: current().id,
+    mode: 'queue',
+    prompt: 'More context for the reader. '.repeat(30),
+  });
+  await progress.getByText('Thinking…').waitFor();
+  await progress.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  const height = (await progress.boundingBox())!.height;
+  const distance = await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  assert.ok(distance <= 1, 'The activity indicator must stay in view at the bottom. Gap ' + distance);
+  await screen(phone, 'activity');
+  await log.evaluate((el) => {
+    el.scrollTop = 60;
+  });
+  await phone.waitForFunction(
+    () =>
+      document.querySelector('.log')?.scrollTop === 60 &&
+      !document.documentElement.matches(':active-view-transition'),
+  );
+  paused = false;
+  stream.emit('resume');
+  await progress.waitFor({ state: 'hidden' });
+  await phone.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
+  assert.equal(await log.evaluate((el) => el.scrollTop), 60);
+  const sizes = await frames.jsonValue();
+  assert.equal(sizes.length, 2);
+  assert.ok(sizes.every((size) => size > 0 && size < height));
+  await log.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await phone.emulateMedia({ reducedMotion: 'reduce' });
+
   // Explicitly leaving clears local text, including when selecting the
   // same project again. Revoke this second phone on its first command.
   const lost = await pair('control');

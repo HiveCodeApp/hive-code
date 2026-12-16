@@ -1,6 +1,7 @@
 import { changeSchedule, timing, validTiming, type ScheduleTiming } from './scheduling.ts';
 import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.ts';
 import { z } from 'zod';
+import { subscriptionOrder } from './account-drainage.ts';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
 import type { SecretRequest } from './secrets.ts';
@@ -97,6 +98,8 @@ export const command = z.discriminatedUnion('kind', [
       model,
       effort,
       accountId: id.optional(),
+      // Only an automatic new chat may ask for the reviewed subscription order.
+      drainOrder: subscriptionOrder.optional(),
       reviewAccountId: id.optional(),
       ...team,
       prompt,
@@ -191,6 +194,8 @@ export type Message = {
 };
 export type PrerequisiteReport = { slot: number; text: string };
 export type Work = {
+  // Scoped to this fresh request. Never inherited by a follow-up or checkpoint.
+  drainOrder?: string[];
   // Snapshot-only prediction for masked prompts and automatic continuations.
   displayIntent?: ComputeAssignment['intent'];
   recall?: Recall;
@@ -281,8 +286,7 @@ export type Thread = {
   title: string;
   contextPending?: true;
   scratchHistory?: { accountId: string; provider: Provider; count: number };
-  // Account drainage moved this chat to another account of the same provider.
-  // The first `count` messages are offered to the new session as history.
+  // Legacy marker. Earlier accounts' messages must never be forwarded.
   drainHistory?: { accountId: string; provider: Provider; count: number };
   provider: Provider;
   model?: string;
@@ -497,7 +501,7 @@ export interface Snapshot {
   permission: 'auto' | 'ask';
   autoTitles: boolean;
   autoSettle: AutoSettleSettings;
-  // Account drainage, with every connected account in the order it is used.
+  // Account drainage, with eligible verified subscriptions in the displayed order.
   drainage: { enabled: boolean; order: import('./account-drainage.ts').DrainageOrder };
   accounts: Account[];
   checkingAccounts: boolean;

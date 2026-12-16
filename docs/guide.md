@@ -19,6 +19,8 @@ In **Settings**, choose a category or press **/** to search across categories. C
 
 In **Settings → Providers**, choose **Add ChatGPT** or **Add Claude** to connect another account. Select a saved account to rename it, finish signing in or disconnect it. **Settings → Models** holds the default model and task preferences.
 
+**Account drainage** starts off. Turn it on only if you want [new automatic chats to use a reviewed subscription order](windows.md#continue-after-a-usage-limit). Check the order above the model picker before sending. **Keep selected account** limits the request to the account shown in the picker.
+
 Open **Settings → Theme** to switch between light and dark mode or change the chat font and size. Preview Inter, System sans, Serif or JetBrains Mono from 12 to 24 px. Hive remembers your choices on this device. **Reset** restores Inter at 14 px and keeps your color mode. On narrow touchscreens, the message box stays at least 16 px to prevent zooming while you type.
 
 Open **Settings → Storage** for the drive’s free space, this project’s database and attachment sizes, and an estimate for each isolated workspace. [Workspace cleanup](workspaces.md#project-storage) is opt-in per project. Pin any checkout you need to keep.

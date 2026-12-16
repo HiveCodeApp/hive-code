@@ -2,6 +2,8 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useDeferredValue, useMemo, useState, ViewTransition } from 'react';
 import {
   drainageProviders,
+  sameOrder,
+  type DrainageChange,
   type DrainageProvider,
 } from '../../../packages/contracts/src/account-drainage.ts';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -14,13 +16,12 @@ export function AccountDrainage({
   online,
   save,
 }: {
-  state: Pick<Snapshot, 'accounts' | 'drainage'>;
+  state: Pick<Snapshot, 'accounts' | 'drainage' | 'checkingAccounts'>;
   online: boolean;
-  save: (value: Snapshot['drainage']) => Promise<unknown>;
+  save: (value: DrainageChange) => Promise<unknown>;
 }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const disabled = saving || !online;
   // Defer only changes to the list, so unrelated host snapshots never restart its transition.
   const snapshot = useMemo(
     () => ({ accounts: state.accounts, order: state.drainage.order }),
@@ -30,12 +31,13 @@ export function AccountDrainage({
   const deferred = useDeferredValue(reduced ? null : snapshot);
   const { accounts, order } = reduced ? snapshot : (deferred ?? snapshot);
   const { enabled } = state.drainage;
+  const disabled = saving || !online || state.checkingAccounts || !sameOrder(order, state.drainage.order);
   async function change(next: Snapshot['drainage']) {
     if (disabled) return;
     setSaving(true);
     setFailed(false);
     try {
-      await save(next);
+      await save({ previous: { enabled, order }, next });
     } catch {
       setFailed(true);
     } finally {
@@ -43,13 +45,13 @@ export function AccountDrainage({
     }
   }
   function move(provider: DrainageProvider, id: string, offset: number) {
-    const ids = [...(state.drainage.order[provider] ?? [])];
+    const ids = [...(order[provider] ?? [])];
     const from = ids.indexOf(id);
     const to = from + offset;
     if (!enabled || from < 0 || to < 0 || to >= ids.length) return;
     ids.splice(from, 1);
     ids.splice(to, 0, id);
-    void change({ enabled, order: { ...state.drainage.order, [provider]: ids } });
+    void change({ enabled, order: { ...order, [provider]: ids } });
   }
   return (
     <div className="setting thread-default account-drainage">
@@ -69,8 +71,9 @@ export function AccountDrainage({
         </div>
       </div>
       <p id="drainage-hint">
-        Use each account until it reaches its usage limit, then continue on the next one. Off keeps each chat
-        on the account you pick.
+        Use these subscriptions in order for new automatic chats. If a subscription is full before work
+        starts, Hive can retry the request on the next one. Existing chats, phone requests and accounts you
+        pick stay on their chosen account. Review this setting again after adding accounts.
       </p>
       <div className="save-feedback">
         <small role="alert" hidden={!failed}>

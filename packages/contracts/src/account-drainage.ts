@@ -2,32 +2,49 @@ import { z } from 'zod';
 import type { Account, AccountUsage, Provider } from './index.ts';
 
 /**
- * Account drainage: instead of choosing an account for every thread, Hive uses
- * one account of a provider until its usage runs out, then continues on the next
- * account in the owner's order. Turning it off keeps each thread on the account
- * the owner picked.
+ * Owners can opt new, automatically assigned chats into a fixed subscription
+ * order. Explicit choices, existing conversations and paid API accounts stay
+ * outside this pool.
  */
 export const drainageProviders = ['codex', 'claude'] as const;
 export type DrainageProvider = (typeof drainageProviders)[number];
 
+export const subscriptionOrder = z
+  .array(z.uuid())
+  .min(1)
+  .max(64)
+  .refine((ids) => new Set(ids).size === ids.length);
 export const accountDrainageSettings = z.strictObject({
   enabled: z.boolean(),
   order: z.strictObject({
-    codex: z.array(z.uuid()).max(64).optional(),
-    claude: z.array(z.uuid()).max(64).optional(),
+    codex: subscriptionOrder.optional(),
+    claude: subscriptionOrder.optional(),
   }),
 });
 export type AccountDrainageSettings = z.infer<typeof accountDrainageSettings>;
-export const defaultDrainage: AccountDrainageSettings = { enabled: true, order: {} };
+export const defaultDrainage: AccountDrainageSettings = { enabled: false, order: {} };
+export const drainageChange = z.strictObject({
+  previous: accountDrainageSettings,
+  next: accountDrainageSettings,
+});
+export type DrainageChange = z.infer<typeof drainageChange>;
 
-/** Connected accounts of each provider, first to drain first. */
+/** Connected subscriptions of each provider, first to drain first. */
 export type DrainageOrder = Partial<Record<DrainageProvider, string[]>>;
 
 // Saved order first, then accounts connected since, in the order they were added.
 export function drainageOrder(settings: AccountDrainageSettings, accounts: Account[]): DrainageOrder {
   const result: DrainageOrder = {};
   for (const provider of drainageProviders) {
-    const usable = accounts.filter((a) => a.provider === provider && a.connected && !a.mismatch);
+    const usable = accounts.filter(
+      (a) =>
+        a.provider === provider &&
+        a.connected &&
+        a.verified &&
+        !a.mismatch &&
+        !a.unconfirmed &&
+        a.billing !== 'api',
+    );
     const saved = settings.order[provider] ?? [];
     const ids = [
       ...saved.filter((id) => usable.some((a) => a.id === id)),
@@ -38,30 +55,41 @@ export function drainageOrder(settings: AccountDrainageSettings, accounts: Accou
   return result;
 }
 
+export function sameOrder(left: DrainageOrder, right: DrainageOrder) {
+  return drainageProviders.every((p) => JSON.stringify(left[p]) === JSON.stringify(right[p]));
+}
+
 const hour = 3_600_000;
 const day = 24 * hour;
 const paid = /(?:^|[ ._-])(?:overage|paid|credits?)(?:$|[ ._-])/i;
 
 /**
- * True while a recent reading says a subscription window of this account is
- * used up. Paid allowances never count. A full window with no reported reset
- * counts for an hour after the reading.
+ * Latest end of a recent, exhausted subscription window, or zero when none
+ * applies. Paid allowances never count. A full window without a reset keeps
+ * the account out of automatic selection for an hour after the reading.
  */
-export function accountExhausted(
+export function exhaustedUntil(
   usage: readonly AccountUsage[],
   provider: Provider,
   accountId: string,
   now: number,
-): boolean {
+): number {
+  let until = 0;
   for (const account of usage) {
     if (account.accountId !== accountId || account.provider !== provider) continue;
     for (const { label, updatedAt, status, usedPercent, resetsAt } of account.windows) {
-      if (paid.test(label) || updatedAt > now || now - updatedAt >= day) continue;
+      if (paid.test(label) || !Number.isSafeInteger(updatedAt) || updatedAt > now || now - updatedAt >= day)
+        continue;
       if (usedPercent !== 100 && status !== 'rejected') continue;
-      if (resetsAt !== undefined ? resetsAt > now : now - updatedAt < hour) return true;
+      const reset = resetsAt ?? updatedAt + hour;
+      if (Number.isSafeInteger(reset) && reset > now) until = Math.max(until, reset);
     }
   }
-  return false;
+  return until;
+}
+
+export function accountExhausted(...args: Parameters<typeof exhaustedUntil>) {
+  return exhaustedUntil(...args) > 0;
 }
 
 /** The first account in the order with usage left, or undefined when all are spent. */
