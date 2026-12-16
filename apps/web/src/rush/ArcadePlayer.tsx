@@ -34,6 +34,7 @@ import { SwarmRun } from './SwarmRun';
 import { Tour } from './midway/tour';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
+import type { StratosSession } from './stratos/Stratos';
 import type { AimSession } from './aim/AimRelay';
 import type { VaultRun } from './vault/run';
 import type { FloeSession } from './floe/FloeFox';
@@ -46,6 +47,7 @@ const PairsGame = lazy(() => import('./PairsGame'));
 const Circuit = lazy(() => import('./SignalLink'));
 const LockShift = lazy(() => import('./LockShift'));
 const SwarmSurvival = lazy(() => import('./SwarmSurvival'));
+const Stratos = lazy(() => import('./stratos/Stratos'));
 const AimRelay = lazy(() => import('./aim/AimRelay'));
 const Midway = lazy(() => import('./midway/Midway'));
 const VaultTanks = lazy(() => import('./vault/VaultTanks'));
@@ -59,6 +61,7 @@ type Game = {
   slot: GameSlot;
   prepare?: (flight: Flight, roll: RollModule) => void;
   cancel?: () => void;
+  dispose?: () => void;
   play: (props: GameProps, roll: RollModule, draftVideo?: DraftVideo) => ReactNode;
 };
 
@@ -116,6 +119,18 @@ function createGame(slot: GameSlot, key: string): Game {
     case 'midway': {
       const tour = new Tour();
       return { key, slot, play: (props) => <Midway tour={tour} {...props} /> };
+    }
+    case 'stratos': {
+      const session: StratosSession = {};
+      return {
+        key,
+        slot,
+        play: (props) => <Stratos session={session} {...props} />,
+        dispose: () => {
+          session.current?.dispose();
+          session.current = undefined;
+        },
+      };
     }
     case 'aim': {
       const aim: AimSession = {};
@@ -280,6 +295,14 @@ export function ArcadePlayer({
   error?: string;
 }) {
   const games = useGames(frame.games, open);
+  const previousGames = useRef<Game[]>([]);
+  useLayoutEffect(() => {
+    for (const entry of previousGames.current) {
+      if (!games.includes(entry)) entry.dispose?.();
+    }
+    previousGames.current = games;
+  }, [games]);
+  useLayoutEffect(() => () => previousGames.current.forEach((game) => game.dispose?.()), []);
   const [sound] = useState(() => new ArcadeSound());
   const [key, select] = useState('');
   const [query, search] = useState('');

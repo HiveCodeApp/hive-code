@@ -81,6 +81,13 @@ async function testArcade() {
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
   await grid.waitFor();
+  if (process.argv.includes('--stratos')) {
+    const { checkStratos } = await import('./stratos-browser.ts');
+    await checkStratos(page);
+    assert.deepEqual(issues, []);
+    console.log('Stratos passed its drill library, aiming, pause, dock, results, replay and simulated standings');
+    return;
+  }
   if (process.argv.includes('--rhythm')) {
     const { checkRhythm } = await import('./rhythm-browser.ts');
     await checkRhythm(page, () => meter.evaluate((read) => read()));
@@ -411,7 +418,7 @@ async function testArcade() {
     console.log('Swarm Survival passed class selection, pause, upgrade, gear preview and equipment');
     return;
   }
-  assert.equal(await grid.getByRole('button').count(), 9);
+  assert.equal(await grid.getByRole('button').count(), 10);
   const scenes = await grid.locator('[data-art]').evaluateAll(async (tiles) => {
     const sources = new Set<string>();
     for (const tile of tiles) {
@@ -422,7 +429,7 @@ async function testArcade() {
     }
     return sources.size;
   });
-  assert.equal(scenes, 9, 'each game has its own gameplay preview');
+  assert.equal(scenes, 10, 'each game has its own gameplay preview');
   assert.equal(await canvas.count(), 0);
   await page.waitForTimeout(300);
   assert.ok(await grid.evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
