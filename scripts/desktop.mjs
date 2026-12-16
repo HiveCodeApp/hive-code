@@ -57,6 +57,14 @@ await bundle({
   format: 'cjs',
   outfile: dir + '/arcade-preload.cjs',
 });
+for (const file of ['caption.css', 'caption.html'])
+  cpSync('apps/desktop/src/' + file, dir + '/' + file);
+await bundle({
+  ...options,
+  entryPoints: ['apps/desktop/src/caption-preload.ts'],
+  format: 'cjs',
+  outfile: dir + '/caption-preload.cjs',
+});
 // The updater replaces app.asar alone. Ship the Windows PTY helper
 // inside it, including its worker and native modules, for every patch.
 const terminal = dir + '/terminal';

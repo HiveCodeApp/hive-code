@@ -58,6 +58,10 @@ export function hasPersonalGrant(t: Thread) {
   );
 }
 
+function needsAskSupport(t: Thread) {
+  return t.continueAsk || t.active?.requireAsk || t.queue.some((job) => job.requireAsk);
+}
+
 function checkedLibrary(value: unknown): AgentLibrary {
   const parsed = agentLibrarySchema.safeParse(value);
   if (!parsed.success) throw new Error('Invalid agent library.');
@@ -342,11 +346,15 @@ export class Store {
         // Worker restrictions can originate outside a schedule, including
         // team broadcasts, manual permission changes and update checkpoints.
         ((kind === 'broadcast' ||
+          kind === 'steerWaiting' ||
+          kind === 'wake' ||
+          kind === 'resume' ||
+          kind === 'completed' ||
           kind === 'permissions' ||
           kind === 'dispatch' ||
           kind === 'retry' ||
           kind === 'update') &&
-          changes.some((t) => t.active?.requireAsk || t.queue.some((job) => job.requireAsk)))
+          changes.some(needsAskSupport))
       ) {
         // A client that knows only single prerequisites cannot safely dispatch a join.
         let required = personal ? 11 : files?.length ? 4 : 1;
@@ -363,8 +371,7 @@ export class Store {
           // still needs a reader that understands the restriction.
           if (
             t.resetItem ||
-            t.active?.requireAsk ||
-            t.queue.some((job) => job.requireAsk) ||
+            needsAskSupport(t) ||
             (s && (s.paused || s.remaining || s.timeZone || s.requireAsk))
           )
             required = Math.max(required, 9);

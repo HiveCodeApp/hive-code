@@ -1,3 +1,4 @@
+import { positionTooltip } from './tooltips';
 import { apiPath } from './api';
 import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, ViewTransition } from 'react';
 import {
@@ -99,13 +100,7 @@ function AccessInfo({ manifest }: { manifest: Manifest }) {
     const el = tip.current;
     if (!el || el.matches(':popover-open')) return;
     el.showPopover();
-    const box = trigger.getBoundingClientRect();
-    const x = box.left + (box.width - el.offsetWidth) / 2;
-    const top = trigger.closest('.plug-summary')!.getBoundingClientRect().top;
-    const y = top - el.offsetHeight;
-    el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + 'px';
-    el.style.top =
-      Math.max(8, Math.min(y < 8 ? box.bottom + 8 : y, innerHeight - el.offsetHeight - 8)) + 'px';
+    positionTooltip(el, trigger, trigger.closest('.plug-summary')!.getBoundingClientRect().top);
   }
 
   return (

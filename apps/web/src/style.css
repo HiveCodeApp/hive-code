@@ -998,6 +998,7 @@ pre {
 }
 .queued-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   color: var(--muted);
   gap: 5px;
@@ -1012,8 +1013,27 @@ pre {
 .queued-actions button:first-of-type {
   margin-left: auto;
 }
-.queued-actions button:has(+ button) {
+.queued-actions .task-hardware {
   color: var(--accent-text);
+}
+.queued-actions .queue-steer {
+  color: var(--accent-text);
+  font-weight: 560;
+  white-space: nowrap;
+}
+.queued-actions .queue-steer svg,
+.queued-actions .queue-steer[aria-disabled] {
+  color: var(--muted);
+}
+.queued-actions .queue-steer[aria-disabled] {
+  cursor: help;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .queued-actions .queue-steer {
+    transition:
+      color 160ms ease-out,
+      background-color 160ms ease-out;
+  }
 }
 .queued-text {
   max-height: 18dvh;
@@ -1246,8 +1266,27 @@ pre {
 .thread-worktree {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   padding-inline: 5px;
+}
+.thread-worktree > span {
+  margin-left: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thread-worktree > span {
+    interpolate-size: allow-keywords;
+    width: auto;
+    transition: width 180ms ease-out, margin-left 180ms ease-out, opacity 160ms ease-out;
+  }
+}
+/* Match the compact worktree picker without removing its accessible text. */
+@container composer (width < 490px) {
+  .thread-worktree > span {
+    width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
 }
 .thread-controls button {
   min-height: 32px;
@@ -1256,29 +1295,6 @@ pre {
 }
 .thread-controls button:hover {
   color: var(--accent-text);
-}
-@container composer (width < 660px) {
-  .thread-controls:has(.thread-wait) {
-    order: -1;
-    flex-basis: 100%;
-  }
-}
-.thread-controls:has(.thread-wait) > button {
-  border: 1px solid var(--line);
-  color: var(--accent-text);
-}
-.thread-controls:has(.thread-wait) > span:first-child:not(.thread-wait)::after {
-  content: ' ·';
-}
-.thread-controls .thread-wait {
-  min-width: 0;
-  padding-left: 5px;
-}
-.thread-wait button {
-  max-width: 100%;
-  color: var(--accent-text);
-  text-align: left;
-  overflow-wrap: anywhere;
 }
 [role='alert'],
 .danger {

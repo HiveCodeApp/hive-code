@@ -1,5 +1,23 @@
 import './tooltips.css';
 
+// Test the final, viewport-clamped footprint. A long tip can reach the
+// caption even when the button itself is well to its left.
+export function positionTooltip(tip: HTMLElement, anchor: HTMLElement, above?: number) {
+  const box = anchor.getBoundingClientRect();
+  const x = box.left + (box.width - tip.offsetWidth) / 2;
+  const arcade = anchor.closest('.desktop-frame .rush-dialog');
+  const right = arcade?.getBoundingClientRect().right ?? innerWidth;
+  const left = Math.max(8, Math.min(x, right - tip.offsetWidth - 8));
+  const caption = document.getElementById('window-caption')?.getBoundingClientRect();
+  const inset = caption && left + tip.offsetWidth > caption.left - 8 ? caption.bottom : 0;
+  tip.classList.toggle('arcade-tip', !!arcade);
+  tip.style.setProperty('--tip-inset', inset + 'px');
+  const y = (above ?? box.top - 8) - tip.offsetHeight;
+  const top = y < inset + 8 ? box.bottom + 8 : y;
+  tip.style.left = left + 'px';
+  tip.style.top = Math.max(inset + 8, Math.min(top, innerHeight - tip.offsetHeight - 8)) + 'px';
+}
+
 // Use the top layer so the same hint can escape scrolling lists and modal dialogs.
 export function installTooltips() {
   const tip = document.createElement('div');
@@ -26,12 +44,7 @@ export function installTooltips() {
       tip.textContent = el.dataset.tip;
       tip.style.setProperty('--tint', getComputedStyle(el).color);
       tip.showPopover();
-      const box = el.getBoundingClientRect();
-      const x = box.left + (box.width - tip.offsetWidth) / 2;
-      const y = box.top - tip.offsetHeight - 8;
-      tip.style.left = Math.max(8, Math.min(x, innerWidth - tip.offsetWidth - 8)) + 'px';
-      tip.style.top =
-        Math.max(8, Math.min(y < 8 ? box.bottom + 8 : y, innerHeight - tip.offsetHeight - 8)) + 'px';
+      positionTooltip(tip, el);
     }, 350);
   }
 

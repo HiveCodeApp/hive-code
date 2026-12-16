@@ -41,7 +41,7 @@ When a thread is queued, choose **Start now** to check immediately and give the 
 
 Hive opens in dark mode. Use the sun or moon in the top bar or open **Settings → Theme** to switch modes. Under **Chat text**, choose a font and adjust its size with **−** and **+**. The preview updates as you go. Hive remembers your choices on this device. **Reset** restores Inter at 14 px without changing the color mode.
 
-Drag an empty part of the top bar to move the window. The minimize, maximize and close buttons use the native Windows controls.
+Drag an empty part of the top bar to move the window, or double-click it to maximize or restore Hive. The buttons in the upper-right corner stay available while a dialog is open. On Windows 11, press **Windows + Z** to open Snap layouts.
 
 ## Terminal
 
@@ -75,15 +75,17 @@ Place the cursor in **Message** and press **Ctrl+V**, click the paperclip or dro
 
 Hive sends PNG, JPEG and WebP images as image inputs in message order. It inserts UTF-8 text files inline up to a shared 128 KiB budget. Other files get a temporary local path at the reference for the provider to inspect during that turn. Model support, file limits and tool permissions vary. The local demo displays attachments without interpreting them.
 
-You can attach up to eight nonempty files totaling 12 MB per message. Follow-ups with files wait for the next turn. Paired-computer handoff and live steering accept text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
+You can attach up to eight nonempty files totaling 12 MB per message. Queued follow-ups keep their files when you steer them. Paired-computer handoff accepts text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
 
 ## Connect accounts
 
-1. Choose **ChatGPT** or **Claude** in the first-run screen. You can also try the local demo without an account. Hive remembers that choice. On later launches, the bees appear while Hive checks saved accounts, then your workspace opens. You can connect an account later in **Settings → Accounts & models → Accounts**. Install the corresponding official CLI if prompted and restart Hive.
+1. Choose **ChatGPT** or **Claude** in the first-run screen. You can also try the local demo without an account. Hive remembers that choice. On later launches, the bees appear while Hive checks saved accounts, then your workspace opens. You can connect an account later in **Settings → Providers**. Install the corresponding official CLI if prompted and restart Hive.
 2. For Claude, choose **Claude subscription** or **Anthropic Console**. Console charges your Console organization per token, separately from any subscription. Optionally name the profile, then click **Sign in**. Complete the provider’s login in the browser or terminal with your own account. If the built-in login fails, end it, choose **Show manual command** and run the displayed command in PowerShell.
-3. Check the email and any plan information the provider returns, then click **Use this account**. Repeat via **Settings → Accounts & models → Accounts** for another sign-in. Every profile has its own CLI directory. Your existing terminal login is separate. A profile keeps the email and billing type you confirmed. If a later sign-in differs, Hive stops using the profile. Some Console sign-ins give Claude Code no email. Hive can’t confirm whose account that is, so it won’t use it.
+3. Check the email and any plan information the provider returns, then click **Use this account**. To add another account, open **Settings → Providers** and choose **Add ChatGPT** or **Add Claude**. Every profile has its own CLI directory. Your existing terminal login is separate. A profile keeps the email and billing type you confirmed. If a later sign-in differs, Hive stops using the profile. Some Console sign-ins give Claude Code no email. Hive can’t confirm whose account that is, so it won’t use it.
 4. Choose a model in the composer. Use the ChatGPT or Claude icon to switch lists, search across providers, or star frequent choices. Hive combines matching choices across connected accounts. Select the badge next to a model to view available accounts, email addresses and plans in the side panel. In a narrow window, use the back arrow or Escape to return to your filtered list. The button names the model with its version and the reasoning level it runs at, such as Fable 5.2 Extra High. Under the list, the **Reasoning** slider has a stop for each level the selected model accepts and marks the one it starts at. Drag it or use the arrow keys, and the level applies to this chat when you let go. Hive remembers your last level per model on this device for new chats, and an existing chat keeps its own. After a turn, the button shows the level the provider reports, which can differ if the provider declined your choice. The CLI supplies the list, but the provider makes the final entitlement decision. If it rejects a model, select another or switch accounts before retrying. A switched account starts a fresh provider session. The old history remains visible locally. Review queued work before switching.
 5. Use **Open project** to choose a trusted project. Install Git for Windows and choose a repository root for Git previews.
+
+Open **Settings → Providers** to see all saved accounts on this computer. Select a row to finish signing in, change the local **Account name** and choose **Save name**, or choose **Remove from Hive** and confirm with **Disconnect**. Renaming keeps the same sign-in, billing type and threads.
 
 Upgrading from the first build keeps your projects and threads. For a previous live thread, use **Select account** before continuing. Existing scheduled and queued work waits for a binding. Disconnecting removes the Hive link but leaves the CLI profile on disk. Keep the state folder private.
 
@@ -101,7 +103,7 @@ Each identified subagent has one row in the turn. Its provider logo, name, elaps
 
 The timer stops when the provider reports completion. **Turn ended** means Hive received no final status. Older chats group anonymous activity by provider and request because they lack individual agent IDs. Hive can only show messages it recorded.
 
-Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Click **Steer** above that message to send it into the current turn when the provider supports live steering.
+Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above that message to send it to the running agent. If the agent is waiting for another thread, this ends the wait and runs your message first.
 
 ## Update from Hive
 
@@ -137,7 +139,7 @@ Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work i
 
 ## Work on independent changes
 
-A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread is told [what the others are changing](coordination.md) and can wait for another thread to finish. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
+A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread sees [what the others are changing](coordination.md). Threads in separate checkouts can edit the same files in parallel. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
 
 ## Play while agents work
 

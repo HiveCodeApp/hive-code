@@ -31,14 +31,14 @@ When a connection drops, Hive tries again with growing pauses of up to 30 second
 
 Each host keeps copies of the other hosts' chats in `library.sqlite`. While a server is connected, the desktop compares lists on both sides every few seconds and carries what changed.
 
-- A copy leaves out provider sessions, accounts, live approvals and key requests. Text is redacted like everything else Hive shows or saves elsewhere.
+- A copy leaves out provider sessions, account names and emails, live approvals and key requests. Text is redacted like everything else Hive shows or saves elsewhere.
 - Attachments travel with the chat. Saved keys, provider sign-ins and settings never do.
 - A project set to **Keep on this PC** is never offered. Turning it on removes the copies already made.
 - Projects match by their GitHub repository. Others show up under their own name.
 
 `library.sqlite` also records which chats moved away and which projects stay on this PC. If it can't be read, Hive doesn't start, because two computers could then run the same chat. The routes and limits are in [library.ts](../packages/contracts/src/library.ts).
 
-**What a copy has.** Only the fields listed in `threadCopy` travel, so a new field stays on its computer until it is added there. That covers the messages, queued messages, schedule, team and labels. Nothing in a copy can be answered, stopped or retried: a chat that was working or waiting for approval is shown as stopped, with a line that says so. An agent's chat travels with its lead. A chat of more than 64 MB of text isn't copied.
+**What a copy has.** Only the fields listed in `threadCopy` travel, so a new field stays on its computer until it is added there. That covers the messages, queued messages, the unfinished turn, schedule, team, labels and the [account hash](#moving-a-chat). Nothing in a copy can be answered, stopped or retried: a chat that was working or waiting for approval is shown as stopped, with a line that says so. An agent's chat travels with its lead. A chat of more than 64 MB of text isn't copied.
 
 **How often.** The desktop offers each list every 3 seconds, or every 30 when nothing changed. A finished turn is copied at the next look. A chat with a turn in progress is copied at most every 15 seconds. Chats go before files. After an error the pauses grow to 30 seconds, and something one side refuses is tried less and less often without holding up the rest. What already arrived is never sent again.
 
@@ -54,18 +54,32 @@ A checkpoint holds a chat's files at the end of its last turn: its commits and i
 
 `git push --mirror` also pushes `refs/hive/`. Other pushes and clones leave it out.
 
+## Choosing a computer
+
+**Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer, and goes to another connected one only when the preferred one can't run the chat or is short of room: no signed-in account for the provider, no copy of the project, all turns in use, or little memory or disk left. The rules are in [placement.ts](../packages/contracts/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
+
+A project that isn't on the chosen server yet is cloned there from its GitHub repository with the server's own Git sign-in.
+
 ## Moving a chat
 
-One chat never runs in two places. A move has five steps, and each can be repeated safely after a lost connection or a restart.
+One chat never runs in two places. The desktop asks both hosts for each step through `/api/move`. Every step can be asked again after a lost answer or a restart.
 
-1. **Stop.** The owner finishes or stops the turn at a safe point and takes a checkpoint. The chat is locked.
-2. **Copy.** The other host receives the chat, its attachments and its checkpoint, checks them, and prepares a worktree. It can't run the chat yet.
-3. **Let go.** The old owner records the new owner and the next epoch. From here it can't run the chat again, also after a restart, unless it takes it over with a higher epoch.
-4. **Take over.** The new owner activates the chat with that epoch. The next turn starts a new provider session that has the conversation so far.
-5. **Clean up.** The old owner keeps a copy that can be read.
+1. **Hold.** The owner stops the chat and its agents, as it does for an app update, and takes a checkpoint. An unfinished turn goes to the front of the queue. A pending approval is answered with no. A hold ends by itself after 5 minutes when the desktop doesn't renew it, and the chat goes on where it was.
+2. **Carry.** The last copy and the checkpoint go to the other host.
+3. **Prepare.** The other host checks the copy, the project, the files and the accounts, makes a worktree and saves the chat. It can't run the chat yet. This survives a restart.
+4. **Release.** The old owner records the new owner and the next epoch. From here it can't run the chat again, also after a restart, unless it takes it over with a higher epoch.
+5. **Take.** The new owner activates the chat with that epoch. The old one keeps a copy that can be read.
 
-Before step 3 a failed move is undone and the chat stays where it was. After it, the move can only go forward. The desktop saves which step it reached and continues when both sides are reachable.
+Before **Release** a failed move is undone and the chat stays where it was. After it, the move only goes forward. The desktop saves which step it reached and continues when both sides are reachable.
 
-If a host disappears, the owner can take a chat over from its last checkpoint. The epoch goes up. When the missing host comes back it sees the higher epoch, stops its own copy of the chat, and keeps anything newer it had on a separate branch. Nothing is thrown away and nothing is merged without the owner.
+**Accounts.** The chat goes on with the same provider account, which must be signed in on the other host. Copies carry a short hash of the provider and account email for this, never the email. A chat moves only when every account it needs is there.
+
+**Conversation.** Provider sessions stay behind. The next turn starts a new one and gets up to 60,000 characters of the latest conversation. Text from before an account switch isn't sent to the new account.
+
+**Files.** A chat with its own worktree gets a new one from the checkpoint. A chat in the project folder also gets a worktree, so files the owner has open there don't change.
+
+**What can't move.** Chats with a temporary specialist, a paired round or separate team worktrees stay where they are. The message says why.
+
+If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, it becomes a separate chat named "… (from here)" with its own worktree. Nothing is thrown away and nothing is merged without the owner.
 
 Keys never move. If a chat used saved keys that the new host doesn't have, Hive lists their names.

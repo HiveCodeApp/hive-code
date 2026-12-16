@@ -35,7 +35,7 @@ import { scheduleChoice } from './SchedulePanel';
 import { placeTask } from '../../../packages/contracts/src/task-placement.ts';
 import { pairedTask } from './PairedTask';
 import { RoutePreview, TaskHardware } from './TaskHardware';
-import { needsHardwareCheck, type ComputeChoice } from '../../../packages/contracts/src/compute.ts';
+import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
 import { useSidebarProjects } from './sidebarProjects';
 import { Dropdown } from './Dropdown';
@@ -43,7 +43,7 @@ import { scratchProject, type ProjectThread } from '../../../packages/contracts/
 import { RenameThread, ThreadTitle } from './ThreadTitle';
 import { ProjectPicker } from './ProjectPicker';
 import { TimeDialog, type Schedule } from './TimeDialog';
-import { QueueStatus, RemoteStatus, ThreadStatus } from './ThreadStatus';
+import { QueueStatus, RemoteStatus, SteerButton, ThreadStatus } from './ThreadStatus';
 import { ContextMeter, CompactionNotice } from './ContextMeter';
 import { ChatAlerts, ChatNotice } from './ChatNotice';
 import {
@@ -106,6 +106,7 @@ import {
   Folder,
   GitBranch,
   GitFork,
+  Hourglass,
   Menu,
   Mic,
   Monitor,
@@ -165,7 +166,13 @@ const root = document.documentElement;
 const [threadHash, openingOffset] = location.hash.slice(1).split('@');
 const openingThread = openingDraft(threadHash);
 if (openingOffset !== undefined) history.replaceState(null, '', '#' + openingThread);
-if (window.hiveDesktop?.customTitle) root.classList.add('desktop-frame');
+if (window.hiveDesktop?.customTitle) {
+  root.classList.add('desktop-frame');
+  // Keep the caption out of every drag region, even on the loading screen.
+  const caption = document.createElement('div');
+  caption.id = 'window-caption';
+  document.body.append(caption);
+}
 function subscribeTerminal(listener: () => void) {
   window.addEventListener('hive-terminal', listener);
   return () => window.removeEventListener('hive-terminal', listener);
@@ -250,6 +257,7 @@ const HistoryRow = memo(function HistoryRow({
   dictating: boolean;
   modelRevision?: number;
 }) {
+  if (!('events' in m) && m.role === 'assistant' && !m.text && !streaming) return null;
   return 'events' in m ? (
     <ToolActivity group={m} />
   ) : m.role === 'system' ? (
@@ -730,7 +738,14 @@ function App() {
   const queueLayout = useEffectEvent((next: Snapshot) => {
     const thread = next.threads.find((x) => x.id === selected);
     const head = thread?.status === 'queued' && thread.queue[0];
-    return head && [head.id, head.priority, thread.reason];
+    return thread?.queue.length
+      ? [
+          thread.queue.map((q) => q.id),
+          head && [head.priority, thread.reason],
+          thread.canSteer,
+          thread.waitFor,
+        ]
+      : undefined;
   });
   // Another snapshot can arrive after a move is scheduled but before React
   // commits it. Keep both in the same transition so the newer one can't
@@ -1243,7 +1258,7 @@ function App() {
         return;
       }
       const target =
-        slot === undefined
+        slot === undefined && command.kind !== 'steerWaiting'
           ? undefined
           : draftTarget(
               'id' in command ? state.threads.find((thread) => thread.id === command.id) : undefined,
@@ -1481,30 +1496,27 @@ function App() {
             : unsent
               ? 'Send or clear unsent drafts to restart.'
               : '';
+  const finishAccounts = (a?: Account) => {
+    manage(false);
+    enter(true);
+    if (a) {
+      localStorage.setItem('hive.account', a.id);
+      setAutomatic({ provider: a.provider, accountId: a.id });
+      setOverride(undefined);
+      if (provider === 'demo') setTeam(undefined);
+    } else if (!accounts.length) {
+      if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
+      setAutomatic({ provider: 'demo', accountId: '' });
+      setTeam(undefined);
+      setOverride(undefined);
+    }
+  };
   if (showAccounts)
     return (
       <>
         <SetupBar theme={theme} />
         {floatingVoice}
-        <Accounts
-          state={state}
-          first={!entered}
-          done={(a) => {
-            manage(false);
-            enter(true);
-            if (a) {
-              localStorage.setItem('hive.account', a.id);
-              setAutomatic({ provider: a.provider, accountId: a.id });
-              setOverride(undefined);
-              if (provider === 'demo') setTeam(undefined);
-            } else if (!accounts.length) {
-              if (!entered && !accounts.length) localStorage.setItem('hive.account', 'demo');
-              setAutomatic({ provider: 'demo', accountId: '' });
-              setTeam(undefined);
-              setOverride(undefined);
-            }
-          }}
-        />
+        <Accounts state={state} first={!entered} done={finishAccounts} />
         <div className="setup-update">
           <UpdateButton hold="Return to the workspace to finish updating." />
         </div>
@@ -1582,6 +1594,19 @@ function App() {
       ? quotaReset(t, state.usage, Date.now())
       : undefined;
   const waitingFor = t?.waitFor && state.threads.find((other) => other.id === t.waitFor);
+  const resumeButton = t &&
+    !activeThread &&
+    t.status !== 'idle' &&
+    t.status !== 'stopped' &&
+    !t.lastFailed && (
+      <button
+        className={t.waitFor ? 'gold' : undefined}
+        disabled={!online || pending || needsAccount}
+        onClick={() => send({ kind: 'resume', id: t.id })}
+      >
+        {t.waitFor ? 'Continue now' : 'Resume'}
+      </button>
+    );
   const teamLead =
     t?.swarmWorker && t.parent ? state.threads.find((lead) => lead.id === t.parent) : undefined;
   const pastAssignment =
@@ -2632,8 +2657,25 @@ function App() {
                 team
                 done={() => reviewComplete('team:' + selected)}
               />
+              <ChatNotice icon={Hourglass}>
+                {canCompose && t?.waitFor && editorThread === selected && (
+                  <div role="status" className="thread-wait" key={t.id}>
+                    {waitingFor ? (
+                      <span>
+                        Waiting for
+                        <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
+                          <RuntimeText text={waitingFor.title} />
+                        </button>
+                      </span>
+                    ) : (
+                      <RuntimeText text={t.reason || 'Waiting for another thread'} />
+                    )}
+                    {resumeButton}
+                  </div>
+                )}
+              </ChatNotice>
               <ChatNotice timerKey={t?.reason && t.id + t.reason} dismissLabel="Dismiss thread notice">
-                {canCompose && t?.reason && t.status !== 'queued' && !waitingFor && (
+                {canCompose && t?.reason && t.status !== 'queued' && !t.waitFor && (
                   <div role="status">
                     <RuntimeText text={t.reason} />
                   </div>
@@ -2801,24 +2843,13 @@ function App() {
                             ? 'Goal iteration ' + q.progress.iteration
                             : 'Queued'}
                         {queuedHardware(t, q)}
-                        {t.active &&
-                          !q.attachments?.length &&
-                          (!q.requireAsk || t.active.permission === 'ask') &&
-                          t.canSteer &&
-                          ['running', 'approval'].includes(t.status) &&
-                          (q.kind === 'review' ||
-                            (q.kind === 'chat' &&
-                              !needsHardwareCheck(q, t.lastCompute?.intent, q.displayIntent))) && (
-                            <button
-                              disabled={!online || pending}
-                              data-tip="Send this message to the current turn now"
-                              onClick={() =>
-                                send({ kind: 'steerQueued', id: t.id, item: q.id, turn: t.active!.id })
-                              }
-                            >
-                              <CornerDownRight size={14} /> Steer
-                            </button>
-                          )}
+                        <SteerButton
+                          thread={t}
+                          item={q}
+                          disabled={!online || pending}
+                          send={send}
+                          explain={fail}
+                        />
                         {removeQueued(t, q)}
                       </div>
                       {/* The interrupted request is already in the conversation. */}
@@ -2827,7 +2858,7 @@ function App() {
                           {q.attachments?.length ? (
                             <AttachedText text={q.prompt} files={q.attachments} />
                           ) : (
-                            q.prompt
+                            (q.wake ?? q.prompt)
                           )}
                         </div>
                       )}
@@ -3164,15 +3195,8 @@ function App() {
                               className="thread-worktree"
                               data-tip="This thread edits its own Git worktree. Its changes stay separate from the project folder until you integrate them."
                             >
-                              <GitFork size={14} /> Own worktree
-                            </span>
-                          )}
-                          {waitingFor && (
-                            <span className="thread-wait" role="status">
-                              Waiting for{' '}
-                              <button data-tip="Open thread" onClick={() => navigate(waitingFor.id)}>
-                                {waitingFor.title}
-                              </button>
+                              <GitFork size={14} />
+                              <span>Own worktree</span>
                             </span>
                           )}
                           {t.status === 'sleeping' && !t.waitFor && (
@@ -3206,14 +3230,7 @@ function App() {
                                   <RefreshCw size={14} />
                                 </button>
                               )}
-                              {t.status !== 'idle' && t.status !== 'stopped' && !t.lastFailed && (
-                                <button
-                                  disabled={!online || pending || needsAccount}
-                                  onClick={() => send({ kind: 'resume', id: t.id })}
-                                >
-                                  {t.waitFor ? 'Continue now' : 'Resume'}
-                                </button>
-                              )}
+                              {!t.waitFor && resumeButton}
                               {resetAt && (
                                 <button
                                   disabled={!online || pending}
@@ -3434,9 +3451,8 @@ function App() {
             />
           }
           state={state}
-          chosen={chosen}
           modal={settingsModal}
-          manage={openAccounts}
+          selectAccount={finishAccounts}
           dark={dark}
           theme={changeTheme}
           chatText={chatText}

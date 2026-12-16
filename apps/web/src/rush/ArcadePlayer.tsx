@@ -337,7 +337,19 @@ export function ArcadePlayer({
     };
   }, [open, dialog]);
   if (!open) return null;
-  const fullLabel = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  // The header has one size button. F11 reaches fullscreen from the main window.
+  const windowed = detached || fullscreen;
+  const sizeLabel = fullscreen
+    ? 'Exit fullscreen'
+    : detached
+      ? 'Fullscreen'
+      : large
+        ? 'Fit to window'
+        : 'Expand game';
+  const toggleFullscreen = () => {
+    if (fullscreen) void document.exitFullscreen().catch(() => {});
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  };
   return (
     <dialog
       className={
@@ -348,6 +360,11 @@ export function ArcadePlayer({
       data-library={!selected}
       {...surface}
       aria-label="Agent Arcade"
+      onKeyDown={(e) => {
+        if (e.key !== 'F11' || !document.fullscreenEnabled) return;
+        e.preventDefault();
+        if (!e.repeat) toggleFullscreen();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         void dismiss();
@@ -406,25 +423,16 @@ export function ArcadePlayer({
               <PanelBottom size={16} />
             </button>
           )}
-          {!detached && !fullscreen && (
+          {(!windowed || document.fullscreenEnabled) && (
             <button
-              data-tip={large ? 'Fit to window' : 'Expand game'}
-              aria-label={large ? 'Fit to window' : 'Expand game'}
-              onClick={() => expand(!large)}
+              data-tip={sizeLabel}
+              aria-label={sizeLabel}
+              onClick={windowed ? toggleFullscreen : () => expand(!large)}
             >
-              {large ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-          )}
-          {(detached || large || fullscreen) && document.fullscreenEnabled && (
-            <button
-              aria-label={fullLabel}
-              data-tip={fullLabel}
-              onClick={() => {
-                if (fullscreen) void document.exitFullscreen().catch(() => {});
-                else void document.documentElement.requestFullscreen().catch(() => {});
-              }}
-            >
-              {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              <span className="rush-size" data-grown={fullscreen || (large && !detached)} aria-hidden>
+                <Maximize2 size={16} />
+                <Minimize2 size={16} />
+              </span>
             </button>
           )}
           <button data-tip="Close game" aria-label="Close game" onClick={() => void dismiss()}>

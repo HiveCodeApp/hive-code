@@ -23,6 +23,7 @@ import { openPhones, PhoneFault } from './phones.ts';
 import { privatePhoneFile } from './phone-trust.ts';
 import { sharedMemory, sections, type GlobalMemory } from '../../../packages/core/src/personal.ts';
 import { Profiles } from './profiles.ts';
+import { AccountNameError } from '../../../packages/providers/src/accounts.ts';
 import { usageReport } from './usage.ts';
 import { CatalogError, type ProjectCatalog } from './project-catalog.ts';
 import {
@@ -1413,7 +1414,8 @@ export async function serve(
               [...open.values()].some((w) => w.engine.list.some((t) => t.accountId === id && !!t.active)),
             ),
           );
-        } catch {
+        } catch (error) {
+          if (error instanceof AccountNameError) return send(409, error.message);
           return send(
             409,
             'Could not complete this step. Check that the CLI is installed and sign-in is complete.',
@@ -1601,6 +1603,7 @@ export async function serve(
     pool.close();
     await render.close();
     await closeWorkspaces();
+    moves?.close();
     await library?.close();
     extensions?.close();
     globalMemory?.close();
@@ -1780,6 +1783,7 @@ export async function serve(
         useMonitor.close(),
         closingDevices,
       ]);
+      moves?.close();
       await library?.close();
       extensions?.close();
       globalMemory?.close();

@@ -31,6 +31,7 @@ import {
   heavyIntent,
   needsHardwareCheck,
   taskIntent,
+  withComputeChoice,
   type ComputeAssignment,
 } from '../../contracts/src/compute.ts';
 import { workspaceSpace, workspaceUnusable } from '../../worker/src/workspaces.ts';
@@ -50,9 +51,10 @@ import type {
 import { contextPrefix, type ProjectContext } from '../../contracts/src/project-context.ts';
 import {
   boardText,
+  canSteerItem,
   sharedPaths,
   threadCode,
-  waitRequest,
+  waitReply,
   type Board,
   type FactsByWorkspace,
 } from '../../contracts/src/coordination.ts';
@@ -68,7 +70,7 @@ import { carryBlocker, movedHistory, splitId, splitThreads } from './carried-thr
 import type { Adapter } from './demo.ts';
 import type { KeySession, KeyTurn } from './secrets.ts';
 import type { SecretRequest } from '../../contracts/src/secrets.ts';
-import type { Permission } from '../../providers/src/types.ts';
+import type { Permission, Steer } from '../../providers/src/types.ts';
 // A present key permits dispatch this tick. Only the originally selected
 // accounts may exchange the captured text.
 type ReadyWorkers = Map<string, Work['prerequisiteReport']>;
@@ -92,7 +94,8 @@ type Live = {
   decisions: Decision[];
   setPermission?: (mode: Permission) => Promise<void>;
   changingPermission?: boolean;
-  steer?: (s: string) => Promise<void>;
+  steer?: Steer;
+  steerCleanups?: (() => void)[];
 };
 type Config = {
   db: string;
@@ -145,6 +148,17 @@ const tidies = new Set<Command['kind']>([
 export class Conflict extends Error {}
 // Continuations Hive may queue by itself before the user speaks again.
 const waitLimit = 6;
+const oldWaitHint = '. Hive continues this thread then. Resume to continue now.';
+const waitHint =
+  '. Hive will resume automatically. To continue sooner, choose Continue now or steer a queued message.';
+// Independent top-level threads share files only in the project folder.
+const separateCheckouts = (t: Thread, other?: Thread) => t.isolated || other?.isolated;
+// Admission for a wake is based on the task being resumed. Its generated
+// prompt only describes the wait and says nothing about resource needs.
+const queuedIntent = (t: Thread, item: Work) =>
+  item.wake && t.lastCompute
+    ? withComputeChoice(t.lastCompute.intent, item.compute)
+    : taskIntent(item.prompt, item.compute, t.lastCompute?.intent);
 const requestMarker = '\nCurrent request:\n';
 const repeats = (task: string, title: string) =>
   task.toLowerCase().startsWith(title.replace(/…$/, '').toLowerCase());
@@ -222,6 +236,7 @@ const keyQuestion = (request: SecretRequest) =>
 const activityEvents = new Set([
   'send',
   'steerQueued',
+  'steerWaiting',
   'broadcast',
   'retry',
   'resume',
@@ -267,6 +282,7 @@ const endsSnooze = new Set([
   'handoff-end',
   'send',
   'steerQueued',
+  'steerWaiting',
   'broadcast',
   'retry',
   'resume',
@@ -557,11 +573,11 @@ export class Engine {
           const visible = display(item);
           // A masked prompt must show the same hardware requirements that
           // admission will enforce from the original text.
-          return visible.prompt === item.prompt
+          return visible.prompt === item.prompt && !item.wake
             ? visible
             : {
                 ...visible,
-                displayIntent: taskIntent(item.prompt, item.compute, thread.lastCompute?.intent),
+                displayIntent: queuedIntent(thread, item),
               };
         });
       if (row.active) row.active = display(row.active);
@@ -577,8 +593,17 @@ export class Engine {
       if (!count) {
         // A restored database can predate streaming redaction. Mask historic
         // blocks only on display. Don't rewrite provider or receipt history.
-        row.messages = row.messages.map((m) => {
-          const text = redact(m.text);
+        row.messages = row.messages.map((m, i, messages) => {
+          let text = redact(m.text);
+          // Older builds kept the control lines alongside a confirmed wait.
+          // Preserve message IDs and counts for readers reusing this history.
+          const next = messages[i + 1];
+          if (m.role === 'assistant' && next?.role === 'system' && next.text.endsWith(oldWaitHint)) {
+            const reply = waitReply(text);
+            if (reply.code) text = titleStream(() => {})(reply.text, true).trim();
+          }
+          if (m.role === 'system' && text.endsWith(oldWaitHint))
+            text = text.slice(0, -oldWaitHint.length) + waitHint;
           // Older replies have no provider. Bind their displayed label before
           // a later account change can make the reader reuse it under a new one.
           if (m.role === 'assistant' && !m.provider) return { ...m, text, provider: thread.provider };
@@ -1018,8 +1043,27 @@ export class Engine {
     });
     return board;
   }
-  // Queue Hive's own continuation ahead of anything else in the thread.
-  private wake(t: Thread, target: Thread | undefined, outcome?: string) {
+  // Resume the same agent ahead of later messages, keeping any Ask restriction.
+  private resumeWait(t: Thread, work: Work) {
+    if (t.continueAsk) work.requireAsk = true;
+    t.queue.unshift(work);
+    delete t.waitFor;
+    delete t.wakeAt;
+    delete t.reason;
+    delete t.continueAsk;
+    t.status = 'queued';
+  }
+  private wake(t: Thread, target: Thread | undefined, outcome?: string, compute?: Work['compute']) {
+    if (separateCheckouts(t, target)) {
+      const prompt =
+        'Hive: Continue your task now. These threads use separate checkouts. You can edit the same files in parallel. ' +
+        'Stay in your checkout, verify progress and finish the remaining work. If a change is missing, report it instead of waiting.';
+      return this.resumeWait(t, {
+        ...this.work(prompt, this.now()),
+        wake: 'These threads use separate checkouts. Continuing in parallel.',
+        compute,
+      });
+    }
     outcome ??=
       !target || target.retired
         ? 'was removed'
@@ -1030,29 +1074,23 @@ export class Engine {
             : target.status === 'sleeping'
               ? 'was paused'
               : 'finished';
-    delete t.waitFor;
-    delete t.wakeAt;
-    delete t.reason;
-    t.queue.unshift({
-      ...this.work(
-        'Hive: ' +
-          (target
-            ? 'thread ' + threadCode(target.id) + ' ' + JSON.stringify(target.title)
-            : 'the thread you waited for') +
-          ' ' +
-          outcome +
-          '. Continue the task you paused. Check the current state of any files it may have changed before you edit them.',
-        this.now(),
-      ),
-      requireAsk: t.continueAsk,
+    const prompt =
+      'Hive: ' +
+      (target
+        ? 'thread ' + threadCode(target.id) + ' ' + JSON.stringify(target.title)
+        : 'the thread you waited for') +
+      ' ' +
+      outcome +
+      '. Continue the task you paused. Check the current state of any files it may have changed before you edit them.';
+    this.resumeWait(t, {
+      ...this.work(prompt, this.now()),
       wake: (target ? '“' + target.title + '”' : 'The other thread') + ' ' + outcome + '. Continuing.',
+      compute,
     });
-    delete t.continueAsk;
-    t.status = 'queued';
   }
   // Called when a finished reply asks to wait. Never parks a thread behind
   // one that cannot finish without it, or behind one that is already done.
-  private requestWait(t: Thread, code: string, requireAsk?: true) {
+  private requestWait(t: Thread, code: string, job: NonNullable<Thread['active']>) {
     const matches = this.list.filter((o) => o !== t && !o.parent && o.id.startsWith(code));
     if (matches.length !== 1) {
       this.note(t, 'No thread ' + code + ' is open in this project, so there is nothing to wait for.');
@@ -1066,6 +1104,14 @@ export class Engine {
       return;
     }
     const target = matches[0];
+    // A resumed provider session can still remember the old board instructions.
+    // Correct it once without letting an invalid wait spend turns in a loop.
+    if (separateCheckouts(t, target) && job.wake) {
+      this.note(t, 'The agent asked to wait again despite separate checkouts. Send a message to continue.');
+      return;
+    }
+    t.continueAsk = job.permission === 'ask' || job.requireAsk ? true : undefined;
+    if (separateCheckouts(t, target)) return this.wake(t, target, undefined, job.compute);
     const seen = new Set<string>();
     let cycle = false;
     for (
@@ -1076,14 +1122,13 @@ export class Engine {
       seen.add(other.id);
       if (other.waitFor === t.id) cycle = true;
     }
-    t.continueAsk = requireAsk;
     if (cycle) this.wake(t, target, 'is itself waiting for this thread, so neither can wait for the other');
     else if (target.retired || !this.busy(target)) this.wake(t, target);
     else {
       t.status = 'sleeping';
       t.waitFor = target.id;
       t.reason = 'Waiting for “' + target.title + '” to finish';
-      this.note(t, t.reason + '. Hive continues this thread then. Resume to continue now.');
+      this.note(t, t.reason + waitHint);
     }
   }
   private workspaceWait(t: Thread): string | null {
@@ -1724,6 +1769,24 @@ export class Engine {
           if (t.queue[0] === item && t.status === 'queued') delete t.reason;
           break;
         }
+        case 'steerWaiting': {
+          check(
+            t.status === 'sleeping' && t.waitFor && t.waitFor === c.waitFor && !t.parent && !t.active,
+            'The wait changed. Check the queue before steering.',
+          );
+          const item = t.queue.find((w) => w.id === c.item);
+          check(item && item.kind === 'chat' && canSteerItem(item), 'Message no longer queued.');
+          // There is no live turn. Replace the automatic continuation with
+          // this message and run normal admission immediately after commit.
+          item.steerAfterWait = true;
+          item.priority = true;
+          t.queue = t.queue.filter((w) => w !== item);
+          this.resumeWait(t, item);
+          delete t.waits;
+          delete t.settled;
+          effect = () => this.tick();
+          break;
+        }
         case 'steerQueued':
         case 'send':
           if (c.kind === 'send' && (c.chatMode || c.reviewers || c.delegate !== undefined)) {
@@ -1746,11 +1809,12 @@ export class Engine {
               'This turn is no longer accepting live messages.',
             );
             let prompt: string;
+            let refs: Work['attachments'];
+            let parts: ReturnType<typeof prepareInput>['parts'] | undefined;
             if (c.kind === 'steerQueued') {
               check(t.active?.id === c.turn, 'The active turn changed. Check the queue.');
               const item = t.queue.find((w) => w.id === c.item);
-              check(item && (item.kind === 'chat' || item.kind === 'review'), 'Message no longer queued.');
-              check(!item.attachments?.length, 'Leave messages with attachments queued.');
+              check(item && canSteerItem(item), 'Message no longer queued.');
               check(
                 !item.requireAsk || t.active.permission === 'ask',
                 'Keep this message queued or switch the active turn to Ask.',
@@ -1761,6 +1825,23 @@ export class Engine {
                   'Leave this task queued for its hardware check.',
                 );
               prompt = item.prompt;
+              refs = item.attachments;
+              if (refs?.length && t.provider !== 'demo') {
+                // Prepare before dequeueing. A missing file leaves the whole
+                // message queued. Temporary files live until this turn ends.
+                try {
+                  const prepared = prepareInput(
+                    prompt,
+                    prompt,
+                    refs,
+                    (id) => this.store.attachment(id)?.data,
+                  );
+                  parts = prepared.parts;
+                  (l.steerCleanups ??= []).push(prepared.cleanup);
+                } catch {
+                  throw new Conflict('Could not read the attachments. The message is still queued.');
+                }
+              }
               // Commit removal and the receipt together, before contacting the provider.
               t.queue = t.queue.filter((w) => w !== item);
             } else {
@@ -1772,12 +1853,12 @@ export class Engine {
               prompt = c.prompt;
             }
             const steer = l.steer;
-            this.note(t, 'Steer: ' + prompt, 'user');
+            this.note(t, 'Steer: ' + prompt, 'user', refs);
             effect = () =>
               void Promise.resolve()
                 .then(() => {
                   if (this.live.get(t.id) !== l || l.abort.signal.aborted) throw Error();
-                  return steer(prompt);
+                  return steer(prompt, parts);
                 })
                 .then(
                   () => this.steerResult(t, 'Steer accepted.'),
@@ -2047,6 +2128,7 @@ export class Engine {
             continuation: t.lastFailed.continuation,
             compute: t.lastFailed.compute,
             ...(t.lastFailed.wake && { wake: t.lastFailed.wake }),
+            ...(t.lastFailed.steerAfterWait && { steerAfterWait: true }),
           });
           delete t.lastFailed;
           delete t.settled;
@@ -2665,7 +2747,8 @@ export class Engine {
       }
       if (t.status === 'sleeping' && t.waitFor) {
         const target = this.threads.get(t.waitFor);
-        if (!target || target.retired || !this.busy(target)) {
+        // Older builds could park threads that work in different checkouts.
+        if (separateCheckouts(t, target) || !target || target.retired || !this.busy(target)) {
           this.wake(t, target);
           this.save('wake', [t]);
         }
@@ -2706,7 +2789,14 @@ export class Engine {
         continue;
       const job = t.queue[0];
       // Hive's own continuation after a wait resumes the lead. It is not a new task for the team.
-      if (job.kind !== 'chat' || job.teamReports !== undefined || job.wake || job.continuation) continue;
+      if (
+        job.kind !== 'chat' ||
+        job.teamReports !== undefined ||
+        job.wake ||
+        job.steerAfterWait ||
+        job.continuation
+      )
+        continue;
       if (t.provider !== 'demo' && this.config.connected && !this.config.connected(t.provider, t.accountId))
         continue;
       if (!this.resetAllowed(t, now)) continue;
@@ -2741,7 +2831,7 @@ export class Engine {
       let heavy = false;
       const summary = t.separateWorkers && t.workingSwarm && next.teamReports !== undefined;
       if (!reason && !summary && this.config.hardware && (next.kind === 'chat' || next.kind === 'plan')) {
-        const intent = taskIntent(next.prompt, next.compute, t.lastCompute?.intent);
+        const intent = queuedIntent(t, next);
         const host = this.config.hardware();
         const fit = assessCompute(
           intent,
@@ -2871,6 +2961,7 @@ export class Engine {
               : 'Lead started with the available findings.',
         );
       else if (job.wake) this.note(t, job.wake);
+      else if (job.steerAfterWait) this.note(t, 'Steer: ' + job.prompt, 'user', job.attachments);
       else
         this.note(
           t,
@@ -2955,7 +3046,8 @@ export class Engine {
       !t.handoff &&
       job.kind === 'chat' &&
       job.teamReports === undefined &&
-      !job.wake
+      !job.wake &&
+      !job.steerAfterWait
         ? randomUUID()
         : undefined;
     const separateSummary = !!(t.separateWorkers && t.workingSwarm && job.teamReports !== undefined);
@@ -2967,10 +3059,8 @@ export class Engine {
     let spawnedSinceBlock = false;
     let output: Message | undefined;
     let maskReply = replyRedactor();
-    const endReply = () => {
-      if (output) output.text = maskReply('', true);
-      output = undefined;
-    };
+    const acceptsWait = !separateSummary && job.kind === 'chat' && this.coordinated(t);
+    let waitCode: string | undefined;
     let flush: ReturnType<typeof setTimeout> | undefined;
     const current = () => !this.closed && t.active === job && !l.abort.signal.aborted;
     const update = () => {
@@ -2981,16 +3071,30 @@ export class Engine {
         }, 100);
     };
     let title: ReturnType<typeof titleStream> | undefined;
-    let replyModel: string | undefined;
-    const append = (text: string) => {
-      if (!text) return;
-      if (!output) {
-        maskReply = replyRedactor();
-        this.note(t, '', 'assistant');
-        output = t.messages.at(-1)!;
+    const suggest = (value: string) => {
+      if (job.suggestTitle) {
+        t.title = redact(value);
+        delete job.suggestTitle;
       }
+    };
+    let replyModel: string | undefined;
+    const append = (text: string, end = false) => {
+      if (!text && !end) return;
+      let visible = maskReply(text, end);
+      if (acceptsWait) {
+        const parsed = waitReply(visible, !end);
+        waitCode = parsed.code;
+        visible = parsed.text;
+      }
+      if (!output && !visible.trim()) return;
+      output ??= this.note(t, '', 'assistant');
       if (replyModel) output.model = replyModel;
-      output.text = maskReply(text);
+      output.text = visible;
+    };
+    const endReply = () => {
+      append('', true);
+      output = undefined;
+      maskReply = replyRedactor();
     };
     let usedContext: NonNullable<Work['quotaRetry']>['context'];
     let prepared: ReturnType<typeof prepareInput> | undefined;
@@ -3103,11 +3207,7 @@ export class Engine {
           JSON.stringify(tail) +
           '\nCurrent request\n';
       }
-      if (job.suggestTitle && this.config.autoTitles?.() !== false) {
-        title = titleStream((value) => {
-          if (job.suggestTitle) t.title = redact(value);
-        });
-      }
+      if (job.suggestTitle && this.config.autoTitles?.() !== false) title = titleStream(suggest);
       const history = job.continuation ? t.messages.slice(job.continuation.from, turnStart) : [];
       const demoOutput =
         t.provider === 'demo' && job.continuation
@@ -3119,7 +3219,9 @@ export class Engine {
       const request =
         job.continuation && t.provider !== 'demo'
           ? continuationPrompt(job, history, !!job.continuation.moved)
-          : job.prompt;
+          : job.steerAfterWait
+            ? 'Hive: The user ended the wait. Follow this message now in the current session.\n' + job.prompt
+            : job.prompt;
       const hardware = l.assignment && t.provider !== 'demo' ? computeContext(l.assignment, job.compute) : '';
       const findings =
         job.teamReports === undefined
@@ -3342,11 +3444,6 @@ export class Engine {
               };
             }
           } else {
-            if (e.model && replyModel !== e.model) replyModel = redact(e.model).slice(0, 200);
-            // Only lead text carries the lead's model. Status events describe
-            // tools and child agents and never change this label.
-            if (e.model) t.reportedModel = replyModel;
-            if (e.effort) t.reportedEffort = redact(e.effort).slice(0, 24);
             // A status, steer or decision can arrive midway through a word.
             // Keep that block's masking state and split only at the provider's
             // next message boundary after an intervening row.
@@ -3354,10 +3451,23 @@ export class Engine {
               (e.newBlock || e.text.startsWith('\n\n')) &&
               (spawnedSinceBlock || (output && output !== t.messages.findLast((m) => !m.agent))) &&
               !maskReply.inKey();
+            // Providers can send commentary and tool activity before the
+            // answer carrying the title. Inspect each new block's first line.
+            if (title && (split || e.newBlock) && !maskReply.inKey()) {
+              const tail = title('', true);
+              append(decision ? decision.visible(tail) : tail);
+              title = titleStream(suggest);
+            }
             if (split) endReply();
+            // Close the previous block before applying the new lead model.
+            // Tool and child agent events never change this label.
+            if (e.model && replyModel !== e.model) replyModel = redact(e.model).slice(0, 200);
+            if (e.model) t.reportedModel = replyModel;
+            if (e.effort) t.reportedEffort = redact(e.effort).slice(0, 24);
             if (!output) spawnedSinceBlock = false;
-            const text = split ? e.text.replace(/^\n\n/, '') : e.text;
-            const body = title ? title(text) : text;
+            const separator = (split || e.newBlock) && e.text.startsWith('\n\n');
+            const text = separator ? e.text.slice(2) : e.text;
+            const body = (separator && !split ? '\n\n' : '') + (title ? title(text) : text);
             append(decision ? decision.visible(body) : body);
           }
           update();
@@ -3462,18 +3572,8 @@ export class Engine {
       delete t.canSteer;
       delete t.approval;
       delete t.secretRequest;
-      if (!separateSummary && job.kind === 'chat' && this.coordinated(t)) {
-        const code = waitRequest(
-          t.messages
-            .slice(turnStart)
-            .filter((m) => m.role === 'assistant' && !m.agent)
-            .map((m) => m.text)
-            .join('\n'),
-        );
-        // Only a thread with nothing else pending may pause: a goal step, a
-        // review round or a queued message already decided what happens next.
-        if (code && t.status === 'idle') this.requestWait(t, code, job.requireAsk);
-      }
+      // A goal step, review round or queued user message takes precedence.
+      if (waitCode && t.status === 'idle' && this.coordinated(t)) this.requestWait(t, waitCode, job);
       // Keep history, including the scheduled prompt. Any tool event, user
       // intervention or substantive reply keeps this check in Working.
       if (
@@ -3539,6 +3639,7 @@ export class Engine {
       this.save('error', [t]);
     } finally {
       prepared?.cleanup();
+      for (const cleanup of l.steerCleanups ?? []) cleanup();
       clearTimeout(flush);
       // Ends the token at once. The thread counts as live until its command has stopped.
       const stopping = keys?.close();
@@ -3562,6 +3663,7 @@ export class Engine {
     work.prerequisiteReport = active.prerequisiteReport;
     work.progress = active.progress;
     if (active.wake) work.wake = active.wake;
+    if (active.steerAfterWait) work.steerAfterWait = true;
     work.continuation = {
       from: live.from,
       startedAt: active.startedAt,

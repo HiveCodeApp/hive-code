@@ -36,7 +36,7 @@ import {
 } from 'react';
 import {
   BookOpenText,
-  ChevronRight,
+  Boxes,
   ExternalLink,
   GitFork,
   HardDrive,
@@ -61,15 +61,15 @@ import {
   type AutoSettleSettings,
   type Snapshot,
 } from '../../../packages/contracts/src/index.ts';
-import { names } from './Accounts';
-import { AccountIcon } from './AccountIcon';
+import { Accounts } from './Accounts';
 import { Modal, type ModalControls } from './Tools';
 import './settings.css';
 
 const categories = {
   General: SlidersHorizontal,
   Theme: Palette,
-  'Accounts & models': UsersRound,
+  Providers: UsersRound,
+  Models: Boxes,
   'Project context': BookOpenText,
   'Isolated workspaces': GitFork,
   Storage: HardDrive,
@@ -82,7 +82,7 @@ const categoryMotion = { default: 'none', category: 'settings-category' };
 type Section = {
   category: Category;
   also?: Category;
-  title: string;
+  title?: string;
   items: { keywords: string; control: ReactNode }[];
 };
 
@@ -294,9 +294,8 @@ export function SettingsModal({
   state,
   defaultModel,
   setDefaultModel,
-  chosen,
   modal,
-  manage,
+  selectAccount,
   dark,
   theme,
   chatText,
@@ -320,9 +319,8 @@ export function SettingsModal({
   state: Snapshot;
   defaultModel?: ModelPreference;
   setDefaultModel: (value?: ModelPreference) => void;
-  chosen?: Account;
   modal: ModalControls;
-  manage: () => void;
+  selectAccount: (account?: Account) => void;
   dark: boolean;
   theme: (value: boolean) => void;
   chatText: ChatText;
@@ -376,6 +374,7 @@ export function SettingsModal({
   );
   const [query, setQuery] = useState(library ? 'agent library' : '');
   const search = useRef<HTMLInputElement>(null);
+  const accountBack = useRef<() => boolean>(null);
   const results = useRef<HTMLDivElement>(null);
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = terms.length > 0;
@@ -644,36 +643,24 @@ export function SettingsModal({
       ],
     },
     {
-      category: 'Accounts & models',
-      title: 'Sign-in',
+      category: 'Providers',
       items: [
         {
-          keywords: 'accounts manage sign in login provider ChatGPT OpenAI Codex Claude Anthropic',
+          keywords:
+            'accounts add edit rename manage disconnect remove sign in login provider ChatGPT OpenAI Codex Claude Anthropic billing subscription',
           control: (
-            <button className="account-setting settings-link" onClick={() => void modal.dismiss(manage)}>
-              {chosen ? <AccountIcon account={chosen} /> : <UsersRound size={18} />}
-              <span>
-                <b>Accounts</b>
-                <small>
-                  {chosen
-                    ? [
-                        names[chosen.provider],
-                        chosen.billing === 'api' && 'API billing',
-                        chosen.email || chosen.label,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : 'Sign in to ChatGPT or Claude'}
-                </small>
-              </span>
-              <ChevronRight size={16} />
-            </button>
+            <Accounts
+              state={state}
+              first={false}
+              done={selectAccount}
+              settings={{ back: accountBack, searching }}
+            />
           ),
         },
       ],
     },
     {
-      category: 'Accounts & models',
+      category: 'Models',
       title: 'New threads',
       items: [
         {
@@ -685,7 +672,7 @@ export function SettingsModal({
       ],
     },
     {
-      category: 'Accounts & models',
+      category: 'Models',
       title: 'Task preferences',
       items: [
         {
@@ -938,7 +925,11 @@ export function SettingsModal({
     <Modal
       title="Settings"
       modal={modal}
-      onEscape={query ? clearSearch : undefined}
+      onEscape={() => {
+        if (accountBack.current?.()) return;
+        if (query) clearSearch();
+        else void modal.dismiss();
+      }}
       actions={
         <>
           <span aria-hidden="true" className="settings-divider">
@@ -1007,15 +998,19 @@ export function SettingsModal({
             </div>
           )}
           {groups.map((group) => (
-            <section key={group.title} hidden={!group.visible}>
-              <h3>
-                {searching && <span>{group.category} / </span>}
-                {group.title}
-              </h3>
+            <section key={group.title ?? group.category} hidden={!group.visible}>
+              {group.title && (
+                <h3>
+                  {searching && <span>{group.category} / </span>}
+                  {group.title}
+                </h3>
+              )}
               <div className="settings-card">
                 {group.items.map((item) => (
                   <SettingItem key={item.keywords} visible={item.visible}>
-                    {item.control}
+                    {/* Pending accounts persist on the host. On return, offer the list
+                        and let users pick which sign-in to continue. */}
+                    {item.visible || group.category !== 'Providers' ? item.control : null}
                   </SettingItem>
                 ))}
               </div>
