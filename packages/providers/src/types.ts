@@ -1,4 +1,5 @@
 import type { AgentActivity, Thread } from '../../contracts/src/index.ts';
+import type { KeyAccess } from './key-tools.ts';
 
 export type ProviderName = 'codex' | 'claude';
 export type Permission = 'auto' | 'ask';
@@ -50,6 +51,8 @@ export interface RunProviderInput {
   /** Recheck admission after CLI startup, before the first prompt. */
   confirmHardware?: () => void;
   readOnly?: boolean;
+  /** Hive's own tools for asking the owner for a key. Ignored in a read-only run. */
+  keys?: KeyAccess;
   cwd: string;
   prompt: string;
   sessionId?: string;

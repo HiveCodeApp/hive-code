@@ -50,6 +50,7 @@ import {
   isolatesByDefault,
 } from '../../../packages/contracts/src/coordination.ts';
 import { chatImage } from './chat-image.ts';
+import { secretService } from './secrets.ts'; // Private keys
 import { changes } from './changes.ts';
 import { demo } from '../../../packages/core/src/demo.ts';
 import { runProvider } from '../../../packages/providers/src/index.ts';
@@ -108,6 +109,8 @@ export async function serve(
     sampleGpu?: Parameters<typeof gpuMonitor>[1];
     sampleHost?: typeof sampleHost;
     simulation?: ReturnType<typeof demo>;
+    /** Private keys: encryption held by the desktop sign-in, such as Electron's safeStorage. */
+    protector?: Parameters<typeof secretService>[0]['protector'];
     /** Replaces the provider for one-off questions in offline tests. */
     ask?: (prompt: string) => Promise<string>;
   },
@@ -248,7 +251,15 @@ export async function serve(
       /* A missing or unsafe private home must not prevent local project use. */
     }
   }
-  const engine = new Engine({
+  // Private keys: one service per open project.
+  const secrets = secretService({
+    root: opts.accountRoot,
+    project: cwd,
+    protector: opts.protector,
+    engine: () => engine,
+  });
+  const engine: Engine = new Engine({
+    keys: secrets.open, // Private keys
     globalMemory,
     parallelShared: () => concurrency.shared,
     coordination: () => coordination.awareness,
@@ -663,6 +674,11 @@ export async function serve(
           key: draftKey.toString('base64'),
           receipts: Object.fromEntries(parsed.data.keys.map((key) => [key, engine.commandResult(key)])),
         });
+      }
+      // Private keys: the reply never repeats the request.
+      if (path === '/api/secrets') {
+        const result = secrets.request(req.method, body);
+        return send(result.status, result.body);
       }
       if (path === '/api/phones' && (req.method === 'GET' || req.method === 'POST'))
         return send(200, phones.owner(origin + '/phone', body));
@@ -1183,6 +1199,7 @@ export async function serve(
     await render.close();
     await workspaces.close();
     await engine.close();
+    await secrets.close(); // Private keys
     extensions?.close();
     globalMemory?.close();
     throw e;
@@ -1319,6 +1336,7 @@ export async function serve(
       await Promise.all([
         done,
         stopping,
+        secrets.close(), // Private keys
         workspaces.close(),
         render.close(),
         runtimes.close(),

@@ -64,6 +64,20 @@ Neither adapter passes a bypass flag, and neither ever answers "approve for the 
 - Any tool call with a path outside the workspace is denied without asking. `Read`, `Glob`, `Grep` and `LS` inside the workspace are allowed without asking. Everything else goes to `approve`.
 - A gated tool that returns a successful result with no recorded decision stops the run with `policy`. This is a detection after the fact, in case a future CLI version ignores the inline settings.
 
+## Private key requests
+
+An interactive turn that can edit files is offered Hive's two [key tools](secrets.md) over streamable HTTP on loopback. Read-only runs, reviewers and work from a paired computer are not.
+
+| | Codex | Claude Code |
+| --- | --- | --- |
+| Address and token | `mcp_servers.hive_keys` in the `config` of `thread/start` and `thread/resume`, over stdin | `--mcp-config` with a file in a new folder only this user can open, deleted after the turn |
+| Permission | `default_tools_approval_mode: approve` for this server only. If the CLI asks anyway, the adapter accepts these two tools and declines every other elicitation. | The adapter allows these two tools when the CLI asks. Other tools keep their usual rules. |
+| Waiting | `tool_timeout_sec` of seven days | `timeout` of seven days |
+
+Without `approve`, Codex in **Auto** sends the call to its own reviewer, which can refuse it before the owner sees anything. While a call waits, Hive also sends a comment every 15 seconds to keep the connection active.
+
+Checked on 2026-12-16 with the versions above, throwaway profiles and a scripted local model in place of the provider. No account was used. Both CLIs listed and called the tools in Auto and Ask, resumed the session with a new token, ended the wait when the turn was stopped, and held a single call open for 16 minutes. Longer waits, live models and Windows were not tested.
+
 ## Limits to know about
 
 1. **Codex runs "known safe" commands without asking.** `untrusted` is its strictest policy and still lets its built-in list of read-only commands (`ls`, `cat` and similar) run inside the sandbox unprompted. There is no stricter value in this version.

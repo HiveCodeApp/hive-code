@@ -75,6 +75,9 @@ type Options = {
   view: (t: Thread) => { path: string; base?: string } | undefined;
 };
 
+// What the owner has to answer, of either kind.
+const waiting = (t: Thread) => t.approval?.id ?? t.secretRequest?.id;
+
 function summary(t: Thread): PhoneThread {
   return {
     id: t.id,
@@ -88,7 +91,7 @@ function summary(t: Thread): PhoneThread {
     chatMode: t.chatMode ?? (t.peer ? 'review' : undefined),
     agents: t.reviewBatch?.length ?? t.reviewers?.length ?? (t.peer ? 1 : undefined),
     queued: t.queue.length,
-    question: !!t.approval,
+    question: !!waiting(t),
   };
 }
 function history(t: Thread) {
@@ -129,7 +132,7 @@ export function openPhones(opts: Options) {
     }
   }, refuse);
   let alerts: ReturnType<typeof openPhoneAlerts> | undefined;
-  const approvals = () => engine.list.flatMap((t) => (t.approval ? [t.approval.id] : []));
+  const approvals = () => engine.list.flatMap((t) => waiting(t) ?? []);
   function notifications() {
     if (!alerts) {
       const store = trust();
@@ -285,7 +288,7 @@ export function openPhones(opts: Options) {
       t.handoff,
       mode,
     );
-    const destination = [config, attempt(t), t.active?.permission, t.approval?.id];
+    const destination = [config, attempt(t), t.active?.permission, waiting(t)];
     const available = (provider: Provider, account?: string) =>
       offered.some((a) => a.provider === provider && a.id === account);
     const connected = available(t.provider, t.accountId);
@@ -318,7 +321,7 @@ export function openPhones(opts: Options) {
         targets.push([
           id,
           attempt(item),
-          item.approval?.id,
+          waiting(item),
           item.queue.map((q) => q.id),
           item.reviewBatch,
           item.schedule?.revision,
@@ -364,7 +367,7 @@ export function openPhones(opts: Options) {
     if (previous === cursor) return { unchanged: true };
     const ordered = engine.list
       .filter((t) => !t.retired)
-      .sort((a, b) => Number(!!b.approval) - Number(!!a.approval) || b.updated - a.updated);
+      .sort((a, b) => Number(!!waiting(b)) - Number(!!waiting(a)) || b.updated - a.updated);
     return {
       cursor,
       ...(voice && { voice }),
@@ -384,7 +387,8 @@ export function openPhones(opts: Options) {
               return member ? [summary(member)] : [];
             }),
             approval: t.approval && { id: t.approval.id, text: redact(t.approval.text) },
-            reason: t.reason && redact(t.reason),
+            // A key is typed on the owner's computer only. A phone never sees what was asked.
+            reason: t.secretRequest ? 'Enter the key on your computer.' : t.reason && redact(t.reason),
             account: t.accountId ? offered.find((a) => a.id === t.accountId)?.label : undefined,
             schedule: !!t.schedule,
             permission: t.active?.permission ?? (restrictedAccess(t.personal) ? 'ask' : permission),

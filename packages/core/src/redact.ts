@@ -1,11 +1,12 @@
+import { privateKeyStart, tokenShape, webTokenShape } from '../../contracts/src/secrets.ts';
 import { redact as redactProvider } from '../../providers/src/types.ts';
 
 // Keep the context around a value (especially command separators in an
 // approval). Match partial quoted values too, while a reply is streaming.
 const field =
   /(\b(?:[a-z0-9]{1,32}[_-]){0,5}(?:authorization|api[_-]?key|password|access[_-]?token|secret[_-]access[_-]key|secret|token)["']?[ \t]*(?::|=(?!=|>))[ \t]*(?:\r?\n[+-]?[ \t]+)?(?:(?:Bearer|Basic)[ \t]+)?)("(?:[^"\\\r\n]|\\.)*"?|'(?:[^'\\\r\n]|\\.)*'?|[^\s,"';&|}<>]+)/gi;
-// A quoted search term can describe the marker without opening a key.
-const keyStart = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?!["'`])/;
+const tokens = new RegExp(tokenShape, 'g');
+const webTokens = new RegExp(webTokenShape, 'g');
 const keyEnd = /-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
 
 function mask(text: string, live: boolean) {
@@ -17,9 +18,9 @@ function mask(text: string, live: boolean) {
         prefix + quote + '[redacted]' + (quote && value.length > 1 && value.endsWith(quote) ? quote : '')
       );
     })
-    .replace(/\b(?:[spr]k-[\w-]{12,}|gh[pousr]_[\w-]{15,}|github_pat_[\w-]{15,})/g, '[redacted]')
+    .replace(tokens, '[redacted]')
     .replace(/\b(Bearer[ \t]+)[a-z\d._~+/=-]{8,}/gi, '$1[redacted]')
-    .replace(/\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/g, '[redacted]');
+    .replace(webTokens, '[redacted]');
   // Never expose a plausible token prefix while waiting for its suffix.
   if (!live) return clean;
   return clean
@@ -31,7 +32,7 @@ function mask(text: string, live: boolean) {
 function project(text: string, hidden = false, live = false) {
   let clean = '';
   while (text) {
-    const marker = (hidden ? keyEnd : keyStart).exec(text);
+    const marker = (hidden ? keyEnd : privateKeyStart).exec(text);
     if (!marker) break;
     if (!hidden) clean += mask(text.slice(0, marker.index), false) + '[redacted]';
     hidden = !hidden;

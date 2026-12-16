@@ -63,3 +63,39 @@ export type SavedSecrets = {
    */
   protection: 'keychain' | 'file' | 'none';
 };
+
+// Credential shapes shared with the reply redactor. No flags, so a caller can
+// test one without carrying a position between calls.
+export const tokenShape = /\b(?:[spr]k-[\w-]{12,}|gh[pousr]_[\w-]{15,}|github_pat_[\w-]{15,})/;
+export const webTokenShape = /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/;
+// A quoted search term can describe the marker without opening a key.
+export const privateKeyStart = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?!["'`])/;
+
+const issued = [
+  /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/,
+  /\bwhsec_[A-Za-z0-9+/=]{20,}/,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
+  /\bAIza[\w-]{35}/,
+  /\bxox[abeoprs]-[\w-]{16,}/,
+  /\bglpat-[\w-]{20,}/,
+  /\bnpm_[A-Za-z0-9]{36}\b/,
+  /\bhf_[A-Za-z0-9]{30,}/,
+  /\bSG\.[\w-]{16,}\.[\w-]{16,}/,
+];
+const assigned =
+  /\b(?:[A-Za-z0-9]{1,32}[_-]){0,5}(?:api[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|secret|password|token)["']?[ \t]*[:=][ \t]*["']?([\w+/=.~-]{20,})/gi;
+const mixed = (text: string) => /\d/.test(text) && /[A-Za-z]/.test(text);
+
+/**
+ * Whether text contains something that is almost certainly a credential. A
+ * false alarm interrupts ordinary writing, so commit hashes, IDs, placeholders
+ * and variables such as `$API_KEY` don't count. Never proof that text is safe.
+ */
+export function looksLikeSecret(text: string): boolean {
+  if (privateKeyStart.test(text) || webTokenShape.test(text)) return true;
+  if (issued.some((shape) => shape.test(text))) return true;
+  const token = tokenShape.exec(text)?.[0];
+  if (token && mixed(token.replace(/^[a-z]+[-_]/, ''))) return true;
+  for (const [, value] of text.matchAll(assigned)) if (mixed(value)) return true;
+  return false;
+}

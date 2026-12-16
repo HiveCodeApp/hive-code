@@ -1,7 +1,9 @@
 import { claudeContext, claudeTurnUsage, claudeWindows } from './usage.ts';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { claudeKeyConfig, claudeKeyTool } from './key-tools.ts';
 import { profileEnv, startProcess } from './process.ts';
 import {
   ProviderError,
@@ -99,6 +101,21 @@ export async function runClaude(
       ? { sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false } }
       : {}),
   };
+  const keys = input.readOnly ? undefined : input.keys;
+  // mkdtemp creates a folder only this user can open.
+  const keyFolder = keys && mkdtempSync(join(tmpdir(), 'hive-keys-'));
+  const keyFile = keyFolder && join(keyFolder, 'mcp.json');
+  const forgetKeys = () => {
+    if (keyFolder) rmSync(keyFolder, { recursive: true, force: true, maxRetries: 2 });
+  };
+  if (keys && keyFile) {
+    try {
+      writeFileSync(keyFile, JSON.stringify(claudeKeyConfig(keys)), { mode: 0o600, flag: 'wx' });
+    } catch (error) {
+      forgetKeys();
+      throw error;
+    }
+  }
   const args = [
     '-p',
     '--input-format',
@@ -118,6 +135,7 @@ export async function runClaude(
     '--setting-sources',
     '',
     '--strict-mcp-config',
+    ...(keyFile ? ['--mcp-config', keyFile] : []),
     '--disallowedTools',
     'Agent,Task',
     ...(input.readOnly ? ['--tools', 'Read,Glob,Grep'] : []),
@@ -190,12 +208,18 @@ export async function runClaude(
     });
   };
 
-  const proc = start('claude', args, {
-    cwd: workspace.root,
-    // API-key billing is a distinct opt-in path, and nested-session markers must not leak in.
-    env: profileEnv('claude', input.profileEnv, input.projectPython),
-    onLine: (line) => onLine(line),
-  });
+  let proc: ReturnType<typeof start>;
+  try {
+    proc = start('claude', args, {
+      cwd: workspace.root,
+      // API-key billing is a distinct opt-in path, and nested-session markers must not leak in.
+      env: profileEnv('claude', input.profileEnv, input.projectPython),
+      onLine: (line) => onLine(line),
+    });
+  } catch (error) {
+    forgetKeys();
+    throw error;
+  }
 
   const sendUser = (text: string, parts?: RunProviderInput['parts']): string | undefined => {
     const uuid = randomUUID();
@@ -268,6 +292,8 @@ export async function runClaude(
         message: 'Subagents cannot request manual approval. Report this to the lead.',
       };
     }
+    // Hive asks the owner for the key itself. That answer covers this one call.
+    if (!allowed && keys && claudeKeyTool(tool)) allowed = true;
     if (!allowed) {
       try {
         allowed = (await input.approve(describeTool(tool, toolInput), cancelled, eligibleForAuto)) === true;
@@ -696,5 +722,6 @@ export async function runClaude(
     settle(new ProviderError('failed', 'Claude run ended', 'claude'));
     input.signal.removeEventListener('abort', onAbort);
     await proc.destroy();
+    forgetKeys();
   }
 }

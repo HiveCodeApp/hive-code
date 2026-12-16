@@ -65,10 +65,20 @@ import { decodeFiles, prepareInput, type StoredFile } from './attachments.ts';
 import { Store } from './store.ts';
 import { moveBlocker, moveThreads, resumeMoves, type MoveTarget } from './move-thread.ts';
 import type { Adapter } from './demo.ts';
+import type { KeySession, KeyTurn } from './secrets.ts';
+import type { SecretRequest } from '../../contracts/src/secrets.ts';
 import type { Permission } from '../../providers/src/types.ts';
 // A present key permits dispatch this tick. Only the originally selected
 // accounts may exchange the captured text.
 type ReadyWorkers = Map<string, Work['prerequisiteReport']>;
+// One question for the owner, an ordinary approval or a request for keys.
+// Only the first in line is shown, and each kind has its own way to answer.
+type Decision = {
+  request?: NonNullable<Thread['approval']>;
+  secret?: SecretRequest;
+  resolve: (yes: boolean) => void;
+  eligibleForAuto?: () => boolean;
+};
 type Live = {
   heavy: boolean;
   assignment?: ComputeAssignment;
@@ -78,11 +88,7 @@ type Live = {
   from: number;
   includeContext?: boolean;
   done?: Promise<void>;
-  decisions: {
-    request: NonNullable<Thread['approval']>;
-    resolve: (yes: boolean) => void;
-    eligibleForAuto?: () => boolean;
-  }[];
+  decisions: Decision[];
   setPermission?: (mode: Permission) => Promise<void>;
   changingPermission?: boolean;
   steer?: (s: string) => Promise<void>;
@@ -106,6 +112,8 @@ type Config = {
   hardware?: (reservedGpu?: boolean) => ComputeHost;
   workerPaused?: () => boolean;
   heavyLimit?: () => number;
+  // Lets a writable local turn ask the owner for a key. Absent on hosts without it.
+  keys?: (turn: KeyTurn) => Promise<KeySession>;
   completedTask?: (provider: Provider, assignment: ComputeAssignment, elapsedMs: number) => void;
   blocked: (active: number) => string | AdmissionWarning | null;
   now?: () => number;
@@ -185,6 +193,9 @@ function expiredApproval(question: string, updating = false) {
   );
 }
 
+const keyQuestion = (request: SecretRequest) =>
+  'Key request for ' + request.keys.map((key) => key.name).join(', ');
+
 // Streaming, usage, permission and metadata writes still advance updated for
 // snapshots and workspace checks, but must not reshuffle the sidebar.
 const activityEvents = new Set([
@@ -215,6 +226,7 @@ function canAutoSettle(t: Thread) {
     !t.queue.length &&
     !t.active &&
     !t.approval &&
+    !t.secretRequest &&
     !t.handoff &&
     !t.schedule &&
     !t.goalPaused &&
@@ -327,14 +339,16 @@ export class Engine {
           t.id,
           'Machine connection interrupted. Check both computers for partial work before starting another task.',
         );
-      } else if (t.active || t.approval || t.status === 'running') {
+      } else if (t.active || t.approval || t.secretRequest || t.status === 'running') {
         // The provider process that asked is gone, so its question can never be
         // answered. Keep what was asked as history, in the same transaction that
         // drops the live request: a later restart finds nothing left to recover.
         if (t.approval) this.note(t, expiredApproval(t.approval.text));
+        if (t.secretRequest) this.note(t, expiredApproval(keyQuestion(t.secretRequest)));
         t.lastFailed = t.active;
         delete t.active;
         delete t.approval;
+        delete t.secretRequest;
         delete t.canSteer;
         t.status = 'interrupted';
         this.note(
@@ -703,6 +717,7 @@ export class Engine {
         (t.status !== 'idle' && t.status !== 'stopped') ||
         t.active ||
         t.approval ||
+        t.secretRequest ||
         t.canSteer ||
         t.queue.length ||
         t.schedule ||
@@ -1179,6 +1194,7 @@ export class Engine {
     delete t.lastFailed;
     delete t.active;
     delete t.approval;
+    delete t.secretRequest;
     delete t.canSteer;
     delete t.reason;
     t.queue = [];
@@ -1489,6 +1505,7 @@ export class Engine {
         delete t.waits;
         delete t.active;
         delete t.approval;
+        delete t.secretRequest;
         delete t.reason;
         delete t.canSteer;
         this.note(t, 'Stopped. Check for partial changes.');
@@ -1631,7 +1648,7 @@ export class Engine {
           break;
         case 'decide': {
           check(
-            l && t.status === 'approval' && l.decisions[0]?.request.id === c.approval,
+            l && t.status === 'approval' && l.decisions[0]?.request?.id === c.approval,
             'Decision expired',
           );
           const { resolve } = l.decisions.shift()!;
@@ -1926,8 +1943,81 @@ export class Engine {
     for (const d of approved) d.resolve(true);
   }
   private showDecision(t: Thread, l: Live) {
-    t.approval = l.decisions[0]?.request;
-    t.status = t.approval ? 'approval' : 'running';
+    const next = l.decisions[0];
+    t.approval = next?.request;
+    if (next?.secret) t.secretRequest = next.secret;
+    else delete t.secretRequest;
+    t.status = next ? 'approval' : 'running';
+  }
+  private askOwner(
+    t: Thread,
+    l: Live,
+    current: () => boolean,
+    question: Omit<Decision, 'resolve'>,
+    cancelled?: AbortSignal,
+  ) {
+    return new Promise<boolean>((resolve) => {
+      const withdraw = () => {
+        const index = l.decisions.indexOf(decision);
+        if (index < 0) return;
+        l.decisions.splice(index, 1)[0].resolve(false);
+        if (index === 0 && current()) {
+          this.showDecision(t, l);
+          this.save('approval withdrawn', [t]);
+        }
+      };
+      const decision: Decision = {
+        ...question,
+        resolve: (yes) => {
+          cancelled?.removeEventListener('abort', withdraw);
+          resolve(yes);
+        },
+      };
+      cancelled?.addEventListener('abort', withdraw, { once: true });
+      l.decisions.push(decision);
+      if (l.decisions.length === 1) {
+        this.showDecision(t, l);
+        this.save('approval', [t]);
+      }
+    });
+  }
+  /** The key request the owner is looking at. Anything else has ended. */
+  keyRequest(id: string, request: string) {
+    const t = this.threads.get(id);
+    const shown = this.live.get(id)?.decisions[0]?.secret;
+    check(
+      !this.closed && t?.status === 'approval' && shown && shown.id === request,
+      'This key request has ended. Check the thread.',
+    );
+    return shown;
+  }
+  // Takes the decision only. The caller keeps the values, so none can reach a
+  // thread, a receipt or an event. Never called by an owner or phone command.
+  answerKeys(id: string, request: string, accept: boolean) {
+    const { keys } = this.keyRequest(id, request);
+    const t = this.find(id);
+    const l = this.live.get(id)!;
+    const { resolve } = l.decisions.shift()!;
+    this.showDecision(t, l);
+    this.note(
+      t,
+      accept ? 'Allowed once with ' + keys.map((key) => key.name).join(', ') + '.' : 'Key request declined.',
+    );
+    this.save('decide', [t]);
+    resolve(accept);
+  }
+  /** Keeps waiting requests right about which keys the owner can reuse. */
+  showSavedKeys(names: readonly string[]) {
+    const changed: Thread[] = [];
+    for (const [id, l] of this.live)
+      for (const { secret } of l.decisions)
+        for (const key of secret?.keys ?? []) {
+          if (key.saved === names.includes(key.name)) continue;
+          key.saved = !key.saved;
+          const t = this.find(id);
+          if (t.secretRequest === secret) changed.push(t);
+        }
+    if (changed.length && !this.closed) this.save('keys', changed);
   }
   private broadcast(c: Extract<Command, { kind: 'broadcast' }>, changed: Thread[]) {
     const lead = this.find(c.id);
@@ -2732,6 +2822,7 @@ export class Engine {
     };
     let usedContext: NonNullable<Work['quotaRetry']>['context'];
     let prepared: ReturnType<typeof prepareInput> | undefined;
+    let keys: KeySession | undefined;
     let cwd = this.config.cwd;
     try {
       if (t.scratch) {
@@ -2932,8 +3023,34 @@ export class Engine {
           );
       };
       confirmHardware();
+      // Never for reviewers, read-only work or anything tied to another machine.
+      if (
+        this.config.keys &&
+        !readOnly &&
+        job.kind !== 'review' &&
+        !t.handoff &&
+        !t.paired &&
+        !t.pairedRound
+      ) {
+        keys = await this.config
+          .keys({
+            cwd,
+            signal: l.abort.signal,
+            listen: t.provider !== 'demo',
+            ask: async (secret, cancelled) => {
+              delete job.settleIfEmpty;
+              if (!current() || cancelled.aborted) return false;
+              return this.askOwner(t, l, current, { secret }, cancelled);
+            },
+          })
+          // The turn is still useful without them.
+          .catch(() => undefined);
+        if (!current()) return;
+      }
       await this.config.run({
         confirmHardware,
+        ...(keys?.url && keys.token && { keys: { url: keys.url, token: keys.token } }),
+        ...(t.provider === 'demo' && keys && { demoKey: keys.simulate }),
         projectCheckedAt: l.projectCheckedAt,
         parts: prepared?.parts,
         provider: t.provider,
@@ -2966,31 +3083,8 @@ export class Engine {
         approve: async (text, cancelled, eligibleForAuto) => {
           delete job.settleIfEmpty;
           if (readOnly || !current() || cancelled?.aborted) return false;
-          return new Promise<boolean>((resolve) => {
-            const request = { text: redact(text), id: this.uid() };
-            const withdraw = () => {
-              const index = l.decisions.findIndex((d) => d.request === request);
-              if (index < 0) return;
-              l.decisions.splice(index, 1)[0].resolve(false);
-              if (index === 0 && current()) {
-                this.showDecision(t, l);
-                this.save('approval withdrawn', [t]);
-              }
-            };
-            cancelled?.addEventListener('abort', withdraw, { once: true });
-            l.decisions.push({
-              request,
-              eligibleForAuto,
-              resolve: (yes) => {
-                cancelled?.removeEventListener('abort', withdraw);
-                resolve(yes);
-              },
-            });
-            if (l.decisions.length === 1) {
-              this.showDecision(t, l);
-              this.save('approval', [t]);
-            }
-          });
+          const request = { text: redact(text), id: this.uid() };
+          return this.askOwner(t, l, current, { request, eligibleForAuto }, cancelled);
         },
         emit: (e) => {
           if (!current()) return;
@@ -3186,6 +3280,7 @@ export class Engine {
       delete t.active;
       delete t.canSteer;
       delete t.approval;
+      delete t.secretRequest;
       if (!separateSummary && job.kind === 'chat' && this.coordinated(t)) {
         const code = waitRequest(
           t.messages
@@ -3258,12 +3353,16 @@ export class Engine {
       delete t.active;
       delete t.canSteer;
       delete t.approval;
+      delete t.secretRequest;
       this.note(t, msg);
       this.save('error', [t]);
     } finally {
       prepared?.cleanup();
       clearTimeout(flush);
+      // Ends the token at once. The thread counts as live until its command has stopped.
+      const stopping = keys?.close();
       l.decisions.splice(0).forEach((d) => d.resolve(false));
+      if (stopping) await stopping.catch(() => undefined);
       this.live.delete(t.id);
     }
   }
@@ -3274,7 +3373,8 @@ export class Engine {
     const paused: Thread[] = [];
     for (const [id, live] of this.live) {
       const thread = this.find(id);
-      const { active, approval, canSteer, ...saved } = thread;
+      const { active, approval, secretRequest, canSteer, ...saved } = thread;
+      const question = approval?.text ?? (secretRequest && keyQuestion(secretRequest));
       if (!active || live.abort.signal.aborted || thread.handoff) continue;
       const work = this.work(active.prompt, active.at, active.kind);
       work.attachments = active.attachments;
@@ -3289,7 +3389,7 @@ export class Engine {
         from: live.from,
         startedAt: active.startedAt,
         permission: active.permission,
-        pendingApproval: !!approval,
+        pendingApproval: question !== undefined,
         provider: thread.provider,
         accountId: thread.accountId,
       };
@@ -3305,10 +3405,10 @@ export class Engine {
         queue: [work, ...thread.queue],
         updated: this.now(),
       };
-      if (approval) {
+      if (question !== undefined) {
         // Failed updates must leave the live request and history intact.
         checkpoint.messages = [...thread.messages];
-        this.note(checkpoint, expiredApproval(approval.text, true));
+        this.note(checkpoint, expiredApproval(question, true));
       }
       paused.push(checkpoint);
     }

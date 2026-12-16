@@ -23,6 +23,7 @@ export function moveBlocker(family: Thread[]): string | null {
       !['idle', 'stopped', 'failed', 'interrupted'].includes(t.status) ||
       t.active ||
       t.approval ||
+      t.secretRequest ||
       t.preparing ||
       t.queue.length ||
       t.schedule ||

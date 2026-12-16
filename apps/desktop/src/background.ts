@@ -74,7 +74,8 @@ export function background(root: string, notify: (message: string) => void, now 
         if (thread.retired) continue;
         if (status !== 'approval' && status !== 'blocked' && status !== 'failed' && status !== 'interrupted')
           continue;
-        const approval = status === 'approval' ? thread.approval?.id : undefined;
+        const approval =
+          status === 'approval' ? (thread.approval?.id ?? thread.secretRequest?.id) : undefined;
         if (status === 'approval' && !approval) continue;
         const last = previous?.get(id);
         const changed = !last || last.status !== status || last.approval !== approval;

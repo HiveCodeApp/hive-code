@@ -1,4 +1,5 @@
 import { codexContext, codexTurnUsage, codexWindows } from './usage.ts';
+import { codexKeyApproval, codexKeyConfig } from './key-tools.ts';
 import { profileEnv, startProcess } from './process.ts';
 import {
   ProviderError,
@@ -82,6 +83,7 @@ export async function runCodex(
   if (input.effort !== undefined && !effortLevel(input.effort))
     throw new ProviderError('input', 'Invalid reasoning level', 'codex');
 
+  const keys = input.readOnly ? undefined : input.keys;
   const auto = automatic(input);
   // Codex accepts reviewer changes under "untrusted" but still routes every
   // prompt to the user. Use a switchable policy for interactive turns, keeping
@@ -326,7 +328,13 @@ export async function runCodex(
         respond(id, { permissions: {}, scope: 'turn' });
         return;
       case 'mcpServer/elicitation/request':
-        respond(id, { action: 'decline' });
+        // Hive asks the owner for the key itself. No other server may ask through here.
+        respond(
+          id,
+          keys && source === threadId && codexKeyApproval(params)
+            ? { action: 'accept', content: {}, _meta: null }
+            : { action: 'decline' },
+        );
         return;
       case 'item/tool/requestUserInput':
         emit('status', 'Codex asked an interactive question, which this adapter cannot answer');
@@ -685,6 +693,7 @@ export async function runCodex(
           config = { 'windows.sandbox': 'unelevated' };
       }
     }
+    if (keys) config = { ...config, ...codexKeyConfig(keys) };
     const policy: Dict = {
       cwd: workspace.root,
       approvalPolicy,

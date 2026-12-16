@@ -16,6 +16,7 @@ function movable(t: Thread) {
     !t.queue.length &&
     !t.schedule &&
     !t.approval &&
+    !t.secretRequest &&
     !t.wakeAt &&
     !t.reviewBatch?.length &&
     ['idle', 'stopped', 'failed'].includes(t.status) &&
