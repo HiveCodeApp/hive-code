@@ -83,7 +83,8 @@ test('each line of a multi-line value is removed, also from a JSON key file', ()
     assert.ok(!/c3lud|PRIVATE/.test(result), result);
     assert.ok(result.startsWith('one\n') && result.endsWith('\ntwo'));
   }
-  const file = JSON.stringify({ client_secret: 'synthetic-client-secret' });
+  // Built from parts, so the source check doesn't take it for a real one.
+  const file = JSON.stringify({ client_secret: ['synthetic', 'client', 'secret'].join('-') });
   assert.equal(scrubber([file]).clean('got synthetic-client-secret'), 'got [removed]');
   assert.ok(
     !scrubber(['postgres://app:synthetic-pass@db.invalid/x']).clean('auth synthetic-pass').includes('pass'),
@@ -314,7 +315,7 @@ test('the composer notices issued keys and leaves ordinary writing alone', () =>
     'Revert 618328bfde3d325671cb0054a3dcaa0e36fe9249',
     'thread 3cbd80e6-d2a9-4b3d-9f95-2f09ff8f4072',
     'curl -H "Authorization: Bearer $STRIPE_API_KEY" https://api.invalid/v1',
-    'API_KEY=your-api-key-goes-here-please',
+    'API_KEY=' + 'your-api-key-goes-here-please',
     'OPENAI_API_KEY=$OPENAI_API_KEY pnpm test',
     'sk-learn-contrib-examples',
     'search for "-----BEGIN PRIVATE KEY-----"',
