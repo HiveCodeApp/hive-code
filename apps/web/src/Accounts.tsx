@@ -21,8 +21,10 @@ import {
   Check,
   ChevronRight,
   CircleCheck,
+  CodeXml,
   Copy,
   ExternalLink,
+  MessageSquareText,
   Plus,
   Trash2,
   UserRound,
@@ -40,9 +42,10 @@ export async function accountAction(body: unknown) {
   return result;
 }
 export function AgentIcon({ provider }: { provider: Provider }) {
+  const Icon = { codex: CodeXml, claude: MessageSquareText, demo: UserRound }[provider];
   return (
     <span className={'provider-icon ' + provider} aria-hidden="true" data-tip={names[provider]}>
-      {provider === 'demo' && <UserRound size={16} />}
+      <Icon size={16} />
     </span>
   );
 }

@@ -1709,17 +1709,19 @@ try {
   );
   assert.deepEqual(await modelList.boundingBox(), position);
   await shot('hive-accounts', owner, true);
-  const gptMark = await modelList
-    .locator('.provider-icon.codex')
-    .first()
-    .evaluate((el) => getComputedStyle(el, '::before').maskImage);
-  const claudeMark = await modelList
-    .locator('.provider-icon.claude')
-    .first()
-    .evaluate((el) => getComputedStyle(el).backgroundImage);
-  assert.match(gptMark, /data:image\/svg\+xml/);
-  assert.match(claudeMark, /data:image\/svg\+xml/);
-  assert.notEqual(gptMark, claudeMark);
+  const symbols = [];
+  for (const [provider, label] of [
+    ['codex', 'ChatGPT'],
+    ['claude', 'Claude'],
+  ]) {
+    const icon = modelList.locator('.provider-icon.' + provider).first();
+    assert.equal(await icon.getAttribute('data-tip'), label);
+    assert.equal(await icon.evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
+    const glyph = icon.locator('svg');
+    assert.ok(await glyph.isVisible());
+    symbols.push(await glyph.innerHTML());
+  }
+  assert.notEqual(symbols[0], symbols[1], 'Account types remain distinguishable without color');
   await owner.keyboard.press('Escape');
   await side.waitFor({ state: 'hidden' });
   await badge.waitFor();

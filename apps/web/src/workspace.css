@@ -112,22 +112,20 @@
   flex: none;
 }
 .provider-icon:is(.codex, .claude) {
-  background: transparent;
-  border-radius: 0;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 28%;
 }
-.provider-icon.codex::before {
-  content: '';
-  width: 100%;
-  height: 100%;
-  background: currentColor;
-  mask: var(--provider-mark) center / contain no-repeat;
+.provider-icon:is(.codex, .claude) > svg {
+  width: 78%;
+  height: 78%;
+  color: inherit;
+  stroke-width: 2.2;
 }
 .provider-icon.codex {
-  color: #000;
-  --provider-mark: url('./marks/chatgpt.svg?inline');
+  color: #126858;
 }
 .provider-icon.claude {
-  background: url('./marks/claude.svg?inline') center / contain no-repeat;
+  color: #6944a2;
 }
 .connect-row .provider-icon {
   width: 30px;
