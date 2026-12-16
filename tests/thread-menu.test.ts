@@ -16,9 +16,17 @@ import { titlePrompt, titleReply } from '../packages/core/src/thread-title.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 
 const minute = 60_000;
+// Windows cannot delete a folder while a database inside it is open.
+const closing = new WeakMap<TestContext, (() => unknown)[]>();
+const beforeRemoval = (ctx: TestContext, close: () => unknown) => closing.get(ctx)!.push(close);
 function folder(ctx: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'hive-menu-')));
-  ctx.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const closers: (() => unknown)[] = [];
+  closing.set(ctx, closers);
+  ctx.after(async () => {
+    for (const close of closers) await close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
   return root;
 }
 function project(ctx: TestContext) {
@@ -39,7 +47,7 @@ function project(ctx: TestContext) {
       },
     });
   let engine = open();
-  ctx.after(() => engine.close());
+  beforeRemoval(ctx, () => engine.close());
   const send = (command: Command) => engine.command(randomUUID(), command);
   return {
     send,
@@ -203,7 +211,7 @@ test('moving a team keeps its history and files, and starts a fresh session ther
 
   const prompts: string[] = [];
   const there = engineAt(cwd, b, prompts);
-  ctx.after(() => there.close());
+  beforeRemoval(ctx, () => there.close());
   const moved = there.list.find((t) => t.id === lead.id)!;
   assert.equal(there.list.length, 2);
   assert.equal(moved.pinned, true);
@@ -278,7 +286,7 @@ test('the service lists closed projects, moves clean threads and renames on requ
       ask: async () => '"Better name"',
     });
   let app = await start(here);
-  ctx.after(async () => {
+  beforeRemoval(ctx, async () => {
     await app.close();
     projects.close();
     home.close();
