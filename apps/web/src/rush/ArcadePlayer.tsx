@@ -27,7 +27,7 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
-import { allowPointerLock } from './pointer';
+import { ownsAimLock, releaseAimLock } from './pointer';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
 import type { DraftVideo, Game, GameProps, Player, RollModule } from './games/player';
@@ -253,15 +253,16 @@ export function ArcadePlayer({
   useLayoutEffect(() => {
     if (!open) return;
     // A pending request can arrive after the old game's listeners are gone.
-    const release = () => {
-      if (document.pointerLockElement) document.exitPointerLock();
+    const release = () => releaseAimLock();
+    const check = () => {
+      if (document.pointerLockElement && (held || !selected?.usesPointerLock || !ownsAimLock())) release();
     };
-    if (!allowPointerLock || !selected?.usesPointerLock || held) {
-      release();
-      document.addEventListener('pointerlockchange', release);
-    }
+    check();
+    document.addEventListener('pointerlockchange', check);
+    window.addEventListener('pagehide', release);
     return () => {
-      document.removeEventListener('pointerlockchange', release);
+      document.removeEventListener('pointerlockchange', check);
+      window.removeEventListener('pagehide', release);
       release();
     };
   }, [open, selected, held]);

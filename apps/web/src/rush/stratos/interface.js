@@ -1,4 +1,5 @@
-import { allowPointerLock } from '../pointer';
+import { rawMouseOptIn } from '../pointer';
+import { mouseScale, yaw as valorantYaw } from '../aim/sensitivity';
 
 export function gameUI(host, env) {
   const { icons, assets, engine, boards } = env;
@@ -91,6 +92,8 @@ export function gameUI(host, env) {
   };
   const system = {
     direct: false,
+    rawMouse: false,
+    hiveDpi: '',
     skin: 0,
     cross: 2,
     crossSize: 0.91,
@@ -109,7 +112,7 @@ export function gameUI(host, env) {
     profile: 0,
   };
   const profiles = [
-    ['Valorant', 0.07],
+    ['Valorant', valorantYaw],
     ['CS2 / Apex', 0.022],
     ['Overwatch 2', 0.0066],
     ['Degrees per count', 1],
@@ -231,10 +234,17 @@ export function gameUI(host, env) {
         : c.speed / c.size < 0.82
           ? 'Easy'
           : 'Standard';
+  function turnRate({ sens, profile, dpi, hiveDpi }) {
+    const scale = mouseScale({ sensitivity: sens, dpi, hiveDpi });
+    return clamp(scale.sensitivity * profiles[profile][1], 0.0003, 2);
+  }
   function config(override) {
     const cfg = { ...save.settings, ...(override || modeConfig()) };
-    if (!allowPointerLock) cfg.direct = true;
-    cfg.yaw = clamp(cfg.sens * profiles[cfg.profile][1], 0.0003, 2);
+    // A retry or challenge cannot opt into capture or restore an old sensitivity.
+    const { sens, profile, dpi, hiveDpi, rawMouse, direct, invert } = save.settings;
+    Object.assign(cfg, { sens, profile, dpi, hiveDpi, rawMouse, direct, invert });
+    if (rawMouseOptIn) cfg.direct = rawMouse !== true;
+    cfg.yaw = turnRate(cfg);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
     cfg.goal =
@@ -536,13 +546,22 @@ export function gameUI(host, env) {
   }
   function settings() {
     draft = { ...save.settings };
-    const mouse = allowPointerLock
-      ? `${select(
-          'profile',
-          'Sensitivity scale',
-          profiles.map((p) => p[0]),
-        )}${field('sens', 'Sensitivity', 'number', 'min=".0003" max="30" step="any"')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000"')}${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}<div id="sense" class="small"></div>`
-      : '<p>Direct aim keeps the mouse free to leave the game.</p>';
+    const inputMode = rawMouseOptIn
+      ? field('rawMouse', 'Raw mouse input', 'checkbox')
+      : field('direct', 'Direct cursor', 'checkbox');
+    const mouse = [
+      select(
+        'profile',
+        'Sensitivity scale',
+        profiles.map((p) => p[0]),
+      ),
+      field('sens', 'Sensitivity', 'number', 'min=".0003" max="30" step="any"'),
+      field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000"'),
+      field('hiveDpi', 'Hive DPI', 'number', 'min="50" max="64000" placeholder="Same"'),
+      inputMode,
+      field('invert', 'Invert vertical axis', 'checkbox'),
+      '<div id="sense" class="small"></div>',
+    ].join('');
     dialog(
       'settings',
       'Settings',
@@ -562,16 +581,17 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>${allowPointerLock ? 'The browser requests raw pointer lock where supported. Mouse distance estimates assume raw counts. DPI here is for calculation only. ' : ''}Press P to pause.</p>
+ <p>${rawMouseOptIn ? 'Enable raw mouse input to use your sensitivity during drills. Press P or Esc to release the mouse.' : 'Sensitivity applies to captured mouse movement. Press P to pause.'} Leave Hive DPI blank unless your mouse switches DPI outside the game.</p>
  <div class="spread" style="margin-top:calc(1.33 * var(--unit))">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}${action('Apply', 'apply', 'check')}</div>`,
+      'settings',
     );
     sample();
   }
   function sample() {
-    const yaw = clamp(draft.sens * profiles[draft.profile][1], 0.0003, 2);
-    if (allowPointerLock)
-      $('#sense').innerHTML =
-        `<b class="gold">${(914.4 / (yaw * draft.dpi)).toFixed(2)} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
+    const yaw = turnRate(draft);
+    const distance = 914.4 / (yaw * (draft.hiveDpi || draft.dpi));
+    $('#sense').innerHTML =
+      `<b class="gold">${Number.isFinite(distance) ? distance.toFixed(2) : '—'} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
     let cross = draft.cross;
     $('#sample').innerHTML =
       `<svg viewBox="0 0 230 42" width="100%" style="height:calc(2.6 * var(--unit))"><circle cx="70" cy="21" r="14" fill="#${draft.color.toString(16).padStart(6, '0')}"/><g transform="translate(154 21) scale(${draft.crossSize * 0.7})" fill="none" stroke="#${draft.ink.toString(16).padStart(6, '0')}" stroke-width="2">${[0, 2, 4].includes(cross) ? '<circle r="1.5" fill="currentColor"/>' : ''}${cross >= 3 ? '<circle r="9"/>' : ''}${[1, 2].includes(cross) ? '<path d="M-12 0h7M5 0h7M0 -12v7M0 5v7"/>' : ''}</g></svg>`;
@@ -609,7 +629,7 @@ export function gameUI(host, env) {
   }
   function validate() {
     const invalid = $$('input[data-key]').find(
-      (a) => a.type === 'number' && (a.value === '' || !a.validity.valid),
+      (a) => a.type === 'number' && ((a.value === '' && a.dataset.key !== 'hiveDpi') || !a.validity.valid),
     );
     if (invalid) {
       invalid.focus();
@@ -1211,7 +1231,7 @@ export function gameUI(host, env) {
       draft.sens = Number(((draft.sens * profiles[draft.profile][1]) / profiles[v][1]).toFixed(6));
       $('[data-key="sens"]').value = draft.sens;
     }
-    draft[k] = v;
+    draft[k] = k === 'hiveDpi' && !a.value ? '' : v;
     if (a.type === 'range')
       a.nextElementSibling.textContent = (a.dataset.unit === '%' ? Math.round(100 * v) : v) + a.dataset.unit;
     if (modal === 'settings') sample();

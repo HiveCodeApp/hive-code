@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
+import { arcadePointerLock } from '../apps/desktop/src/arcade-input.ts';
 import { arcadeWindow } from '../apps/desktop/src/arcade.ts';
 import type { ArcadeFrame } from '../packages/extensions/src/popout.ts';
 
@@ -28,7 +29,12 @@ class WindowStub extends EventEmitter {
   permission!: (source: unknown, kind: string, from: string, details: { isMainFrame: boolean }) => boolean;
   openChild!: () => { action: string };
   webContents = Object.assign(new EventEmitter(), {
-    ipc: new EventEmitter(),
+    ipc: Object.assign(new EventEmitter(), {
+      handle: (name: string, callback: (event: unknown) => boolean) => {
+        this.webContents.ipc.on(name, callback);
+      },
+    }),
+    isFocused: () => !this.closed,
     mainFrame: this.main,
     getURL: () => this.main.url,
     isDestroyed: () => this.closed,
@@ -77,6 +83,38 @@ class WindowStub extends EventEmitter {
   show() {}
   removeMenu() {}
 }
+
+test('Windows raw mouse permission is per request and expires on blur or navigation', (t) => {
+  const window = new WindowStub();
+  window.main.url = page;
+  const wc = window.webContents;
+  const now = t.mock.method(performance, 'now', () => 50);
+  const ready = arcadePointerLock(
+    wc as unknown as BrowserWindow['webContents'],
+    (url) => url === page,
+    'win32',
+  );
+  const prepare = (senderFrame = window.main) => wc.ipc.emit('arcade:prepare-mouse', { senderFrame });
+  assert.equal(ready(), false);
+  prepare({ url: page });
+  assert.equal(ready(), false);
+  prepare();
+  assert.ok(ready());
+  assert.ok(ready(true));
+  assert.equal(ready(true), false);
+  for (const event of ['blur', 'did-start-navigation', 'render-process-gone']) {
+    prepare();
+    wc.emit(event);
+    assert.equal(ready(), false);
+  }
+  prepare();
+  now.mock.mockImplementation(() => 1100);
+  assert.equal(ready(), false);
+  window.closed = true;
+  prepare();
+  window.closed = false;
+  assert.equal(ready(), false);
+});
 
 function fixture(t: TestContext, load?: () => Promise<void>) {
   const owner = new WindowStub();

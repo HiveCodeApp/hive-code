@@ -1,3 +1,4 @@
+import { releaseAimLock, requestAimLock } from '../pointer';
 import { config, Game, clamp } from './simulation.js';
 import { createRenderer } from './renderer.js';
 import { Synth } from './sound.js';
@@ -44,7 +45,7 @@ export function createEngine(surface, scope, viewport, face) {
       heldPointer = null;
     }
     locked = false;
-    if (hasLock()) document.exitPointerLock?.();
+    if (renderer) releaseAimLock(renderer.game);
   }
   function detach() {
     window.cancelAnimationFrame(raf);
@@ -86,6 +87,7 @@ export function createEngine(surface, scope, viewport, face) {
   function onLockChange() {
     if (!running() || replaying) return;
     if (hasLock()) {
+      if (game.c.direct) return release();
       direct = false;
       locked = true;
       if (input === 'Direct aim') setInput('Pointer lock');
@@ -107,36 +109,22 @@ export function createEngine(surface, scope, viewport, face) {
       window.matchMedia?.('(pointer: coarse)').matches
     )
       return;
-    if (hasLock()) {
-      locked = true;
-      direct = false;
-      setInput('Pointer lock');
-      return;
-    }
-    async function acquire(raw) {
+    async function acquire() {
       try {
-        const result = raw
-          ? canvas.requestPointerLock({ unadjustedMovement: true })
-          : canvas.requestPointerLock();
-        const precise = raw && !!result?.then;
-        if (result?.then) await result;
-        if (request !== epoch) {
-          if (!running() && hasLock()) document.exitPointerLock?.();
-          return;
-        }
-        if (hasLock()) {
+        const precise = await requestAimLock(canvas, () => request === epoch);
+        if (request === epoch && hasLock()) {
           locked = true;
           direct = false;
           setInput(precise ? 'Raw mouse input' : 'Pointer lock');
         }
-      } catch (e) {
+      } catch {
         if (request !== epoch) return;
-        if (raw && e?.name !== 'SecurityError') return acquire(false);
+        releaseAimLock(canvas);
         direct = true;
         setInput('Direct aim');
       }
     }
-    acquire(true);
+    void acquire();
   }
   function local(e) {
     const rect = renderer.game.getBoundingClientRect();
@@ -317,6 +305,7 @@ export function createEngine(surface, scope, viewport, face) {
     listen(window, 'mousemove', turn, true);
     listen(surface, 'keydown', key, true);
     listen(window, 'blur', pause);
+    listen(window, 'pagehide', pause);
     listen(document, 'visibilitychange', () => {
       if (document.hidden) pause();
     });

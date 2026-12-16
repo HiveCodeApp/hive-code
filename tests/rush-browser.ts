@@ -37,7 +37,10 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
   throw e;
 });
 async function testArcade() {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: !process.argv.includes('--pointer'),
+  });
   const issues: string[] = [];
   page.on('pageerror', (e) => issues.push(e.message));
   page.setDefaultTimeout(12000);

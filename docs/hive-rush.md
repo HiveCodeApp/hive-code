@@ -7,7 +7,7 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - Choose **Expand game** for a larger view and **Fit to window** to return. Press F11 for fullscreen when your browser supports it. F11, Escape or **Exit fullscreen** leaves it.
 - Choose **Dock activity** to set the board aside and keep a compact status above your conversation. The game stops rendering. Click the game name to resume the same board or click a thread notice to open the conversation. The X removes the indicator.
 - On the desktop, choose **Pop out Arcade** from the gallery. The gamepad then brings that window forward. The detached player has a private, temporary session. Closing it discards its progress and settings. It does not overwrite your inline game. Changing projects, hiding Hive in the tray or quitting also closes the window.
-- On Windows desktop, Aim Relay and Stratos use direct aim in both windows. Move the pointer over targets to aim. You can move it outside the game at any time. Mouse capture and its sensitivity controls are unavailable there.
+- On Windows desktop, Aim Relay and Stratos start with a free cursor. To use your in-game sensitivity, enable **Raw mouse input** in each game. Starting or resuming a drill captures the mouse. Press P or Esc to release it. Pausing, switching windows and finishing a drill also release it. If raw input is unavailable, the game shows **Direct aim** and follows the cursor.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
 ## Stratos
@@ -16,7 +16,7 @@ Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge co
 
 - Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
 - **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
-- Open **Settings** for a sensitivity scale, field of view, reticle, frame limit and direct cursor. The browser requests unadjusted mouse movement where supported and falls back to regular capture or direct aiming. The DPI value only changes the distance estimate.
+- Open **Settings** and choose **Valorant** under **Sensitivity scale**. Enter your in-game **Sensitivity** and **Mouse DPI**. Leave **Hive DPI** blank unless your mouse changes DPI outside Valorant. On Windows, enable **Raw mouse input**, then choose **Apply**. In a browser, leave **Direct cursor** off for captured aiming.
 - **Progress** keeps up to 500 recent results in this browser. Only the latest replay stays in memory. **Rankings** compares a result with 999 simulated scores for the selected drill and settings. The scoring guide explains the estimates. All play and ranking calculations run locally.
 
 ## Rush League
@@ -126,9 +126,9 @@ When activity access is on, the stars beside the board reflect the current agent
 
 Choose **Relay** for a 45-second mix. Click five red helmets, then keep your crosshair on a moving gold helmet until the bar fills. You need 0.65 seconds on target. Brief slips drain the bar slowly. After four seconds the gold bot leaves. **Head clicks** and **Tracking** let you practice either drill on its own.
 
-- Where mouse capture is available, select **Valorant sens** before starting or while paused. Enter your in-game sensitivity and Valorant mouse DPI, then choose **Apply settings**. At 0.35 and 1600 DPI the target is 560 eDPI, or 23.33 cm for a full turn. If your mouse switches to a different DPI outside Valorant, check **Different DPI in Hive** and enter the actual DPI here. Aim Relay adjusts the turn rate to match the same distance. It leaves the mouse hardware unchanged.
+- Select **Valorant sens** before starting or while paused. Enter your in-game sensitivity and Valorant mouse DPI. On Windows desktop, enable **Raw mouse input**. Choose **Apply settings**. At 0.35 and 1600 DPI the target is 560 eDPI, or 23.33 cm for a full turn. If your mouse switches to a different DPI outside Valorant, check **Different DPI in Hive** and enter the actual DPI here. Aim Relay adjusts the turn rate to match the same distance. It leaves the mouse hardware unchanged.
 - Aim Relay uses a 103° horizontal field of view and requests raw mouse movement where supported. Browser and system input settings can affect the feel. The sensitivity setting applies only to captured mouse movement. **Expand game** gives you a larger view.
-- Move the mouse to turn, click once per red helmet and use A or D to strafe. Body clicks miss. Gold helmets need no click. Windows desktop, touch screens and browsers without mouse capture use direct aim. Tap red helmets and drag over gold ones.
+- Move the mouse to turn, click once per red helmet and use A or D to strafe. Body clicks miss. Gold helmets need no click. Touch screens and sessions without mouse capture use direct aim. Tap red helmets and drag over gold ones.
 - Press P to pause or resume. Releasing mouse capture, switching games or leaving the window pauses play. Choose **Change drill** to abandon the current run.
 
 A red hit earns 100 points and a gold lock earns 200. Speed and streaks each add up to 50 points. A miss or gold timeout resets the streak. Accuracy counts each gold attempt once. Average click time covers successful red clicks, including time spent correcting misses. On-target time measures the share of gold play spent on the helmet. Scores and sensitivity stay on this device when local storage is available.

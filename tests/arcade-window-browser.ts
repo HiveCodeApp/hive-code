@@ -71,7 +71,7 @@ try {
   });
   await child.addInitScript(`
     window.hiveArcade = {
-      pointerLock: false,
+      prepareRawMouse: async () => true,
       onFrame(listener) {
         const receive = event => listener(event.detail);
         addEventListener('arcade-frame', receive);
@@ -118,7 +118,8 @@ try {
   );
   await button(child, 'Stratos').click();
   await child.locator('[data-do="settings"]').click();
-  await child.getByText(/Direct aim keeps/).waitFor();
+  assert.equal(await child.getByLabel('Raw mouse input').isChecked(), false);
+  await child.getByLabel('Sensitivity', { exact: true }).fill('0.32');
   await child.locator('[data-do="apply"]').click();
   await child.locator('#start').click();
   await child.locator('#game').waitFor();

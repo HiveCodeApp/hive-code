@@ -781,6 +781,16 @@
   background: var(--line);
   margin: calc(1.42 * var(--unit)) 0;
 }
+.stage .dialog.settings {
+  padding-block: calc(1.25 * var(--unit));
+}
+.stage .dialog.settings .opts {
+  margin-block: calc(0.72 * var(--unit));
+  row-gap: calc(0.64 * var(--unit));
+}
+.stage .dialog.settings .rule {
+  margin-block: calc(0.7 * var(--unit));
+}
 .stage .box {
   background: #111e2df2;
   border: 1px solid var(--line);

@@ -26,7 +26,7 @@ export type UpdateAction = 'status' | 'check' | 'download' | 'install' | 'help';
 export type DesktopSettings = { keepRunning: boolean; notifications: boolean };
 export type ArcadeAction = 'ready' | 'closed' | { review: number };
 export interface ArcadeReceiver {
-  pointerLock?: boolean;
+  prepareRawMouse?(): Promise<boolean>;
   onFrame(listener: (value: ArcadeFrame) => void): () => void;
   review(revision: number): void;
   close(): void;
@@ -48,7 +48,7 @@ export interface DesktopBridge {
     move?(request: import('./moves').MoveRequest): Promise<import('./computers').ComputerReply>;
   };
   arcade?: {
-    pointerLock?: boolean;
+    prepareRawMouse?(): Promise<boolean>;
     open(): Promise<boolean>;
     publish(value: ArcadeFrame): void;
     close(): void;

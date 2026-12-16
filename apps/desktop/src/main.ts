@@ -668,11 +668,12 @@ async function start() {
   );
   await projects.remember(project);
   const isolated = session.fromPartition(smoke ? 'hive-test' : 'persist:hive-desktop');
+  let canLock: (consume?: boolean) => boolean = () => false;
   isolated.setPermissionCheckHandler(
     (contents, permission, origin, details) =>
       contents === win?.webContents &&
       allowed(origin) &&
-      (permission === 'media' || (permission === 'pointerLock' && arcadePointerLock && details.isMainFrame)),
+      (permission === 'media' || (permission === 'pointerLock' && details.isMainFrame && canLock())),
   );
   const microphone = microphonePermission(app.getPath('userData'));
   ipcMain.handle('hive:forget-microphone', (event) => {
@@ -689,7 +690,7 @@ async function start() {
     if (!win || contents !== win.webContents || !allowed(contents.getURL())) return respond(false);
     // Only the local Hive surface may capture the mouse for first-person arcade play.
     if (permission === 'pointerLock')
-      return respond(arcadePointerLock && details.isMainFrame && allowed(details.requestingUrl));
+      return respond(details.isMainFrame && allowed(details.requestingUrl) && canLock(true));
     if (
       permission !== 'media' ||
       !('mediaTypes' in details) ||
@@ -756,6 +757,7 @@ async function start() {
       webviewTag: false,
     },
   });
+  canLock = arcadePointerLock(win.webContents, allowed);
   const controls = process.platform === 'win32' ? await windowControls(win, folder, isDark) : undefined;
   ipcMain.on('hive:appearance', (event, dark) => {
     if (
