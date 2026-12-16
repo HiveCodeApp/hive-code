@@ -1671,29 +1671,26 @@ export async function serve(
       // A worktree being prepared needs a moment to settle, but a reboot can
       // allow as little as five seconds in total. Saving comes first.
       for (const until = Date.now() + 1000; !readyToRestart() && Date.now() < until;) await delay(50);
-      try {
-        await this.close('update');
-      } catch (error) {
-        if (closed) throw error;
-        await this.close();
-      }
+      await this.close('suspend');
     },
-    async close(reason?: 'update') {
-      // Save unfinished turns before closing any service. A failed checkpoint
-      // leaves this host usable when the update helper is cancelled.
+    async close(reason?: 'update' | 'suspend') {
+      // A desktop update can still be cancelled. Refuse a failed host or
+      // propagate a failed desktop checkpoint before closing any service.
       if (reason === 'update' && storageFailure.signal.aborted) throw Error(writeError);
       devices?.tasks.cancel();
-      const stopping = reason === 'update' ? engine.closeForUpdate() : engine.close();
-      const others = [...open.values()].flatMap((w) => {
-        if (w === main) return [];
-        if (reason !== 'update') return w.close();
+      // A service stop is unavoidable. Save each healthy project even if a
+      // different database failed before or during shutdown. Only the failed
+      // project's turns should come back as interrupted.
+      function checkpoint(project: Engine) {
+        if (!reason || !project.readyToRestart) return;
         try {
-          return w.close(w.engine.closeForUpdate());
+          return project.closeForUpdate();
         } catch {
-          // Its turns come back as interrupted instead of resuming.
-          return w.close();
+          return;
         }
-      });
+      }
+      const stopping = reason === 'update' ? engine.closeForUpdate() : (checkpoint(engine) ?? engine.close());
+      const others = [...open.values()].flatMap((w) => (w === main ? [] : w.close(checkpoint(w.engine))));
       closed = true;
       abort.abort();
       await phones.close();

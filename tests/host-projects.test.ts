@@ -426,6 +426,55 @@ test('a secondary storage fault blocks host updates while other projects keep ru
   await until(async () => (await host.threads(beta))[0].status === 'idle');
 });
 
+for (const [fault, failed, alreadyFailed] of [
+  ['an existing primary storage fault', 0, true],
+  ['an existing secondary storage fault', 1, true],
+  ['a failed primary checkpoint', 0, false],
+  ['a failed secondary checkpoint', 1, false],
+] as const) {
+  test('a service stop preserves the healthy project despite ' + fault, async (t) => {
+    const f = fixture();
+    let host = await f.start();
+    t.after(async () => {
+      await host.app.close();
+      f.end();
+    });
+    const [alpha, beta] = f.ids;
+    await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+    await host.send(alpha, 'First project');
+    await host.send(beta, 'Second project');
+    await until(() => f.runs.length === 2);
+    const disk = new DatabaseSync(f.entries[failed].project.db);
+    try {
+      disk.exec(`CREATE TRIGGER fail_write BEFORE INSERT ON events
+        BEGIN SELECT RAISE(ABORT, 'synthetic project failure'); END`);
+      if (alreadyFailed) {
+        assert.equal((await host.send(f.ids[failed], 'Do not accept this')).status, 503);
+        assert.ok(host.app.storageFailureSignal.aborted);
+      }
+      await host.app.suspend();
+      assert.ok(f.runs.every((run) => run.signal.aborted));
+      disk.exec('DROP TRIGGER fail_write');
+    } finally {
+      disk.close();
+    }
+    host = await f.start();
+    const healthy = failed === 0 ? 1 : 0;
+    const interrupted = await host.threads(f.ids[failed]);
+    assert.deepEqual(
+      interrupted.map((thread) => thread.status),
+      ['interrupted'],
+    );
+    assert.notEqual((await host.threads(f.ids[healthy]))[0].status, 'interrupted');
+    await until(() => f.runs[2]);
+    assert.equal(f.runs[2].cwd, f.entries[healthy].project.cwd);
+    finish(f.runs[2]);
+    await until(async () => (await host.threads(f.ids[healthy]))[0].status === 'idle');
+    assert.equal(f.runs.length, 3);
+    assert.equal((await host.threads(f.ids[healthy]))[0].messages.filter((m) => m.role === 'user').length, 1);
+  });
+}
+
 test('running projects come back after a restart and suspended turns resume', async (t) => {
   const f = fixture();
   const first = await f.start();

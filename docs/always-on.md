@@ -82,7 +82,9 @@ pnpm host:install
 
 The service runs from its own finished copy in `release/service`. Pulling or building doesn't touch the Hive that is running, and a failed build leaves it as it was. Only the last command switches to the new version and restarts it.
 
-Before it stops, Hive saves unfinished turns and continues them on the next start. An approval that was waiting is asked again. The same happens when you restart the server. Some distributions give services only a few seconds then, so let important turns finish before a planned reboot. Other programs an agent left running, such as a dev server, end with the service.
+Before it stops, Hive saves unfinished turns in each project and continues them on the next start. Any pending approval must be requested again. If one project can’t save, Hive still saves the others. After fixing the storage problem, check the interrupted work for partial changes before retrying.
+
+Some distributions give services only a few seconds to stop, so let important turns finish before a planned reboot. Other programs an agent left running, such as a dev server, end with the service.
 
 Keep the checkout where it is. If you move it or delete `release/service`, run `pnpm host:install` again from the new place.
 
