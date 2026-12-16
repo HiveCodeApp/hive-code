@@ -93,17 +93,31 @@ try {
     await page.waitForTimeout(180);
     await shot(theme + '-hover');
     await maximize.click();
-    await update({ maximized: true });
-    const mid = await maximize.evaluate((button) => {
-      for (const animation of button.getAnimations({ subtree: true })) {
-        animation.pause();
-        animation.currentTime = 65;
-      }
+    // Start and pause the transition in one frame. A second trip through
+    // Playwright can outlast the entire fade on a busy machine.
+    const mid = await maximize.evaluate(
+      (button, next) => {
+        const back = button.querySelector('.back')!;
+        const before = Number(getComputedStyle(back).opacity);
+        Reflect.get(window, 'receive')(next);
+        for (const animation of button.getAnimations({ subtree: true })) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+        }
+        return { before, during: Number(getComputedStyle(back).opacity) };
+      },
+      Object.assign(state, { maximized: true }),
+    );
+    assert.equal(mid.before, 0);
+    assert.ok(mid.during > 0 && mid.during < 1);
+    await shot(theme + '-transition');
+    const after = await maximize.evaluate(async (button) => {
+      const animations = button.getAnimations({ subtree: true });
+      for (const animation of animations) animation.play();
+      await Promise.all(animations.map((a) => a.finished));
       return Number(getComputedStyle(button.querySelector('.back')!).opacity);
     });
-    assert.ok(mid > 0 && mid < 1);
-    await shot(theme + '-transition');
-    await maximize.evaluate((b) => b.getAnimations({ subtree: true }).forEach((a) => a.play()));
+    assert.equal(after, 1);
     await controls.getByLabel('Restore').waitFor();
     await close.hover();
     await page.waitForTimeout(180);
