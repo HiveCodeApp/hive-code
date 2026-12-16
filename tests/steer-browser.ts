@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -7,12 +8,15 @@ import { serve } from '../apps/server/src/server.ts';
 import type { Command } from '../packages/contracts/src/index.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { basicInventory } from '../packages/worker/src/inventory.ts';
+import { reviewShots } from './review-shot.ts';
 
+const shot = reviewShots(process.env.HIVE_STEER_SHOTS);
+await using project = await mkdtempDisposable(join(tmpdir(), 'hive-steering-'));
 const delivered: string[] = [];
 const turns: string[] = [];
 const guide = 'Write the guide';
 const app = await serve({
-  cwd: tmpdir(),
+  cwd: project.path,
   db: ':memory:',
   port: 0,
   limit: 2,
@@ -70,12 +74,29 @@ try {
   // the real engine, then use the normal command and snapshot paths.
   await command({ kind: 'sleep', id });
   const thread = app.threads().find((row) => row.id === id)!;
+  const rejected: string[] = [];
+  await page.route(app.origin + '/api/command', async (route) => {
+    const data = route.request().postDataJSON();
+    const command: Command = data.command;
+    if (command.kind === 'steerWaiting' || command.kind === 'steerQueued') {
+      // Another window could have changed permissions after the click.
+      // A stale target must consume neither the queued message nor its receipt.
+      assert.equal(typeof data.target, 'string');
+      const stale = JSON.parse(data.target);
+      stale[0] = stale[0] === 'ask' ? 'auto' : 'ask';
+      const response = await route.fetch({ postData: { ...data, target: JSON.stringify(stale) } });
+      assert.equal(response.status(), 409);
+      assert.ok(thread.queue.some((item) => item.id === command.item));
+      rejected.push(command.kind);
+    }
+    await route.continue();
+  });
   thread.waitFor = peer;
   thread.reason = 'Waiting for “Prepare a draft” to finish';
   await command({ kind: 'send', mode: 'queue', id, prompt: 'Keep for later' });
   await button('Continue now').waitFor();
   await send('Use the outline now');
-  await log.screenshot({ path: join(tmpdir(), 'hive-steer-wait.png') });
+  await shot('hive-steer-wait', log);
   await steer('Use the outline').click();
   await button('Continue now').waitFor({ state: 'hidden' });
   await page.getByText('Steer: Use the outline now', { exact: true }).waitFor();
@@ -119,7 +140,7 @@ try {
         );
       }),
     );
-    await log.screenshot({ path: join(tmpdir(), 'hive-steer-live-' + width + '.png') });
+    await shot('hive-steer-live-' + width, log);
   }
   await page.setViewportSize({ width: 1240, height: 830 });
   const selected = thread.queue[1];
@@ -159,6 +180,7 @@ try {
   );
   assert.equal(thread.active?.id, turn);
   assert.equal(turns.length, 3);
+  assert.deepEqual(rejected, ['steerWaiting', 'steerQueued']);
   assert.deepEqual(delivered, [selected.prompt]);
   assert.deepEqual(
     thread.queue.map((q) => q.prompt),
