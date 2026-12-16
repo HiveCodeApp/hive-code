@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { accountMark, makeCopy } from '../apps/server/src/library-copies.ts';
+import type { Command, Provider, Thread } from '../packages/contracts/src/index.ts';
+import { threadCopy } from '../packages/contracts/src/library.ts';
+import {
+  arrivingThreads,
+  carriedAccounts,
+  carryBlocker,
+  movedHistory,
+} from '../packages/core/src/carried-thread.ts';
+import { Engine } from '../packages/core/src/engine.ts';
+import { until } from './library-fixture.ts';
+
+type Run = Parameters<ConstructorParameters<typeof Engine>[0]['run']>[0] & { finish: () => void };
+const mail = 'owner@example.test';
+
+function machine(ctx: TestContext, accounts: Record<string, 'claude' | 'codex'>) {
+  const cwd = mkdtempSync(join(tmpdir(), 'hive-carried-'));
+  const runs: Run[] = [];
+  const engine = new Engine({
+    cwd,
+    db: join(cwd, 'test.sqlite'),
+    available: ['codex', 'claude'],
+    autoTitles: () => false,
+    parallelShared: () => true,
+    blocked: () => null,
+    connected: (provider, id) => !!id && accounts[id] === provider,
+    run: (input) =>
+      new Promise<void>((finish) => {
+        runs.push(Object.assign(input, { finish }));
+        input.signal.addEventListener('abort', () => finish(), { once: true });
+      }),
+  });
+  const timer = setInterval(() => engine.tick(), 10);
+  ctx.after(async () => {
+    clearInterval(timer);
+    await engine.close();
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  const mark = (id: string) => accounts[id] && accountMark({ provider: accounts[id], email: mail });
+  return {
+    engine,
+    runs,
+    command: (command: Command) => engine.command(randomUUID(), command),
+    thread: (id: string) => engine.list.find((t) => t.id === id)!,
+    copy(lead: string) {
+      const family: Thread[] = [engine.list.find((t) => t.id === lead)!];
+      for (const t of family) for (const id of t.children) family.push(engine.list.find((c) => c.id === id)!);
+      const copy = makeCopy(family, {
+        host: randomUUID(),
+        epoch: 0,
+        at: Date.now(),
+        project: { id: 'scratch', name: 'Scratch' },
+        open: true,
+        paths: [cwd],
+        account: mark,
+      });
+      // As it arrives over the network.
+      return threadCopy.parse(JSON.parse(JSON.stringify(copy))).family;
+    },
+    accountId: (provider: Provider, wanted: string | undefined) =>
+      Object.keys(accounts).find((id) => accounts[id] === provider && mark(id) === wanted),
+  };
+}
+const note = () => ({ id: randomUUID(), at: Date.now(), role: 'system' as const, text: 'Moved.' });
+
+test('an unfinished turn starts a new session with the same account, the conversation and Ask', async (t) => {
+  const [a, b] = [randomUUID(), randomUUID()];
+  const old = machine(t, { [a]: 'codex' });
+  const next = machine(t, { [b]: 'codex', [randomUUID()]: 'claude' });
+  const id = old.command({ kind: 'create', provider: 'codex', accountId: a, prompt: 'Build the shed' });
+  const first = await until(() => old.runs[0]);
+  first.emit({ type: 'session', text: 'old-session' });
+  first.emit({ type: 'text', text: 'The floor is done.' });
+  first.finish();
+  await until(() => old.thread(id).status === 'idle');
+  old.command({ kind: 'send', id, prompt: 'Now the roof', mode: 'queue' });
+  const second = await until(() => old.runs[1]);
+  second.emit({ type: 'text', text: 'Cutting beams.' });
+  const answer = second.approve('Delete old beams?');
+  await until(() => old.thread(id).status === 'approval');
+  old.command({ kind: 'send', id, prompt: 'Paint it red', mode: 'queue' });
+
+  // While it still runs, the copy has all that a takeover needs.
+  const live = old.copy(id)[0];
+  assert.equal(live.status, 'stopped');
+  assert.equal(live.turn?.prompt, 'Now the roof');
+  assert.equal(live.turn?.begun?.decision, true);
+
+  await old.engine.hold(id);
+  assert.equal(await answer, false);
+  assert.throws(() => old.command({ kind: 'rename', id, title: 'x' }), /moving to another computer/);
+  const held = old.copy(id);
+  assert.ok(!JSON.stringify(held).includes('old-session'));
+  assert.ok(!JSON.stringify(held).includes(a));
+  assert.ok(!JSON.stringify(held).includes(mail));
+  for (const family of [held, [live]]) {
+    assert.equal(carryBlocker(family), null);
+    const threads = arrivingThreads(structuredClone(family), {
+      accountId: next.accountId,
+      note: note(),
+      isolated: false,
+      scratch: false,
+    });
+    assert.deepEqual(
+      threads[0].queue.map((w) => w.prompt),
+      ['Now the roof', 'Paint it red'],
+    );
+    assert.equal(threads[0].accountId, b);
+    assert.equal(threads[0].status, 'queued');
+    assert.ok(!threads[0].messages.some((m) => /when this copy was made/.test(m.text)));
+  }
+  next.engine.receive(
+    arrivingThreads(held, { accountId: next.accountId, note: note(), isolated: false, scratch: false }),
+    [],
+  );
+  const run = await until(() => next.runs[0]);
+  assert.equal(run.accountId, b);
+  assert.equal(run.permission, 'ask');
+  assert.equal(run.sessionId, undefined);
+  assert.match(run.prompt, /moved here from another computer/);
+  assert.match(run.prompt, /The floor is done\./);
+  assert.match(run.prompt, /A decision was pending when the move started/);
+  assert.match(run.prompt, /The original task follows\.\nNow the roof/);
+  run.emit({ type: 'session', text: 'new-session' });
+  run.finish();
+  const last = await until(() => next.runs[1]);
+  assert.ok(last.prompt.includes('Paint it red') && !last.prompt.includes('The floor is done.'));
+
+  // The old computer goes on by itself when the move is given up.
+  old.engine.letGo(id);
+  const again = await until(() => old.runs[2]);
+  assert.equal(again.sessionId, 'old-session');
+});
+
+test('a Swarm moves in the middle of its round and its lead gets every report', async (t) => {
+  const [a, b] = [randomUUID(), randomUUID()];
+  const old = machine(t, { [a]: 'codex' });
+  const next = machine(t, { [b]: 'codex' });
+  const id = old.command({
+    kind: 'create',
+    provider: 'codex',
+    accountId: a,
+    prompt: 'Rewrite the tokenizer',
+    chatMode: 'swarm',
+    reviewers: [
+      { provider: 'codex', accountId: a, focus: 'Parser' },
+      { provider: 'codex', accountId: a, focus: 'Tests', after: 1 },
+      { provider: 'codex', accountId: a, focus: 'Docs' },
+    ],
+  });
+  await until(() => old.runs.length === 2);
+  const docs = old.runs.find((r) => r.prompt.includes('Your assignment: "Docs"'))!;
+  docs.emit({ type: 'text', text: 'Docs are written.' });
+  docs.finish();
+  await until(() => old.engine.list.some((x) => x.reviewResult));
+  await old.engine.hold(id);
+  const family = old.copy(id);
+  assert.equal(family.length, 4);
+  assert.deepEqual(carriedAccounts(family).length, 1);
+  next.engine.receive(
+    arrivingThreads(family, { accountId: next.accountId, note: note(), isolated: false, scratch: false }),
+    [],
+  );
+  assert.equal(next.thread(id).status, 'waiting');
+  const parser = await until(() => next.runs[0]);
+  assert.match(parser.prompt, /Your assignment: "Parser"/);
+  parser.emit({ type: 'text', text: 'Parser is rewritten.' });
+  parser.finish();
+  const tests = await until(() => next.runs[1]);
+  assert.match(tests.prompt, /Parser is rewritten\./);
+  tests.emit({ type: 'text', text: 'Tests pass.' });
+  tests.finish();
+  const lead = await until(() => next.runs[2]);
+  for (const report of ['Docs are written.', 'Parser is rewritten.', 'Tests pass.'])
+    assert.ok(lead.prompt.includes(report), report);
+  lead.finish();
+  await until(() => next.thread(id).status === 'idle');
+});
+
+test('what one account said never reaches another one, and grants stay home', () => {
+  const thread = (messages: [string, string][], extra: Partial<Thread> = {}) =>
+    ({
+      id: randomUUID(),
+      provider: 'codex',
+      title: '',
+      children: [],
+      queue: [],
+      status: 'idle',
+      created: 0,
+      updated: 0,
+      messages: messages.map(([role, text]) => ({ id: randomUUID(), at: 0, role, text })),
+      scratchHistory: { provider: 'codex', count: messages.length, computer: true },
+      ...extra,
+    }) as Thread;
+  const mixed = thread([
+    ['user', 'For the first account'],
+    ['system', 'Connected to a new account. Earlier messages stay here.'],
+    ['user', 'For the second account'],
+    ['assistant', 'x'.repeat(20000)],
+  ]);
+  const sent = movedHistory(mixed);
+  assert.deepEqual(
+    sent.map((m) => m.text.length),
+    ['For the second account'.length, 8001],
+  );
+  const long = thread(Array.from({ length: 50 }, (_, i) => ['user', i + '.' + 'y'.repeat(5000)]));
+  assert.ok(JSON.stringify(movedHistory(long)).length < 70000);
+  assert.ok(movedHistory(long).at(-1)!.text.startsWith('49.'));
+
+  assert.match(carryBlocker([thread([], { separateWorkers: true })])!, /worktrees/);
+  assert.match(carryBlocker([thread([], { personal: { inheritedAsk: true } })])!, /specialist/);
+  assert.match(carryBlocker([thread([], { pairedRound: 'x' })])!, /paired/);
+  assert.equal(carryBlocker([thread([], { personal: { skip: true } })]), null);
+  const [kept] = arrivingThreads([{ ...thread([['user', 'Hi']]), skipsPersonal: true }], {
+    accountId: () => 'x',
+    note: note(),
+    isolated: false,
+    scratch: false,
+  });
+  assert.deepEqual(kept.personal, { skip: true });
+  assert.equal(kept.contextPending, undefined);
+});

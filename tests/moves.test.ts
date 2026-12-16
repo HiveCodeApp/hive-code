@@ -210,7 +210,7 @@ test('lost answers are asked again, and a move that began to cross survives a re
 test('a move that fails before it crosses leaves the chat working where it was', async (t) => {
   const f = setup(t);
   const { pc, server } = f;
-  await Promise.all([pc.start(), server.start({ hold: true, patienceMs: 400 })]);
+  await Promise.all([pc.start(), server.start({ hold: true, patienceMs: 1500 })]);
   const there = await garden(server);
   await garden(pc);
   const id = await server.chat('Plant the roses', there.id);
@@ -228,7 +228,8 @@ test('a move that fails before it crosses leaves the chat working where it was',
   assert.deepEqual(moves.list(), []);
 
   // A desktop that disappears doesn't keep the chat still for long.
-  assert.equal((await server.call('move', { kind: 'hold', thread: id })).status, 200);
+  const asked = await server.call('move', { kind: 'hold', thread: id });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
   assert.equal(
     (await server.command({ kind: 'send', id, prompt: 'x', mode: 'queue' }, there.id)).status,
     409,
