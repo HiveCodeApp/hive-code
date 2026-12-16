@@ -113,6 +113,7 @@ export function Modal({
     | 'Open project'
     | 'Private keys'
     | 'Decision needed'
+    | `Move to ${string}`
     | 'Continue from a copy?'
     | 'Settings'
     | 'Attachment'

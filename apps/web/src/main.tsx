@@ -2623,7 +2623,7 @@ function App() {
           destinations={
             moves.busy(target.id) ? [] : moves.destinations.map((c) => ({ id: c.id, name: computerName(c) }))
           }
-          continueOn={(to) => moves.run({ kind: 'move', thread: target.id, from: moves.here, to })}
+          continueOn={(to) => moves.prepare({ kind: 'move', thread: target.id, from: moves.here, to })}
           projects={sidebar.projects}
           close={context.close}
           disabled={'project' in menuThread ? dictating : pending || !online}
@@ -2894,7 +2894,12 @@ function App() {
                       <button
                         disabled={moves.busy(copyRow.id)}
                         onClick={() =>
-                          moves.run({ kind: 'move', thread: copyRow.id, from: copyOwner.id, to: moves.here })
+                          moves.prepare({
+                            kind: 'move',
+                            thread: copyRow.id,
+                            from: copyOwner.id,
+                            to: moves.here,
+                          })
                         }
                       >
                         Continue here

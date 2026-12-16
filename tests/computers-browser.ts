@@ -72,9 +72,11 @@ await ownerBrowser(async (page, origin, unlock) => {
   const starts: StartRequest[] = [];
   const moves: MoveRequest[] = [];
   await page.exposeFunction('recordStart', (r: unknown) => starts.push(startRequest.parse(r)));
-  await page.exposeFunction('recordMove', (r: unknown) =>
-    moves.push((forgetMoveRequest.safeParse(r).success ? forgetMoveRequest : moveRequest).parse(r)),
-  );
+  await page.exposeFunction('recordMove', (r: unknown) => {
+    const request = (forgetMoveRequest.safeParse(r).success ? forgetMoveRequest : moveRequest).parse(r);
+    assert.deepEqual(r, request, 'Trim the note before sending it to the desktop');
+    moves.push(request);
+  });
   const requests: ComputerRequest[] = [];
   await page.exposeFunction('recordComputer', (request: unknown) =>
     requests.push(computerRequest.parse(request)),
@@ -444,10 +446,32 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.getByText(/Read-only copy · Studio · Saved 5 minutes ago/).waitFor();
   await settle();
   await shot(page, 'computers-copy');
+  const handoff = page.getByRole('dialog', { name: 'Move to This PC' });
+  const note = handoff.getByRole('textbox', { name: /Note for the agent on This PC/ });
+  const start = handoff.getByRole('checkbox', { name: 'Start working right away' });
+  const move = handoff.getByRole('button', { name: 'Move', exact: true });
+  await openDialog(page, button('Continue here'), 'moves-handoff-midway');
+  assert.ok(await note.evaluate((el) => document.activeElement === el));
+  assert.equal(await note.getAttribute('maxlength'), '4000');
+  assert.ok(await start.isChecked());
+  await note.fill('Discard this note.');
+  await page.keyboard.press('Escape');
+  await handoff.waitFor({ state: 'detached' });
+  assert.equal(moves.length, 0);
   await button('Continue here').evaluate((el: HTMLButtonElement) => {
     el.click();
     el.click();
   });
+  assert.equal(await note.inputValue(), '');
+  const copyHandoff = { note: 'Check the amber buttons first.', start: false };
+  await note.fill('  ' + copyHandoff.note + '  ');
+  await start.uncheck();
+  await handoff.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+  });
+  await shot(page, 'moves-handoff');
+  // The same opacity transition runs in reverse while the dialog is inert.
+  await openDialog(page, move, 'moves-handoff-exit');
   const dialog = page.getByRole('dialog', { name: 'Continue from a copy?' });
   await dialog.getByText(/separate chat/).waitFor();
   await shot(page, 'moves-confirm');
@@ -455,8 +479,8 @@ await ownerBrowser(async (page, origin, unlock) => {
   await dialog.waitFor({ state: 'detached' });
   await page.waitForFunction(() => !document.querySelector('dialog[open]'));
   assert.deepEqual(moves, [
-    { kind: 'move', thread, from: id, to: 'local' },
-    { kind: 'move', thread, from: id, to: 'local', fromCopy: 'c'.repeat(64) },
+    { kind: 'move', thread, from: id, to: 'local', handoff: copyHandoff },
+    { kind: 'move', thread, from: id, to: 'local', handoff: copyHandoff, fromCopy: 'c'.repeat(64) },
   ]);
   await phase('connected');
   await button('Open on Studio').click();
@@ -520,14 +544,26 @@ await ownerBrowser(async (page, origin, unlock) => {
         (window as unknown as { step: (id: string, s?: string, d?: string) => void }).step(id!, s, d),
       [active, step, detail],
     );
-  const destination = async () => {
+  const moveRequestToPC = { kind: 'move', thread: active, from: id, to: 'local' };
+  const destination = async (text: string) => {
+    const before = moves.length;
     await page.getByRole('menuitem', { name: 'Continue on…' }).click();
     await page.getByRole('menuitem', { name: 'This PC' }).click();
     await page.getByRole('menu').first().waitFor({ state: 'hidden' });
-    assert.deepEqual(moves.at(-1), { kind: 'move', thread: active, from: id, to: 'local' });
+    await note.waitFor();
+    assert.equal(moves.length, before);
+    assert.equal(await handoff.evaluate((el) => el.getAnimations().length), 0);
+    assert.ok(await start.isChecked());
+    await note.fill(text);
+    if (!text.trim()) await shot(page, 'moves-handoff-narrow');
+    await move.click();
+    await handoff.waitFor({ state: 'detached' });
+    assert.deepEqual(moves.slice(before), [
+      { ...moveRequestToPC, handoff: { ...(text.trim() && { note: text.trim() }), start: true } },
+    ]);
   };
   await button('Thread actions').click();
-  await destination();
+  await destination('   ');
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.locator('[data-thread-id="' + member + '"]').click({ button: 'right' });
   await page.getByRole('menu', { name: 'Thread actions' }).waitFor();
@@ -535,7 +571,8 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.keyboard.press('Escape');
   await page.getByRole('menu').waitFor({ state: 'hidden' });
   await lead.click({ button: 'right' });
-  await destination();
+  const instructions = 'Check both themes.';
+  await destination(instructions);
   await message.fill('Keep this draft.');
   for (const [value, label] of [
     ['stopping', 'Stopping safely'],
@@ -562,7 +599,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.equal(await message.inputValue(), 'Keep this draft.');
   await message.fill('');
   await button('Try again').click();
-  assert.deepEqual(moves.at(-1), { kind: 'move', thread: active, from: id, to: 'local' });
+  assert.deepEqual(moves.at(-1), { ...moveRequestToPC, handoff: { note: instructions, start: true } });
   await button('Dismiss').click();
   await lead.getByText("Couldn't move").waitFor({ state: 'hidden' });
   assert.deepEqual(moves.at(-1), { kind: 'forget-move', thread: active });

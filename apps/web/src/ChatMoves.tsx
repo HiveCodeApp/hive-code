@@ -70,7 +70,62 @@ export function usePlacement(list: Computers | undefined, keepHere: boolean, unp
   };
 }
 
-type Confirmation = { request: Extract<MoveRequest, { kind: 'move' }>; at: number; name: string };
+type Move = Extract<MoveRequest, { kind: 'move' }>;
+type Destination = { request: Move; name: string };
+type Confirmation = Destination & { at: number };
+
+function Handoff({
+  destination: { request, name },
+  close,
+  run,
+}: {
+  destination: Destination;
+  close: () => void;
+  run: (request: Move) => void;
+}) {
+  const modal = useModal(close);
+  return (
+    <Modal title={`Move to ${name}`} modal={modal}>
+      <form
+        className="computer-form move-handoff"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const note = String(data.get('note')).trim();
+          const handoff = { ...(note && { note }), start: data.has('start') };
+          void modal.dismiss(() => run({ ...request, handoff }));
+        }}
+      >
+        <p>
+          The agent starts a new session there. Hive shares your recent conversation and lists any files left
+          behind.
+        </p>
+        <label>
+          Note for the agent on {name} <span>(optional)</span>
+          <textarea
+            name="note"
+            rows={4}
+            maxLength={4000}
+            ref={(el) => {
+              // showModal() looks for the native autofocus attribute when opening.
+              if (el) el.autofocus = true;
+            }}
+          />
+        </label>
+        <label>
+          <input type="checkbox" name="start" defaultChecked /> Start working right away
+        </label>
+        <div className="computer-actions">
+          <button type="button" onClick={() => void modal.dismiss()}>
+            Cancel
+          </button>
+          <button className="gold">Move</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function useChatMoves(
   list: Computers | undefined,
   fail: (message: string) => void,
@@ -81,6 +136,8 @@ export function useChatMoves(
   const destinations = bridge?.move
     ? (list?.computers.filter((c) => c.id !== here && c.phase === 'connected') ?? [])
     : [];
+  const [destination, setDestination] = useState<Destination>();
+  const lastMove = useRef(new Map<string, Move>());
   const [confirmation, confirm] = useState<Confirmation>();
   const modal = useModal(() => confirm(undefined));
   const requests = useRef(new Set<string>());
@@ -91,18 +148,34 @@ export function useChatMoves(
     const move = progress(id);
     return pending.includes(id) || (!!move && move.step !== 'failed');
   };
+  function prepare(request: Move) {
+    const reason = blocker(request.thread);
+    if (reason) return fail(reason);
+    const target = list?.computers.find((c) => c.id === request.to);
+    if (target) setDestination({ request, name: computerName(target) });
+  }
+  function retry(thread: string, from: string, to: string) {
+    const last = lastMove.current.get(thread);
+    if (last?.from === from && last.to === to) return run(last);
+    prepare({ kind: 'move', thread, from, to });
+  }
   async function run(request: MoveRequest) {
     if (!bridge?.move || requests.current.has(request.thread) || busy(request.thread)) return;
     if (request.kind === 'move') {
       const reason = blocker(request.thread);
       if (reason) return fail(reason);
+      // Retry with the same note, but always ask again before using an offline copy.
+      if (!request.fromCopy) lastMove.current.set(request.thread, request);
     }
     requests.current.add(request.thread);
     setPending([...requests.current]);
     fail('');
     try {
       const reply = await bridge.move(request);
-      if (reply.ok) return;
+      if (reply.ok) {
+        if (request.kind === 'forget-move') lastMove.current.delete(request.thread);
+        return;
+      }
       if ('copy' in reply && request.kind === 'move' && !request.fromCopy) {
         const source = list?.computers.find((c) => c.id === request.from);
         confirm({
@@ -129,10 +202,7 @@ export function useChatMoves(
               {move.detail && <> {move.detail}</>}
               {move.step === 'failed' && (
                 <div className="computer-actions">
-                  <button
-                    disabled={busy(id)}
-                    onClick={() => run({ kind: 'move', thread: id, from: move.from, to: move.to })}
-                  >
+                  <button disabled={busy(id)} onClick={() => retry(id, move.from, move.to)}>
                     Try again
                   </button>
                   <button disabled={busy(id)} onClick={() => run({ kind: 'forget-move', thread: id })}>
@@ -150,25 +220,29 @@ export function useChatMoves(
     here,
     destinations,
     busy,
-    run,
+    prepare,
     notice,
     progress,
-    dialog: confirmation && (
-      <Modal title="Continue from a copy?" modal={modal}>
-        <div className="copy-confirm">
-          <p>Continue from the copy saved on {new Date(confirmation.at).toLocaleString()}?</p>
-          <p>
-            Newer work on {confirmation.name} isn’t included, and Hive keeps it in a separate chat when{' '}
-            {confirmation.name} is back.
-          </p>
-          <div className="computer-actions">
-            <button onClick={() => modal.dismiss()}>Cancel</button>
-            <button className="gold" onClick={() => modal.dismiss(() => void run(confirmation.request))}>
-              Continue here
-            </button>
+    dialog: destination ? (
+      <Handoff destination={destination} close={() => setDestination(undefined)} run={run} />
+    ) : (
+      confirmation && (
+        <Modal title="Continue from a copy?" modal={modal}>
+          <div className="copy-confirm">
+            <p>Continue from the copy saved on {new Date(confirmation.at).toLocaleString()}?</p>
+            <p>
+              Newer work on {confirmation.name} isn’t included, and Hive keeps it in a separate chat when{' '}
+              {confirmation.name} is back.
+            </p>
+            <div className="computer-actions">
+              <button onClick={() => modal.dismiss()}>Cancel</button>
+              <button className="gold" onClick={() => modal.dismiss(() => void run(confirmation.request))}>
+                Continue here
+              </button>
+            </div>
           </div>
-        </div>
-      </Modal>
+        </Modal>
+      )
     ),
   };
 }
