@@ -1,3 +1,4 @@
+import { SavedKeys } from './Secrets';
 import { ExtensionsSetting } from './ExtensionsSetting';
 import { AgentLibrarySetting } from './AgentLibrary';
 import { ProfilesSetting } from './ProfilesSetting';
@@ -662,6 +663,11 @@ export function SettingsModal({
           control: !state.scratchWorkspace && <TaskPreferencesSetting key={state.project} state={state} />,
         },
       ],
+    },
+    {
+      category: 'Project context',
+      title: 'Saved keys',
+      items: [{ keywords: 'api secrets private keys forget', control: <SavedKeys key={state.project} /> }],
     },
     {
       category: 'Project context',

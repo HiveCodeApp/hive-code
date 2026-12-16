@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Dropdown } from './Dropdown';
 import { useState } from 'react';
 import { Check, Copy, Download, FileVideo, Square } from 'lucide-react';
@@ -23,7 +24,7 @@ function Outputs({ record }: { record: NonNullable<BatchState['record']> }) {
           <a
             download
             className="batch-report"
-            href={'/api/render-batch/' + record.id + '/report.json'}
+            href={apiPath('/api/render-batch/') + record.id + '/report.json'}
             data-tip="Includes file fingerprints, machine IDs and timings"
           >
             <Download size={13} /> Save report
@@ -45,7 +46,7 @@ function Outputs({ record }: { record: NonNullable<BatchState['record']> }) {
           )}
           {result && (
             <a
-              href={'/api/render-batch/' + record.id + '/' + i + '.mp4'}
+              href={apiPath('/api/render-batch/') + record.id + '/' + i + '.mp4'}
               download
               aria-label={'Save clip ' + (i + 1)}
               data-tip={size((result.remote ?? result.local).bytes)}
@@ -94,12 +95,12 @@ export function RenderBatch({ state, online }: { state: Snapshot; online: boolea
     ask(false);
     try {
       const response = action
-        ? await fetch('/api/render-batch', {
+        ? await fetch(apiPath('/api/render-batch'), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(action),
           })
-        : await fetch('/api/render-batch/source', {
+        : await fetch(apiPath('/api/render-batch/source'), {
             method: 'POST',
             headers: { 'content-type': 'video/mp4', 'x-hive-sizes': files.map((f) => f.size).join(',') },
             body: new Blob(files),

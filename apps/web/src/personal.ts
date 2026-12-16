@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import type { ModelOption, Snapshot } from '../../../packages/contracts/src/index.ts';
 import { dictionarySchema, type ProfileCard } from '../../../packages/contracts/src/personal.ts';
@@ -48,7 +49,7 @@ function useProjectDocument<T>(
     window.addEventListener(event, updated);
     async function load() {
       try {
-        const r = await fetch('/api/personal/' + name, { signal });
+        const r = await fetch(apiPath('/api/personal/') + name, { signal });
         if (r.ok && apply(await r.json())) return;
       } catch {
         /* Retry a transient startup failure without interrupting typing. */

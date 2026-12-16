@@ -1,3 +1,4 @@
+import { apiPath } from '../api';
 import { startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
 import { Check, Copy, Fingerprint, Smartphone } from 'lucide-react';
 import './phone-settings.css';
@@ -60,7 +61,7 @@ function usePhones() {
       const controller = new AbortController();
       request = controller;
       try {
-        const response = await fetch('/api/phones', {
+        const response = await fetch(apiPath('/api/phones'), {
           cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
           ...(action && {

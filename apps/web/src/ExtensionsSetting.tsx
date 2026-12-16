@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, ViewTransition } from 'react';
 import {
   ArrowDownToLine,
@@ -31,7 +32,7 @@ type Kind = Manifest['kind'];
 type Action = 'enable' | 'disable' | 'rollback' | 'uninstall';
 
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch('/api/extensions' + path, {
+  const response = await fetch(apiPath('/api/extensions') + path, {
     ...(body !== undefined && {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -215,7 +216,11 @@ function Share({ item }: { item: Item }) {
             value={JSON.stringify(text, null, 2)}
           />
           {view && (
-            <a className="plug-save" download href={'/api/extensions/' + item.sha256 + '/' + view + '.json'}>
+            <a
+              className="plug-save"
+              download
+              href={apiPath('/api/extensions/') + item.sha256 + '/' + view + '.json'}
+            >
               <ArrowDownToLine size={14} />
               {view === 'package' ? 'Save package' : 'Save report'}
             </a>

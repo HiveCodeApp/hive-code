@@ -1,3 +1,4 @@
+import { apiPath } from '../api';
 import { useEffect, useRef, useState } from 'react';
 import { Dropdown } from '../Dropdown';
 import { RuntimeText } from '../RuntimeCheck';
@@ -19,7 +20,7 @@ async function action(
   signal?: AbortSignal,
 ): Promise<{ audio?: string }> {
   const deadline = AbortSignal.timeout(8000);
-  const result = await fetch('/api/transcription', {
+  const result = await fetch(apiPath('/api/transcription'), {
     method: 'POST',
     cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, deadline]) : deadline,

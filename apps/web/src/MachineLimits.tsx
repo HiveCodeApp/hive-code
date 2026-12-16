@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useState } from 'react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
 import {
@@ -74,7 +75,7 @@ export function MachineLimits({ state, online }: { state: Snapshot; online: bool
     setSaving(true);
     setError('');
     try {
-      const response = await fetch('/api/machine-limits', {
+      const response = await fetch(apiPath('/api/machine-limits'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ previous, limits: parsed.data }),

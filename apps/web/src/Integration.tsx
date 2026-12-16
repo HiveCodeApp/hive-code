@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { startTransition, useRef, useState, ViewTransition } from 'react';
 import { Dropdown } from './Dropdown';
 import { Check, ChevronDown, Copy, GitBranch, X } from 'lucide-react';
@@ -98,7 +99,7 @@ function Review({ workspace, threads }: Props) {
     setError('');
     if (action.kind === 'preview') setResult(undefined);
     try {
-      const response = await fetch('/api/integration', {
+      const response = await fetch(apiPath('/api/integration'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action),

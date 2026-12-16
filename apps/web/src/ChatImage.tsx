@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Image as ImageIcon } from 'lucide-react';
@@ -38,7 +39,7 @@ export function ChatImage({ src, alt }: { src?: string; alt?: string }) {
     (embedded
       ? src
       : thread && path
-        ? '/api/chat-image?' + new URLSearchParams({ thread, path })
+        ? apiPath('/api/chat-image?') + new URLSearchParams({ thread, path })
         : undefined);
   if (!url) return name;
   // A streamed replacement must get its own permission to contact a host.

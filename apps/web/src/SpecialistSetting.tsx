@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { RuntimeText } from './RuntimeCheck';
@@ -24,7 +25,7 @@ export function SpecialistSetting({ project }: { project: string }) {
     setConfirming(null);
     try {
       const response = await fetch(
-        '/api/specialist',
+        apiPath('/api/specialist'),
         value
           ? {
               method: 'POST',

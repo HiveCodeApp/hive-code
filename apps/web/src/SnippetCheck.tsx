@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { Dropdown } from './Dropdown';
 import { useEffect, useState } from 'react';
 import { BadgeCheck, Copy, LockKeyhole } from 'lucide-react';
@@ -6,7 +7,7 @@ import type { SnippetState, SnippetAction } from '../../../packages/contracts/sr
 
 const example = '// TODO: format the total\nconsole.log(total)';
 async function request(body: SnippetAction, signal?: AbortSignal): Promise<SnippetState> {
-  const response = await fetch('/api/snippet', {
+  const response = await fetch(apiPath('/api/snippet'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

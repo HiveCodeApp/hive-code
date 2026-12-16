@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -144,14 +145,17 @@ export function MemorySetting({ state }: { state: Snapshot }) {
     setBusy(true);
     confirm(undefined);
     try {
-      const response = await fetch(shared ? '/api/personal/global' : '/api/personal/memory', {
-        signal,
-        ...(action && {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(action),
-        }),
-      });
+      const response = await fetch(
+        shared ? apiPath('/api/personal/global') : apiPath('/api/personal/memory'),
+        {
+          signal,
+          ...(action && {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(action),
+          }),
+        },
+      );
       if (!response.ok) {
         const reason = await response.json().catch(() => undefined);
         if (!signal.aborted)

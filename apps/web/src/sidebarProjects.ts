@@ -1,4 +1,6 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import { tabProject } from './api';
+import type { HostProjects } from '../../../packages/contracts/src/host-projects';
 import type { ProjectThreads } from '../../../packages/contracts/src/projects.ts';
 
 // A filter lasts until another project opens, which it would otherwise hide.
@@ -9,26 +11,46 @@ export function projectFilter(saved: string, chosenIn: string | null, projects: 
   return saved === current || chosenIn === current ? saved : '';
 }
 
-export function useSidebarProjects() {
-  const [catalog, setCatalog] = useState<ProjectThreads>();
+export function useSidebarProjects(ready: boolean) {
+  const [catalog, setCatalog] = useState<ProjectThreads | HostProjects>();
   const [saved, save] = useState(() => localStorage.getItem('hive.projectFilter') ?? '');
   const request = useRef(0);
   const refresh = useCallback(async () => {
     const desktop = window.hiveDesktop;
-    if (!desktop?.projectThreads) return;
+    if (desktop && !desktop.projectThreads) return;
     const version = ++request.current;
-    const next = await desktop.projectThreads();
+    let next: ProjectThreads | HostProjects;
+    if (desktop) next = await desktop.projectThreads!();
+    else {
+      const response = await fetch(
+        '/api/host-projects' + (tabProject ? '?project=' + encodeURIComponent(tabProject) : ''),
+      );
+      if (response.status === 404) {
+        if (version === request.current) setCatalog(undefined);
+        return;
+      }
+      if (!response.ok) return;
+      next = await response.json();
+    }
     if (version === request.current) startTransition(() => setCatalog(next));
   }, []);
   useEffect(() => {
+    if (!ready && !window.hiveDesktop) return;
     const load = () => void refresh().catch(() => {}); // Keep the last usable list on a failed focus refresh.
     load();
+    const visible = () => {
+      if (!document.hidden) load();
+    };
+    const timer = window.hiveDesktop ? undefined : window.setInterval(visible, 15000);
+    if (!window.hiveDesktop) document.addEventListener('visibilitychange', visible);
     window.addEventListener('focus', load);
     return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('focus', load);
       request.current++;
     };
-  }, [refresh]);
+  }, [refresh, ready]);
   useEffect(() => {
     const now = Date.now();
     const wakes =
@@ -47,5 +69,12 @@ export function useSidebarProjects() {
     localStorage.setItem('hive.projectFilterOpen', projects.find((p) => p.current)?.id ?? '');
     startTransition(() => save(id));
   }
-  return { catalog, projects, filter, choose, refresh };
+  return {
+    host: catalog && 'machine' in catalog ? catalog : undefined,
+    catalog,
+    projects,
+    filter,
+    choose,
+    refresh,
+  };
 }

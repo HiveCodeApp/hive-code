@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { ViewTransition, startTransition, useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, Folder, GitFork, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index.ts';
@@ -129,7 +130,7 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
     setBusy(true);
     setError('');
     try {
-      const result = await fetch('/api/workspaces', {
+      const result = await fetch(apiPath('/api/workspaces'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(action),
