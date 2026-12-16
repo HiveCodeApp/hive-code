@@ -1,4 +1,6 @@
 import { allowPointerLock } from '../pointer';
+import { cmPerTurn, maxYaw, minYaw, profiles, sensitivityFor, yawFor, yawForDistance } from './mouse.js';
+import { carbonGrid } from './simulation.js';
 
 export function gameUI(host, env) {
   const { icons, assets, engine, boards } = env;
@@ -76,7 +78,7 @@ export function gameUI(host, env) {
     maps = ['Summit Station', 'Neon Heights', 'Red Canyon', 'Ion Lab', 'Carbon Grid', 'Pearl Grid'];
   const defaults = {
     pace: 0,
-    arena: 0,
+    arena: carbonGrid,
     secs: 60,
     count: 3,
     speed: 1,
@@ -90,6 +92,7 @@ export function gameUI(host, env) {
     seed: 0,
   };
   const system = {
+    arena: carbonGrid,
     direct: false,
     skin: 0,
     cross: 2,
@@ -108,12 +111,6 @@ export function gameUI(host, env) {
     sens: 0.4,
     profile: 0,
   };
-  const profiles = [
-    ['Valorant', 0.07],
-    ['CS2 / Apex', 0.022],
-    ['Overwatch 2', 0.0066],
-    ['Degrees per count', 1],
-  ];
   const scenarios = [
     ['Morning Circuit', 'Wake up your control with four short drills.', [0, 8, 3, 2], 30],
     ['Reactive Focus', 'Fast reversals, sudden reveals and changing arcs.', [17, 9, 22, 10], 45],
@@ -200,7 +197,15 @@ export function gameUI(host, env) {
     {
       title: 'Daily Run',
       info: `${names[dailyId()]} · ${day()} UTC · Same seed all day`,
-      seq: [{ ...defaults, mode: dailyId(), count: modes[dailyId()][2], seed: daily(), arena: daily() % 4 }],
+      seq: [
+        {
+          ...defaults,
+          mode: dailyId(),
+          count: modes[dailyId()][2],
+          seed: daily(),
+          arena: save.settings.arena,
+        },
+      ],
     },
     ...scenarios.map(([title, info, ids, secs]) => ({
       title,
@@ -209,7 +214,7 @@ export function gameUI(host, env) {
         ...defaults,
         mode,
         secs,
-        arena: i % 4,
+        arena: save.settings.arena,
         count: modes[mode][2],
         seed: title === 'Precision Test' ? 3028 + i : 0,
       })),
@@ -219,7 +224,7 @@ export function gameUI(host, env) {
   const modeConfig = (mode = selected) => ({
     ...defaults,
     mode,
-    arena: save.settings.arena ?? 0,
+    arena: save.settings.arena,
     count: modes[mode][2],
     ...save.tweaks[mode],
   });
@@ -234,7 +239,7 @@ export function gameUI(host, env) {
   function config(override) {
     const cfg = { ...save.settings, ...(override || modeConfig()) };
     if (!allowPointerLock) cfg.direct = true;
-    cfg.yaw = clamp(cfg.sens * profiles[cfg.profile][1], 0.0003, 2);
+    cfg.yaw = yawFor(cfg.profile, cfg.sens);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
     cfg.goal =
@@ -322,7 +327,8 @@ export function gameUI(host, env) {
     return `<button class="tile${active ? ' on' : ''}" data-do="${act}-${i}" aria-label="${names[i]}" aria-pressed="${active}">${art(i)}<span class="wash"></span><span class="title"><strong>${names[i]}</strong><span class="kind">${types[modes[i][1]]}</span></span>${active ? `<span class="tick">${icon('check')}</span>` : ''}</button>`;
   }
   function backdrop(a) {
-    return a === 0 ? assets.deck : a < 4 ? assets['map' + a] : assets.map3;
+    if (a >= carbonGrid) return 'class="bg grid-bg' + (a === 5 ? ' pearl' : '') + '"';
+    return `class="bg" style="background-image:url('${a === 0 ? assets.deck : assets['map' + a]}')"`;
   }
   function home() {
     let c = modeConfig(),
@@ -335,7 +341,7 @@ export function gameUI(host, env) {
           [83, 25, 16, 8, 28],
         ];
     if (c.count !== n) desc = desc.replace(/\b(three|six)\b/, String(c.count));
-    return `<div class="scene"><div class="bg" style="background-image:url('${backdrop(c.arena)}');${c.arena >= 4 ? 'filter:grayscale(1)' : ''}"></div></div>${header()}
+    return `<div class="scene"><div ${backdrop(c.arena)}></div></div>${header()}
  <main class="home"><div class="hero"><div class="sky-orbs">${field.map(([x, y, size, tilt, sh], k) => `<div class="drone" style="--sz:${size}%;--x:${x}%;--y:${y}%;--tilt:${tilt}deg;--delay:-${k * 2}s;--sh:${sh}cqh"><img alt="" src="${assets.orb}"></div>`).join('')}</div>
  <section class="hero-copy"><div class="eyebrow"><i class="stripes"></i>${types[kind]}</div>
  <h1 ${name.length > 9 ? 'style="font-size:min(7.75cqw,13.5cqh)"' : ''}>${name}</h1><p>${desc}</p>
@@ -534,19 +540,24 @@ export function gameUI(host, env) {
       })
       .join('')}</select></label>`;
   }
-  function settings() {
-    draft = { ...save.settings };
-    const mouse = allowPointerLock
-      ? `${select(
-          'profile',
-          'Sensitivity scale',
-          profiles.map((p) => p[0]),
-        )}${field('sens', 'Sensitivity', 'number', 'min=".0003" max="30" step="any"')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000"')}${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}<div id="sense" class="small"></div>`
-      : '<p>Direct aim keeps the mouse free to leave the game.</p>';
+  function mouseSettings() {
+    if (!allowPointerLock)
+      return `<div class="opts">${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}</div>
+ <p>Direct aim keeps the mouse free to leave the game.</p>`;
+    return `<div class="opts">${select(
+      'profile',
+      'Sensitivity scale',
+      profiles.map((p) => p[0]),
+    )}${field('sens', 'Sensitivity', 'number', 'step="any" required')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000" required')}<label class="field"><span>cm / 360°</span><input type="number" data-key="distance" min="0.000001" step="any" required></label>
+ ${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}<output id="sense" class="small gold"></output>${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}</div>
+ <p>Enter your mouse’s hardware DPI, then set sensitivity or the distance for one full turn. Changing scales keeps the same turn speed. Distances assume raw mouse input.</p>`;
+  }
+  function settings(initial = save.settings) {
+    draft = { ...initial };
     dialog(
       'settings',
       'Settings',
-      `<div class="label gold">Mouse & view</div><div class="opts">${mouse}${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}</div>
+      `<div class="label gold">Mouse & view</div>${mouseSettings()}
  <div class="rule"></div><div class="label gold">Reticle & targets</div><div class="opts">${select('cross', 'Reticle', ['Dot', 'Cross', 'Cross + dot', 'Ring', 'Ring + dot'])}${range('crossSize', 'Reticle size', 0.4, 3)}${field('ink', 'Reticle color', 'color')}${field('color', 'Target color', 'color')}${select('skin', 'Finish', ['Core', 'Solid', 'Gloss'])}<div id="sample" style="background:#313f50;border-radius:calc(.35 * var(--unit));text-align:center"></div></div>
  <div class="rule"></div><div class="label gold">Experience</div><div class="opts">${range('brightness', 'Arena light', 0.15, 1.25)}${range('volume', 'Sound', 0, 100, 1, '')}${select(
    'cap',
@@ -562,16 +573,27 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>${allowPointerLock ? 'The browser requests raw pointer lock where supported. Mouse distance estimates assume raw counts. DPI here is for calculation only. ' : ''}Press P to pause.</p>
- <div class="spread" style="margin-top:calc(1.33 * var(--unit))">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}${action('Apply', 'apply', 'check')}</div>`,
+ <p>Press Escape or P to pause${allowPointerLock ? ' and release the mouse. Direct cursor keeps it unlocked and bypasses sensitivity' : ''}.</p>
+ <div class="spread settings-actions">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}<div class="settings-apply" inert>${action('Apply', 'apply', 'check')}</div></div>`,
+      'settings',
     );
     sample();
   }
-  function sample() {
-    const yaw = clamp(draft.sens * profiles[draft.profile][1], 0.0003, 2);
-    if (allowPointerLock)
-      $('#sense').innerHTML =
-        `<b class="gold">${(914.4 / (yaw * draft.dpi)).toFixed(2)} cm / 360°</b> · ${yaw.toFixed(5)}° / count`;
+  function sample(changed) {
+    $('.settings-apply').inert = Object.keys(draft).every((key) => draft[key] === save.settings[key]);
+    if (allowPointerLock) {
+      const yaw = yawFor(draft.profile, draft.sens);
+      const sens = $('[data-key="sens"]');
+      const distance = $('[data-key="distance"]');
+      sens.min = sensitivityFor(draft.profile, minYaw);
+      sens.max = sensitivityFor(draft.profile, maxYaw);
+      if (!changed || changed === 'distance' || changed === 'profile')
+        sens.value = draft.sens > 0 ? Number(draft.sens.toPrecision(10)) : '';
+      const valid = sens.validity.valid && $('[data-key="dpi"]').validity.valid;
+      if (!changed || ['sens', 'dpi', 'profile'].includes(changed))
+        distance.value = valid ? Number(cmPerTurn(draft.dpi, yaw).toPrecision(6)) : '';
+      $('#sense').textContent = valid ? Number(yaw.toPrecision(7)) + '° / count' : '— ° / count';
+    }
     let cross = draft.cross;
     $('#sample').innerHTML =
       `<svg viewBox="0 0 230 42" width="100%" style="height:calc(2.6 * var(--unit))"><circle cx="70" cy="21" r="14" fill="#${draft.color.toString(16).padStart(6, '0')}"/><g transform="translate(154 21) scale(${draft.crossSize * 0.7})" fill="none" stroke="#${draft.ink.toString(16).padStart(6, '0')}" stroke-width="2">${[0, 2, 4].includes(cross) ? '<circle r="1.5" fill="currentColor"/>' : ''}${cross >= 3 ? '<circle r="9"/>' : ''}${[1, 2].includes(cross) ? '<path d="M-12 0h7M5 0h7M0 -12v7M0 5v7"/>' : ''}</g></svg>`;
@@ -798,7 +820,7 @@ export function gameUI(host, env) {
   }
   const hooks = {
     result: (r) => finish(r),
-    pause: () => pause(),
+    pause,
     resume: () => resumed(),
     exit: () => leave(),
     replayEnd: () => endReplay(),
@@ -842,13 +864,17 @@ export function gameUI(host, env) {
     close();
     render('results');
   }
-  function pause() {
+  function pause(reason) {
     if (!live || paused) return;
     paused = true;
+    const detail =
+      reason === 'capture'
+        ? 'Could not capture the mouse. Select Resume to retry, or leave the run and enable Direct cursor in Settings.'
+        : names[run.mode] + ' · ' + maps[run.arena];
     dialog(
       'pause',
       replaying ? 'Replay paused' : 'Run paused',
-      `<div class="stack"><p>${names[run.mode]} · ${maps[run.arena]}</p>${action('Resume', 'resume')}${!replaying ? soft('Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
+      `<div class="stack"><p>${detail}</p>${action('Resume', 'resume')}${!replaying ? soft('Restart run', 'restart', 'rotate-ccw') : ''}${soft(replaying ? 'Return to results' : 'Leave run', 'leave', 'arrow-left')}</div>`,
       'slim',
     );
   }
@@ -904,6 +930,7 @@ export function gameUI(host, env) {
         () => ghost.remove(),
       );
     }
+    const previous = stage.querySelector('.scene .bg');
     stage.innerHTML =
       screen === 'home'
         ? home()
@@ -916,6 +943,15 @@ export function gameUI(host, env) {
               : screen === 'results'
                 ? results(records[0])
                 : header() + '<main id="boards"></main>';
+    const next = stage.querySelector('.scene .bg');
+    if (previous && next && !previous.isEqualNode(next) && env.motion()) {
+      next.after(previous);
+      const fade = previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease' });
+      fade.finished.then(
+        () => previous.remove(),
+        () => previous.remove(),
+      );
+    }
     if (screen === 'boards') {
       boardDispose = boards.mount($('#boards'), {
         config: run || modeConfig(),
@@ -1171,13 +1207,9 @@ export function gameUI(host, env) {
         render();
         tune();
         break;
-      case 'resetSettings': {
-        let before = save.settings;
-        save.settings = { ...system };
-        settings();
-        save.settings = before;
+      case 'resetSettings':
+        settings({ ...system, arena: save.settings.arena });
         break;
-      }
       case 'apply':
         if (validate()) {
           if (modal === 'settings') {
@@ -1208,21 +1240,25 @@ export function gameUI(host, env) {
           ? parseInt(a.value.slice(1), 16)
           : Number(a.value);
     if (k === 'profile') {
-      draft.sens = Number(((draft.sens * profiles[draft.profile][1]) / profiles[v][1]).toFixed(6));
-      $('[data-key="sens"]').value = draft.sens;
+      draft.sens = sensitivityFor(v, yawFor(draft.profile, draft.sens));
+    }
+    if (k === 'distance') {
+      draft.sens = v > 0 && draft.dpi > 0 ? sensitivityFor(draft.profile, yawForDistance(draft.dpi, v)) : 0;
+      sample(k);
+      return;
     }
     draft[k] = v;
     if (a.type === 'range')
       a.nextElementSibling.textContent = (a.dataset.unit === '%' ? Math.round(100 * v) : v) + a.dataset.unit;
-    if (modal === 'settings') sample();
+    if (modal === 'settings') sample(k);
   }
   function keydown(e) {
     if (held || (live && !paused) || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (modal === 'pause') command('resume');
-      else if (modal) close();
+      if (modal === 'pause') return;
+      if (modal) close();
       else if (screen !== 'home') render('home');
       return;
     }

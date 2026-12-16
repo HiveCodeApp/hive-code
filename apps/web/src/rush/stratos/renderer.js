@@ -1,4 +1,4 @@
-import { TAU, RAD, clamp, lerp, rgb, color, view, dot } from './simulation.js';
+import { TAU, RAD, carbonGrid, clamp, lerp, rgb, color, view, dot } from './simulation.js';
 // Skybox plates retain their independent resolutions. The front face can be a
 // full 4096² texture even when the less visible sides use a smaller budget.
 const vertexSource = `#version 300 es
@@ -17,21 +17,13 @@ out vec4 outputColor;
 uniform mat3 camera;
 uniform vec2 viewport, tangents;
 uniform sampler2D px,nx,py,ny,pz,nz;
-uniform float arena,brightness;
+uniform float brightness;
 uniform vec4 sphere;
 uniform vec3 tint;
 uniform int kind;
 
 vec3 scenery(vec3 d){
   vec3 a=abs(d);
-  if(arena>=4.){
-    vec3 q=d/max(a.x,max(a.y,a.z));
-    vec2 grid=a.z>=max(a.x,a.y)?q.xy:(a.x>a.y?q.zy:q.xz);
-    vec2 edge=abs(fract(grid*8.+.5)-.5)/max(vec2(.0001),fwidth(grid*8.));
-    float line=(1.-clamp(min(edge.x,edge.y),0.,1.))*.075;
-    vec3 base=arena>4.5?vec3(.57,.60,.64):vec3(.046,.063,.09);
-    return base*(1.-dot(grid,grid)*.09)+line;
-  }
   if(a.z>=max(a.x,a.y)){
     if(d.z>0.)return textureLod(pz,vec2(d.x,-d.y)/a.z*.5+.5,0.).rgb;
     return textureLod(nz,vec2(-d.x,-d.y)/a.z*.5+.5,0.).rgb;
@@ -120,17 +112,7 @@ class Sky {
       throw new Error(gl.getProgramInfoLog(this.program));
     gl.useProgram(this.program);
     this.u = {};
-    for (const name of [
-      'rect',
-      'viewport',
-      'tangents',
-      'camera',
-      'arena',
-      'brightness',
-      'sphere',
-      'tint',
-      'kind',
-    ])
+    for (const name of ['rect', 'viewport', 'tangents', 'camera', 'brightness', 'sphere', 'tint', 'kind'])
       this.u[name] = gl.getUniformLocation(this.program, name);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -179,7 +161,6 @@ class Sky {
     gl.uniform2f(u.viewport, w, h);
     gl.uniform2f(u.tangents, w / (2 * k), h / (2 * k));
     gl.uniformMatrix3fv(u.camera, false, [...v.right, ...v.up, ...v.front]);
-    gl.uniform1f(u.arena, c.arena);
     gl.uniform1f(u.brightness, c.brightness);
     this.draw(0, 0, 0, w, h);
   }
@@ -244,6 +225,55 @@ function drawBall(ctx, x, y, r, tint, skin) {
   ctx.restore();
 }
 
+// The same cube as the scenic arenas, subdivided into 16 cells per face.
+// Project its edges once per frame instead of shading every screen pixel.
+const gridLines = [];
+for (let i = -8; i <= 8; i++) {
+  for (const side of [-1, 1]) {
+    for (let axis = 0; axis < 3; axis++) {
+      const point = (a, b, c) => (axis === 0 ? [a, b, c] : axis === 1 ? [b, c, a] : [c, a, b]);
+      gridLines.push([point(-1, i / 8, side), point(1, i / 8, side)]);
+      if (Math.abs(i) < 8) gridLines.push([point(-1, side, i / 8), point(1, side, i / 8)]);
+    }
+  }
+}
+
+function drawGrid(ctx, w, h, k, v, arena, brightness) {
+  const base = arena === 5 ? [145, 153, 163] : [12, 16, 23];
+  const shade = (add) => 'rgb(' + base.map((n) => Math.round((n + add) * brightness)).join(',') + ')';
+  ctx.fillStyle = shade(0);
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = shade(20);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  // No visible point on the unit cube is closer than the corner ray's
+  // forward component. Clip before the perspective divide when turning.
+  const near = k / Math.hypot(k, w / 2, h / 2);
+  for (const [a, b] of gridLines) {
+    const za = dot(v.front, ...a),
+      zb = dot(v.front, ...b);
+    if (za < near && zb < near) continue;
+    let ax = dot(v.right, ...a),
+      ay = dot(v.up, ...a);
+    let bx = dot(v.right, ...b),
+      by = dot(v.up, ...b);
+    if (za < near) {
+      const f = (near - za) / (zb - za);
+      ax = lerp(ax, bx, f);
+      ay = lerp(ay, by, f);
+    } else if (zb < near) {
+      const f = (near - zb) / (za - zb);
+      bx = lerp(bx, ax, f);
+      by = lerp(by, ay, f);
+    }
+    const sa = k / Math.max(near, za),
+      sb = k / Math.max(near, zb);
+    ctx.moveTo(w / 2 + sa * ax, h / 2 - sa * ay);
+    ctx.lineTo(w / 2 + sb * bx, h / 2 - sb * by);
+  }
+  ctx.stroke();
+}
+
 const GOLD = '#ffda32',
   PANEL = '#07111edc',
   DARK = '#030611ce',
@@ -279,37 +309,55 @@ export function createRenderer(surface, scope, face, pause) {
       if (!this.game.parentNode) surface.appendChild(this.game);
       surface.appendChild(this.hud);
       this.ctx = this.hud.getContext('2d');
-      try {
-        this.sky = new Sky(this.game);
-      } catch (e) {
-        console.warn('Stratos is using the 2D renderer.', e.message);
-        this.sky = null;
-      }
+      this.sprites = new Map();
+      this.sky = null;
       this.images = [];
       this.arena = -1;
       this.loading = false;
       this.job = 0;
-      this.game.addEventListener('webglcontextlost', (e) => {
-        e.preventDefault();
-        pause();
-        this.sky = null;
-      });
-      this.game.addEventListener('webglcontextrestored', () => {
-        try {
-          this.sky = new Sky(this.game);
-          this.sky.upload(this.images);
-        } catch {
+      this.events = new AbortController();
+      this.game.addEventListener(
+        'webglcontextlost',
+        (e) => {
+          e.preventDefault();
+          if (!this.sky) return;
+          pause();
           this.sky = null;
-        }
-      });
+        },
+        { signal: this.events.signal },
+      );
+      this.game.addEventListener(
+        'webglcontextrestored',
+        () => {
+          if (this.arena < carbonGrid) {
+            this.prepareSky();
+            this.resize();
+          }
+        },
+        { signal: this.events.signal },
+      );
+    }
+    prepareSky() {
+      try {
+        this.sky = new Sky(this.game);
+        this.sky.upload(this.images);
+      } catch (e) {
+        this.sky = null;
+        console.warn('Stratos is using the 2D renderer.', e.message);
+      }
     }
     load(arena) {
       if (this.arena === arena) return;
       this.arena = arena;
       this.images = [];
       const token = ++this.job;
-      this.loading = arena < 4;
-      if (!this.loading) return;
+      this.loading = arena < carbonGrid;
+      if (!this.loading) {
+        this.sky?.destroy();
+        this.sky = null;
+        return;
+      }
+      if (!this.sky) this.prepareSky();
       const loadFace = (i) =>
         new Promise((resolve) => {
           const img = document.createElement('img');
@@ -323,24 +371,25 @@ export function createRenderer(surface, scope, face, pause) {
         .then((images) => {
           if (token !== this.job) return;
           this.images = images;
-          if (!images[4]) this.arena = 4;
+          if (!images[4]) this.load(carbonGrid);
           else this.sky?.upload(images);
           this.loading = false;
         })
         .catch(() => {
           if (token === this.job) {
-            this.arena = 4;
-            this.loading = false;
+            this.load(carbonGrid);
           }
         });
     }
     show() {
+      surface.classList.add('in-run');
       this.game.hidden = this.hud.hidden = false;
       this.game.style.display = this.hud.style.display = 'block';
       this.resize();
       this.game.focus({ preventScroll: true });
     }
     hide() {
+      surface.classList.remove('in-run');
       this.game.style.display = this.hud.style.display = 'none';
       this.game.hidden = this.hud.hidden = true;
     }
@@ -351,8 +400,12 @@ export function createRenderer(surface, scope, face, pause) {
       this.ratio = ratio;
       this.w = Math.max(1, Math.round(w * ratio));
       this.h = Math.max(1, Math.round(h * ratio));
-      this.game.width = this.hud.width = this.w;
-      this.game.height = this.hud.height = this.h;
+      if (this.hud.width !== this.w) this.hud.width = this.w;
+      if (this.hud.height !== this.h) this.hud.height = this.h;
+      const width = this.sky ? this.w : 1,
+        height = this.sky ? this.h : 1;
+      if (this.game.width !== width) this.game.width = width;
+      if (this.game.height !== height) this.game.height = height;
       this.unit = Math.min(this.w / 1630, this.h / 1080);
       this.ui = Math.max(this.unit, Math.min(this.w / 840, this.h / 540, ratio * 0.91));
     }
@@ -369,10 +422,31 @@ export function createRenderer(surface, scope, face, pause) {
         (this.h * 4.6) / (top + 1.18 * c.size),
       );
     }
+    sprite(tint, skin, glow) {
+      const key = tint * 8 + skin * 2 + Number(glow);
+      if (this.sprites.has(key)) return this.sprites.get(key);
+      // Each run uses at most three tints. Bound memory across settings edits.
+      if (this.sprites.size >= 6) this.sprites.clear();
+      const image = document.createElement('canvas');
+      image.width = image.height = glow ? 384 : 192;
+      const ctx = image.getContext('2d'),
+        center = image.width / 2;
+      if (glow) {
+        const light = ctx.createRadialGradient(center, center, 96, center, center, center);
+        light.addColorStop(0, color(tint) + '30');
+        light.addColorStop(1, color(tint) + '00');
+        ctx.fillStyle = light;
+        ctx.fillRect(0, 0, image.width, image.height);
+      }
+      drawBall(ctx, center, center, 96, tint, skin);
+      this.sprites.set(key, image);
+      return image;
+    }
     paint(g, opt) {
-      const { w, h, unit: S, ui: U, ctx, sky } = this,
+      const { w, h, unit: S, ui: U, ctx } = this,
+        sky = this.sky,
         { t, m, c } = g;
-      const free = opt.free || !sky,
+      const free = opt.free,
         cx = w / 2,
         cy = h / 2,
         k = this.focal(c, free);
@@ -415,26 +489,21 @@ export function createRenderer(surface, scope, face, pause) {
         ctx.arc(x, y, Math.max(0, r), 0, TAU);
         ctx.fill();
       };
-      ctx.clearRect(0, 0, w, h);
+      if (sky) ctx.clearRect(0, 0, w, h);
       if (this.loading) {
         rect(0, 0, w, h, '#09111b');
         text('PREPARING ARENA', cx, cy, 34 * U, GOLD);
         return;
       }
-      if (sky) sky.start(this.arena === c.arena ? c : { ...c, arena: this.arena }, w, h, k, v);
+      if (sky) sky.start(c, w, h, k, v);
+      else if (this.arena >= carbonGrid) drawGrid(ctx, w, h, k, v, this.arena, c.brightness);
       else {
         const img = this.images[4];
-        rect(0, 0, w, h, c.arena === 5 ? '#9199a4' : '#0f1723');
-        if (img) {
-          ctx.save();
-          ctx.filter = 'brightness(' + c.brightness + ')';
-          const d = Math.max(w, h);
-          ctx.drawImage(img, cx - d / 2, cy - d / 2, d, d);
-          ctx.restore();
-        } else {
-          for (let x = cx % (k / 8); x < w; x += k / 8) rect(x, 0, 1, h, '#ffffff1f');
-          for (let y = cy % (k / 8); y < h; y += k / 8) rect(0, y, w, 1, '#ffffff1f');
-        }
+        ctx.save();
+        ctx.filter = 'brightness(' + c.brightness + ')';
+        const d = Math.max(w, h);
+        ctx.drawImage(img, cx - d / 2, cy - d / 2, d, d);
+        ctx.restore();
       }
       const targets = [];
       let nearest = 2,
@@ -455,7 +524,7 @@ export function createRenderer(surface, scope, face, pause) {
           }
           if (p && p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h) visible = true;
         }
-        if (sky && c.fx && c.arena < 4) {
+        if (sky && c.fx) {
           const s = project(a.x, -4.88, a.z),
             r = project(a.x, -9.8 - a.y, a.z);
           if (s) {
@@ -475,7 +544,25 @@ export function createRenderer(surface, scope, face, pause) {
           if (c.fx && !inactive && !a.danger && c.skin !== 1)
             sky.draw(3, x - r * 1.95, y - r * 1.95, 3.9 * r, 3.9 * r, tint);
           sky.draw(4 + c.skin, x - pad, y - pad, pad * 2, pad * 2, tint, a);
-        } else drawBall(ctx, x, y, r, tint, c.skin);
+        } else {
+          const glow = c.fx && !inactive && !a.danger && c.skin !== 1;
+          const sprite = this.sprite(tint, c.skin, glow);
+          // Project a sphere's tangent cone. The outline stretches radially
+          // toward the edge of a wide FOV, matching the simulation's ray test.
+          const dx = x - cx,
+            dy = y - cy;
+          const factor = 1 / Math.max(0.001, 1 - (r / k) ** 2);
+          const radius = r * Math.sqrt(factor) * (glow ? 2 : 1);
+          const stretch = Math.sqrt(1 + ((dx * dx + dy * dy) * factor) / (k * k));
+          const angle = Math.atan2(dy, dx);
+          ctx.save();
+          ctx.translate(cx + dx * factor, cy + dy * factor);
+          ctx.rotate(angle);
+          ctx.scale(stretch, 1);
+          ctx.rotate(-angle);
+          ctx.drawImage(sprite, -radius, -radius, radius * 2, radius * 2);
+          ctx.restore();
+        }
         if (a.ttl || g.sw || (!inactive && m === 13)) {
           const frac = a.ttl ? 1 - (t - a.born) / a.ttl : g.sw ? a.charge : 1;
           ring(x, y, r * 1.22, Math.max(2, r * 0.145), DARK);
@@ -669,6 +756,9 @@ export function createRenderer(surface, scope, face, pause) {
     }
     destroy() {
       ++this.job;
+      this.events.abort();
+      surface.classList.remove('in-run');
+      this.sprites.clear();
       this.sky?.destroy();
       this.game.remove();
       this.hud.remove();

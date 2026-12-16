@@ -35,6 +35,9 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await button('Stratos').click();
   await dialog.locator('[data-do="settings"]').click();
   await dialog.getByText(/Direct aim keeps/).waitFor();
+  assert.equal(await dialog.getByLabel('Sensitivity scale').count(), 0);
+  assert.equal(await dialog.getByLabel('Direct cursor').count(), 0);
+  await dialog.getByLabel('Score display').click();
   await dialog.locator('[data-do="apply"]').click();
   await dialog.locator('#start').click();
   const field = dialog.locator('#game');

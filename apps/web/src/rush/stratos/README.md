@@ -2,7 +2,19 @@
 
 The Arcade catalog lazy-loads Stratos. Each entry owns one surface, a shadow root, an input loop and a disposable audio and WebGL session. Leaving the surface releases pointer capture and pauses the simulation. Removing the entry destroys the session. Only the main browser profile retains the local settings and score history across sessions.
 
-The simulation advances at input and frame timestamps with small integration steps. The renderer projects stationary-camera arena faces and shades targets in real time, with a 2D fallback. The four scenic arenas use local WebP faces. Two extra grids use shader math.
+The simulation advances at input and frame timestamps with small integration steps. Carbon Grid (the default) and Pearl Grid project lines on a cube and reuse cached target sprites on the full-resolution HUD canvas. Only the four scenic arenas initialize WebGL and load local WebP faces. They retain a 2D fallback.
+
+## Mouse input
+
+With pointer lock, the game requests unadjusted mouse movement and applies the sensitivity scale once per count. The camera turn is independent of frame time, display scale and FOV. Direct cursor uses the screen position instead. The settings estimate assumes raw counts and the stated hardware DPI. The [Chromium input notes](https://developer.chrome.com/blog/new-in-chrome-88) explain acceleration and [Riot's raw input notes](https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-3-07/) describe Valorant's input handling.
+
+The unzoomed model uses degrees per count = sensitivity × scale, then cm per turn = 360 × 2.54 / (DPI × degrees per count). The [Valorant and CS2 conversions](https://sensbridge.com/how-it-works/) use 0.07 and 0.022 respectively. [The Finals](https://senslab.pro/guides/the-finals-sensitivity) uses a community estimate of 0.001. These profiles match rotational distance. FOV, zoom and camera effects can still change how a swipe feels.
+
+## Rendering benchmark
+
+Run `node tests/stratos-performance.mjs 6bc4e7a` with Node 24, Playwright Chromium and the trusted baseline commit available locally. Omit the hash to measure just the current checkout. The benchmark compares a seeded 1920 × 1080 Grid Rush camera sweep on the previous default, previous Carbon Grid and current default. It runs in software, with no external requests.
+
+The 90-frame browser callback rate includes display pacing. The 100 timed frames include simulation, drawing and a one-pixel readback per active canvas to wait for rasterization. The batch measurement does one readback per layer every ten frames. Readback costs differ between WebGL and Canvas 2D. These timings measure a rendering workload, not hardware GPU performance or input latency.
 
 ## Benchmarks
 

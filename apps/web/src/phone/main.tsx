@@ -912,7 +912,9 @@ function Conversation({
               )}
             </article>
           ))}
-          <ChatActivity phase={live && t.status === 'running' ? turnActivity(t.messages.at(-1)) : undefined} />
+          <ChatActivity
+            phase={live && t.status === 'running' ? turnActivity(t.messages.at(-1)) : undefined}
+          />
           {t.parent && (
             <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
               <ArrowLeft />
