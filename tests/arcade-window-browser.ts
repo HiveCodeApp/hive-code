@@ -332,7 +332,7 @@ try {
   assert.ok(await button(owner, 'Start Lock Shift').isEnabled());
   assert.equal(await waiting.evaluate((el) => el.getAnimations().length), 0);
   if (shots) await owner.screenshot({ path: join(shots, 'arcade-goal.png') });
-  // The expanded header adds a fullscreen control. Even on a small phone
+  // Even on a small phone, with the game expanded,
   // the notice must leave the close button on screen.
   await owner.setViewportSize({ width: 320, height: 650 });
   await button(owner, 'Expand game').click();

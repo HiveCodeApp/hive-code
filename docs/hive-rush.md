@@ -4,7 +4,7 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 
 ## Ways to play
 
-- Choose **Expand game** for a larger view, then **Fullscreen** when your browser supports it. Escape exits fullscreen.
+- Choose **Expand game** for a larger view and **Fit to window** to return. Press F11 for fullscreen when your browser supports it. F11, Escape or **Exit fullscreen** leaves it.
 - Choose **Dock activity** to set the board aside and keep a compact status above your conversation. The game stops rendering. Click the game name to resume the same board or click a thread notice to open the conversation. The X removes the indicator.
 - On the desktop, choose **Pop out Arcade** from the gallery. The gamepad then brings that window forward. The detached player has a private, temporary session. Closing it discards its progress and settings. It does not overwrite your inline game. Changing projects, hiding Hive in the tray or quitting also closes the window.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
