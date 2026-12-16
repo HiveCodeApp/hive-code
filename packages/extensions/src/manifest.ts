@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { arcadeGameKeys } from './games.ts';
 
 // Version 1 is data-only. The only executable implementations ship with the host.
 // Keep this schema portable so the CLI, browser and service agree on what can run.
@@ -40,20 +41,7 @@ export const parallelSchema = z.strictObject({
 });
 export const bundledGame = z.strictObject({
   template: z.literal('bundled'),
-  game: z.enum([
-    'roll',
-    'signal',
-    'lock',
-    'survival',
-    'midway',
-    'aim',
-    'vault',
-    'floe',
-    'rhythm',
-    'league',
-    'tokenwild',
-    'stratos',
-  ]),
+  game: z.enum(arcadeGameKeys),
 });
 const game = z.strictObject({
   ...common,

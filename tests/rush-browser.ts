@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtempDisposable } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -7,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { serve } from '../apps/server/src/server.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { basicInventory } from '../packages/worker/src/inventory.ts';
+import { arcadeGames } from '../packages/extensions/src/games.ts';
+import type { ArcadeCheck } from './arcade/check.ts';
 
 const secret = randomUUID();
 // TMP may live inside the checkout. Keep Git discovery inside this disposable project.
@@ -81,45 +84,18 @@ async function testArcade() {
   const grid = dialog.getByRole('group', { name: 'Choose game' });
   const back = button('All games');
   await grid.waitFor();
-  if (process.argv.includes('--league-tokenwild')) {
-    const tokens = () => page.evaluate(() => JSON.parse(localStorage.getItem('tokenwild.save')!).game.tokens);
-    for (const mode of ['village', 'court', 'field', 'restore']) {
-      const village = mode === 'village' || mode === 'restore';
-      const name = village ? 'Tokenwild' : 'Rush League';
-      await search.fill(name);
-      await button(name).click();
-      const game = dialog.frameLocator('iframe[title="' + name + '"]');
-      if (village) {
-        await game.locator('#hud').waitFor();
-        await game.locator('#loading').waitFor({ state: 'detached' });
-        if (mode === 'village') await game.locator('.quickHarvest button').click();
-        assert.ok((await tokens()) > 1800, 'harvest persists across games');
-      } else {
-        await game.locator('#' + mode).click();
-        await game.locator('#play').click();
-        await game.locator('#stop').waitFor({ timeout: 45000 });
-        await page.keyboard.press('ArrowLeft');
-        await page.keyboard.press('p');
-        await game.locator('#resume').waitFor();
-        if (mode === 'court') {
-          await button('Dock activity').click();
-          await button('Resume Arcade').click();
-          await game.locator('#resume').waitFor();
-        }
-        await game.locator('#quit').click();
-      }
-      await back.click();
-      await grid.waitFor();
-    }
+  // A focused game check lives in tests/arcade/<flag>.ts, so a new game adds a file here
+  // instead of a branch in this one.
+  const focus = process.argv
+    .slice(2)
+    .find(
+      (arg) => arg.startsWith('--') && existsSync(new URL(`./arcade/${arg.slice(2)}.ts`, import.meta.url)),
+    );
+  if (focus) {
+    const { default: check }: { default: ArcadeCheck } = await import(`./arcade/${focus.slice(2)}.ts`);
+    const summary = await check({ page, dialog, search, grid, back, button });
     assert.deepEqual(issues, []);
-    console.log('Rush League and Tokenwild passed both sports, dock recovery and harvest persistence');
-    return;
-  }
-  if (process.argv.includes('--stratos')) {
-    const { checkStratos } = await import('./stratos-browser.ts');
-    await checkStratos(page);
-    assert.deepEqual(issues, []);
-    console.log('Stratos passed its drill library, aiming, pause, dock, results, replay and simulated standings');
+    console.log(summary);
     return;
   }
   if (process.argv.includes('--rhythm')) {
@@ -452,7 +428,7 @@ async function testArcade() {
     console.log('Swarm Survival passed class selection, pause, upgrade, gear preview and equipment');
     return;
   }
-  assert.equal(await grid.getByRole('button').count(), 12);
+  assert.equal(await grid.getByRole('button').count(), arcadeGames.length);
   const scenes = await grid.locator('[data-art]').evaluateAll(async (tiles) => {
     const sources = new Set<string>();
     for (const tile of tiles) {
@@ -463,7 +439,7 @@ async function testArcade() {
     }
     return sources.size;
   });
-  assert.equal(scenes, 12, 'each game has its own gameplay preview');
+  assert.equal(scenes, arcadeGames.length, 'each game has its own gameplay preview');
   assert.equal(await canvas.count(), 0);
   await page.waitForTimeout(300);
   assert.ok(await grid.evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
