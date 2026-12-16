@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openHome } from '../apps/server/src/runtime.ts';
@@ -128,6 +129,24 @@ function fixture() {
   };
 }
 const finish = (run: Run) => (run as Run & { finish: () => void }).finish();
+
+test('a destination with an open engine must close before a desktop move', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [, beta] = f.ids;
+  await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  const { body: id } = await host.send(undefined, 'Keep this chat here');
+  await until(() => f.runs[0]);
+  finish(f.runs[0]);
+  await until(() => host.app.threads()[0]?.status === 'idle');
+  assert.match((await host.app.moveThread(id, f.entries[1].project))!, /Close the destination/);
+  assert.equal(host.app.threads()[0].id, id);
+  assert.deepEqual(await host.threads(beta), []);
+});
 
 test('project routes name one open project and leave other paths alone', () => {
   const id = 'a'.repeat(64);
@@ -318,7 +337,93 @@ test('refusals are plain and the list needs an unlocked session', async (t) => {
     assert.equal((await host.call(undefined, 'host-projects', body)).status, 400);
   await host.call(undefined, 'host-projects', { kind: 'open', id: f.ids[1] });
   assert.equal((await host.call(f.ids[1], 'phones')).status, 409);
+  assert.equal((await host.call(f.ids[1], 'transcription', { kind: 'offer' })).status, 409);
   assert.equal((await host.call(f.ids[1], 'phone/join', {})).status, 404);
+});
+
+test('recovery identifies the same tab and project only after owner unlock, with a new key each restart', async (t) => {
+  const f = fixture();
+  let host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  const tab = randomUUID();
+  const recover = async (project?: string, currentTab = tab) => {
+    const { body } = await host.call(project, 'state');
+    assert.equal(body.hostProjectId, project ?? alpha);
+    assert.equal(body.secondaryProject, project === beta ? true : undefined);
+    const recovery = await host.call(project, 'recovery', {
+      scope: body.workspaceScope,
+      tab: currentTab,
+      keys: [],
+    });
+    assert.equal(recovery.status, 200);
+    assert.ok(typeof recovery.body.continuity === 'string');
+    return recovery.body;
+  };
+  const a = await recover(alpha);
+  const b = await recover(beta);
+  assert.ok(a.continuity === (await recover()).continuity);
+  assert.ok(a.continuity !== b.continuity && a.key !== b.key);
+  assert.ok(a.continuity !== (await recover(alpha, randomUUID())).continuity);
+  await host.app.close();
+  host = await f.start();
+  const again = await recover(beta);
+  assert.ok(b.continuity === again.continuity && b.key !== again.key);
+  assert.ok(a.continuity === (await recover()).continuity);
+  assert.equal(f.runs.length, 0);
+});
+
+test('a secondary storage fault blocks host updates while other projects keep running', async (t) => {
+  const f = fixture();
+  const host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const [alpha, beta] = f.ids;
+  const guard = host.app.storageFailureSignal;
+  await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
+  await host.send(alpha, 'Keep this running');
+  await until(() => f.runs.length === 1);
+  const disk = new DatabaseSync(f.entries[1].project.db);
+  try {
+    disk.exec(`CREATE TRIGGER fail_dispatch AFTER INSERT ON events WHEN NEW.kind='dispatch'
+      BEGIN SELECT RAISE(ABORT, 'synthetic dispatch failure'); END`);
+    const first = await host.send(beta, 'Hold this queue');
+    assert.equal(first.status, 200);
+    await until(async () => (await host.call(beta, 'state')).body.service.writeFailed);
+    assert.equal((await host.threads(beta))[0].status, 'queued');
+    assert.equal((await host.send(beta, 'Refuse this')).status, 503);
+    assert.equal((await host.call(beta, 'secrets', {})).status, 503);
+    assert.equal((await host.call(alpha, 'state')).body.service.writeFailed, undefined);
+    assert.ok(guard.aborted);
+    host.app.setDraining(true);
+    assert.equal(host.app.readyToRestart(), false);
+    await assert.rejects(host.app.close('update'), /storage/);
+    host.app.setDraining(false);
+    assert.equal(f.runs[0].signal.aborted, false);
+    finish(f.runs[0]);
+    await until(async () => (await host.threads(alpha))[0].status === 'idle');
+    assert.equal(f.runs.length, 1);
+    disk.exec('DROP TRIGGER fail_dispatch');
+  } finally {
+    disk.close();
+  }
+  assert.equal(
+    (await host.call(alpha, 'host-projects', { kind: 'close', id: beta, force: true })).status,
+    200,
+  );
+  assert.equal(host.app.storageFailureSignal.aborted, false);
+  assert.ok(guard.aborted);
+  await host.call(alpha, 'host-projects', { kind: 'open', id: beta });
+  await until(() => f.runs.length === 2);
+  assert.equal(f.runs[1].prompt, 'Hold this queue');
+  finish(f.runs[1]);
+  await until(async () => (await host.threads(beta))[0].status === 'idle');
 });
 
 test('running projects come back after a restart and suspended turns resume', async (t) => {

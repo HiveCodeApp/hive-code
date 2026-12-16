@@ -1,11 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { discard, downloadPage, InterruptedDownload, type Offer, type Patch } from './feed.ts';
+import { discard, downloadPage, InterruptedDownload, PreviewError, type Offer, type Patch } from './feed.ts';
 import type { prepareInstall } from './install.ts';
-import { PreviewError } from './preview.ts';
 import type { UpdateWindow } from './updateWindow.ts';
 import type { UpdateState } from '../../../packages/contracts/src/updates.ts';
 
-type Host = { setDraining(value: boolean): void; readyToRestart(): boolean };
+type Host = {
+  setDraining(value: boolean): void;
+  readyToRestart(): boolean;
+  storageFailureSignal?: AbortSignal;
+};
 type Source = {
   latest(build: number, runtime: string): Promise<Offer>;
   download(
@@ -21,8 +24,9 @@ export class Updater {
   private state: UpdateState;
   private patch?: Patch;
   private dir?: string;
-  private job?: AbortController;
+  private job?: { controller: AbortController; storage?: AbortSignal };
   private active?: Promise<void>;
+  private cancelling?: Promise<void>;
   private timer?: NodeJS.Timeout;
   /** Where the full download for a manual update is. */
   page = downloadPage;
@@ -80,11 +84,25 @@ export class Updater {
   }
   begin(expectedBuild: number) {
     // A background check may have replaced the offer since the first click.
-    if (this.state.phase !== 'available' || !this.patch || this.patch.build !== expectedBuild || !this.host())
+    const host = this.host();
+    if (this.state.phase !== 'available' || !this.patch || this.patch.build !== expectedBuild || !host)
       return;
+    // Closing a failed project can give the host a fresh signal. Its recovery
+    // must not revive a handoff that was already interrupted.
+    const storage = host.storageFailureSignal;
+    const controller = new AbortController();
+    this.job = { controller, storage };
+    if (storage?.aborted) return this.finish('error');
     this.state.phase = 'downloading';
-    const controller = (this.job = new AbortController());
     this.active = this.fetchPatch(this.patch, controller.signal);
+    // A failed project can no longer checkpoint. Drop its patch and let the
+    // owner switch projects, even if the renderer has stopped polling.
+    if (storage?.aborted) void this.cancel();
+    else
+      storage?.addEventListener('abort', () => void this.cancel(), {
+        once: true,
+        signal: controller.signal,
+      });
   }
   private async fetchPatch(patch: Patch, signal: AbortSignal) {
     for (let attempt = 1; !signal.aborted; attempt++) {
@@ -93,18 +111,22 @@ export class Updater {
           this.state.progress = p;
         });
         const host = this.host();
-        if (signal.aborted || !host) return await this.discard(dir);
+        if (signal.aborted || !host || host.storageFailureSignal?.aborted) {
+          await this.discard(dir);
+          if (!signal.aborted) this.finish('error');
+          return;
+        }
         this.dir = dir;
-        host.setDraining(true);
         this.state.phase = 'waiting';
+        host.setDraining(true);
         return;
       } catch (error) {
         if (signal.aborted) return;
-        if (!(error instanceof InterruptedDownload)) return this.failed();
-        if (attempt === 2) {
-          this.state = this.at('available', patch);
-          return;
+        if (!(error instanceof InterruptedDownload)) {
+          if (this.dir) await this.discard(this.dir);
+          return this.finish('error');
         }
+        if (attempt === 2) return this.finish('available');
         // Request the same approved file and digest again.
         this.state.progress = 0;
         this.state.detail = 'Download interrupted. Retrying…';
@@ -113,22 +135,37 @@ export class Updater {
       }
     }
   }
-  private failed() {
-    this.host()?.setDraining(false);
+  private finish(phase: 'available' | 'error') {
+    this.job?.controller.abort();
+    if (this.dir) this.host()?.setDraining(false);
+    this.dir = undefined;
+    const storageFailed = this.job?.storage?.aborted;
+    this.job = undefined;
+    if (phase === 'available' && !storageFailed) {
+      this.state = this.at(phase, this.patch);
+      return;
+    }
     this.state = {
       ...this.at('error'),
-      detail: 'Update failed. Check your connection, disk space and write access to the Hive folder.',
+      detail: storageFailed
+        ? 'Update stopped. Copy your drafts and check project storage before reopening Hive.'
+        : 'Update failed. Check your connection, disk space and write access to the Hive folder.',
     };
   }
   async cancel() {
+    if (this.cancelling) return this.cancelling;
     if (!this.busy || this.state.phase === 'installing') return;
-    this.job?.abort();
-    this.host()?.setDraining(false);
+    this.cancelling = this.release().finally(() => {
+      this.cancelling = undefined;
+    });
+    return this.cancelling;
+  }
+  private async release() {
+    this.job?.controller.abort();
     this.state.phase = 'downloading';
     await this.active;
     if (this.dir) await this.discard(this.dir);
-    this.dir = undefined;
-    this.state = this.at('available', this.patch);
+    this.finish('available');
   }
   async install(window: UpdateWindow, threadId?: string, canLeave = () => true) {
     if (this.status().phase !== 'ready' || !this.dir || !this.patch || !canLeave()) return;
@@ -144,23 +181,22 @@ export class Updater {
         window,
         threadId,
       });
-      if (!this.host()?.readyToRestart()) throw Error('Host busy');
+      if (!this.host()?.readyToRestart() || this.job?.storage?.aborted) throw Error('Host busy');
       // A final input can arrive between the install IPC and the renderer
       // disabling its controls. Cancel before committing the patch helper.
       if (!canLeave()) {
         await task.cancel();
-        this.dir = undefined;
-        this.host()?.setDraining(false);
-        this.state = this.at('available', this.patch);
-        return;
+        return this.finish('available');
       }
       await task.commit();
+      // Even after acknowledging the commit, the helper waits for this process
+      // to exit. A fault during that exchange must keep the current window open.
+      if (this.job?.storage?.aborted) throw Error('Project storage unavailable');
       await this.restart();
     } catch {
       if (task) await task.cancel();
       await this.discard(dir);
-      this.dir = undefined;
-      this.failed();
+      this.finish('error');
     }
   }
   async close() {

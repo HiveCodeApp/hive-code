@@ -8,7 +8,7 @@ import { separatePython } from './task-handoff.ts';
 import { cardLimits } from '../../../packages/contracts/src/machine-limits.ts';
 import { gpuMonitor } from './compute.ts';
 import type { Project } from './runtime.ts';
-import { readFileSync, statfsSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { contextSettings, projectOverview } from './project-context.ts';
 import { workspaceService } from './workspace-service.ts';
 import { recentRepositories } from '../../../packages/core/src/recent-projects.ts';
@@ -35,13 +35,13 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { inventory, type Inventory } from '../../../packages/worker/src/inventory.ts';
 import { hostname } from 'node:os';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   focusHeader,
   historyHeader,
   historyRequest,
 } from '../../../packages/contracts/src/thread-history.ts';
-import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
+import { accountTarget, draftTarget } from '../../../packages/contracts/src/draft-target.ts';
 import { attachmentBytes } from '../../../packages/contracts/src/attachments.ts';
 import { Engine, Conflict, visibleReviewers } from '../../../packages/core/src/engine.ts';
 import {
@@ -49,8 +49,10 @@ import {
   concurrencySettings,
   heavySetting,
   permissionChange,
+  projectStorageError as writeError,
   request,
   type Provider,
+  type Snapshot,
 } from '../../../packages/contracts/src/index.ts';
 import {
   coordinationSettings,
@@ -83,14 +85,11 @@ const autoSettlePreference = z.strictObject({
 
 // Whether a project can give this thread its own worktree on arrival.
 async function destinationWorktrees(root: string | undefined, project: string, id: string) {
-  if (!root) return { used: false, supported: false };
-  let ledger: ReturnType<typeof openWorkspaces>;
-  try {
-    ledger = openWorkspaces(root, project);
-  } catch {
-    // Not a Git project. Threads there share the folder.
+  if (!root || !lstatSync(join(project, '.git'), { throwIfNoEntry: false }))
     return { used: false, supported: false };
-  }
+  // Never interpret a damaged or inaccessible ownership ledger as a
+  // non-Git destination. It could already own a worktree with this ID.
+  const ledger = openWorkspaces(root, project);
   try {
     return { used: ledger.used(id), supported: await ledger.supported() };
   } finally {
@@ -150,6 +149,9 @@ export async function serve(
 ) {
   const { available, catalog } = opts;
   const open = new Map<string, Workspace>();
+  // The updater belongs to the entire host, including projects opened while
+  // the patch downloads. A storage fault stops only the affected project.
+  let storageFailure = new AbortController();
   // The project Hive started with. Phones and paired tasks belong to it.
   let main: Workspace | undefined;
   const total = (count: (engine: Engine) => number) => {
@@ -360,6 +362,7 @@ export async function serve(
       run: async (input) => {
         if (input.provider === 'demo') return simulate(input);
         const profileEnv = await profiles.environment(input.provider, input.accountId);
+        input.signal.throwIfAborted();
         input.confirmHardware?.();
         const projectPython =
           input.projectCheckedAt === undefined
@@ -368,6 +371,8 @@ export async function serve(
         return runProvider({ ...input, provider: input.provider, projectPython, profileEnv });
       },
     });
+    if (engine.writeFailed) storageFailure.abort();
+    else engine.storageFailureSignal.addEventListener('abort', () => storageFailure.abort(), { once: true });
     const workspaces = workspaceService(opts.accountRoot, cwd, engine, undefined, () => broadcast());
     let closing: Promise<void> | undefined;
     const workspace: Workspace = {
@@ -410,15 +415,24 @@ export async function serve(
   }
   // A single read-only question in an empty folder, outside every thread.
   async function ask(
+    engine: Engine,
     account: { provider: 'codex' | 'claude'; id?: string; model?: string },
     prompt: string,
     cancel?: AbortSignal,
   ) {
+    const signal = AbortSignal.any([
+      abort.signal,
+      engine.storageFailureSignal,
+      AbortSignal.timeout(60000),
+      ...(cancel ? [cancel] : []),
+    ]);
+    signal.throwIfAborted();
     if (opts.ask) return opts.ask(prompt);
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60000), ...(cancel ? [cancel] : [])]);
     const profileEnv = await profiles.environment(account.provider, account.id);
+    signal.throwIfAborted();
     const dir = await mkdtemp(join(tmpdir(), 'hive-finder-'));
     try {
+      signal.throwIfAborted();
       let answer = '';
       await runProvider({
         provider: account.provider,
@@ -441,7 +455,8 @@ export async function serve(
   }
   const naming = new Set<string>();
   async function regenerateTitle(engine: Engine, id: string) {
-    const { provider, accountId, model, title, prompt } = engine.titleRequest(id);
+    const request = engine.titleRequest(id);
+    const { provider, accountId, model, prompt } = request;
     if (naming.has(id) || naming.size >= 2) throw new Conflict('A title is already being written.');
     if (!opts.ask && provider !== 'demo' && !profiles.connected(provider, accountId))
       throw new Conflict('Reconnect this thread’s account to write a new title.');
@@ -452,11 +467,15 @@ export async function serve(
         reply =
           provider === 'demo' && !opts.ask
             ? 'Simulated thread title'
-            : await ask({ provider: provider === 'demo' ? 'codex' : provider, id: accountId, model }, prompt);
+            : await ask(
+                engine,
+                { provider: provider === 'demo' ? 'codex' : provider, id: accountId, model },
+                prompt,
+              );
       } catch {
         throw new Conflict('Couldn’t write a new title. Check the account and try again.');
       }
-      return engine.applyTitle(id, title, reply);
+      return engine.applyTitle(id, request, reply);
     } finally {
       naming.delete(id);
     }
@@ -477,7 +496,7 @@ export async function serve(
     available,
     accounts: () => profiles.list(),
     permission: () => permission,
-    draining: () => closed || draining,
+    draining: () => closed || draining || engine.writeFailed,
     isolationEnabled: () => coordination.isolate,
     isolable: () => workspaces.isolable(),
     view: (thread) =>
@@ -504,7 +523,7 @@ export async function serve(
       activity: {
         sampledAt: host.sampledAt,
         agents: local.agents,
-        taskGrant: devices?.tasks.grant(),
+        taskGrant: engine.writeFailed ? undefined : devices?.tasks.grant(),
         ...(runtime && { runtime }),
         ...(local.gpuBusy && { gpuBusy: true }),
         ...(local.onBattery !== null && { onBattery: local.onBattery }),
@@ -535,7 +554,7 @@ export async function serve(
         engine,
         folder: () => sync.status().folder,
         pool: () => pool.machines(),
-        blocked: () => closed || draining || testing() || workspaces.busy,
+        blocked: () => closed || draining || engine.writeFailed || testing() || workspaces.busy,
         notify: () => {
           broadcast();
           void sync.tick();
@@ -662,6 +681,8 @@ export async function serve(
       // Its turns hold their slots until they have really stopped.
       await project?.close();
       open.delete(id);
+      if (storageFailure.signal.aborted && ![...open.values()].some((w) => w.engine.writeFailed))
+        storageFailure = new AbortController();
       broadcast();
     });
   }
@@ -722,16 +743,32 @@ export async function serve(
   function tick() {
     const all = [...open.values()];
     turn = (turn + 1) % all.length;
-    for (let i = 0; i < all.length; i++) all[(turn + i) % all.length].engine.tick();
+    for (let i = 0; i < all.length; i++) {
+      const { engine } = all[(turn + i) % all.length];
+      try {
+        engine.tick();
+      } catch (error) {
+        // A failed dispatch leaves the committed queue in place. Keep serving
+        // recovery requests and let other projects use the remaining slots.
+        if (!engine.writeFailed) throw error;
+      }
+    }
   }
-  const readyToRestart = () =>
-    [...open.values()].every((w) => w.engine.readyToRestart) &&
-    !devices?.tasks.busy() &&
-    !workspacesBusy() &&
-    !testing();
+  function updateStatus(): NonNullable<Snapshot['service']>['update'] {
+    if (![...open.values()].every((w) => w.engine.readyToRestart)) return;
+    if (devices?.tasks.busy()) return 'paired';
+    if (workspacesBusy()) return 'workspace';
+    if (testing()) return 'hardware';
+    return 'ready';
+  }
+  const readyToRestart = () => updateStatus() === 'ready';
   const closeWorkspaces = () => Promise.all([...open.values()].map((w) => w.close()));
   const sessions = new Set<string>();
-  const recoveryRequest = z.strictObject({ scope: z.uuid(), keys: z.array(z.uuid()).max(64) });
+  const recoveryRequest = z.strictObject({
+    scope: z.uuid(),
+    keys: z.array(z.uuid()).max(64),
+    tab: z.uuid().optional(),
+  });
   const ownerCommand = request.extend({
     scope: z.uuid().optional(),
     target: z.string().max(32768).optional(),
@@ -773,6 +810,7 @@ export async function serve(
     }
     if (req.headers.origin !== undefined && req.headers.origin !== addressOrigin)
       return send(403, 'Invalid origin');
+    let requested: Workspace | undefined;
     try {
       if (req.method === 'GET' && !path.startsWith('/api/')) {
         if (!web) return send(404, 'This Hive host serves the API only.');
@@ -882,12 +920,14 @@ export async function serve(
       if (path.startsWith('/api/phone/')) {
         if (route) return send(404, 'Not found');
         if (req.method !== 'POST') return send(405, 'POST only');
+        requested = main;
         const disconnect = new AbortController();
         res.once('close', () => disconnect.abort());
         return send(200, await phones.remote(path, body, disconnect.signal));
       }
       if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
-      const target = route ? open.get(route.project) : main;
+      requested = route ? open.get(route.project) : main;
+      const target = requested;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {
         if (req.method === 'GET') {
@@ -914,17 +954,48 @@ export async function serve(
         const parsed = recoveryRequest.safeParse(body);
         if (!parsed.success || parsed.data.scope !== workspaceScope)
           return send(400, 'Reopen the current project.');
+        // This tab can recognize its own browser project after the owner
+        // unlocks a restarted service. No previous key or draft is carried
+        // across. The tag is never accepted as authorization for a request.
+        const continuity =
+          opts.secret && parsed.data.tab
+            ? createHmac('sha256', opts.secret)
+                .update(JSON.stringify(['hive/open-tab/v1', parsed.data.tab, cwd, target.project.db]))
+                .digest('base64url')
+            : undefined;
         return send(200, {
+          continuity,
           key: draftKey.toString('base64'),
           receipts: Object.fromEntries(parsed.data.keys.map((key) => [key, engine.commandResult(key)])),
         });
       }
+      if (
+        engine.writeFailed &&
+        req.method === 'POST' &&
+        ([
+          '/api/command',
+          '/api/secrets',
+          '/api/permission',
+          '/api/regenerate-title',
+          '/api/integration',
+          '/api/project-context',
+          '/api/specialist',
+          '/api/agent-library',
+        ].includes(path) ||
+          path.startsWith('/api/personal/') ||
+          (path === '/api/workspaces' &&
+            !(body && typeof body === 'object' && 'kind' in body && body.kind === 'list')) ||
+          (path === '/api/task-handoff' &&
+            !(body && typeof body === 'object' && 'kind' in body && body.kind === 'stop')))
+      )
+        return send(503, writeError);
       // The reply never repeats the request, which can hold a key.
       if (path === '/api/secrets') {
         const result = secrets.request(req.method, body);
+        if (engine.writeFailed && req.method === 'POST') return send(503, writeError);
         return send(result.status, result.body);
       }
-      if (path === '/api/phones' && !primary)
+      if ((path === '/api/phones' || path === '/api/transcription') && !primary)
         return send(409, 'Phones connect to the project Hive started with. Open that project to pair one.');
       if (path === '/api/phones' && (req.method === 'GET' || req.method === 'POST'))
         return send(200, phones.owner(origin + '/phone', body));
@@ -1179,8 +1250,9 @@ export async function serve(
           );
         }
       }
+      // Keep storage inspection available while a failed update drains.
       if (req.method === 'POST' && path === '/api/storage') {
-        if (draining || closed) return send(409, 'Update pending');
+        if ((draining && !engine.writeFailed) || closed) return send(409, 'Update pending');
         try {
           return send(200, await workspaces.storage(body));
         } catch {
@@ -1188,7 +1260,7 @@ export async function serve(
         }
       }
       if (req.method === 'POST' && path === '/api/workspaces') {
-        if (draining || closed) return send(409, 'Update pending');
+        if ((draining && !engine.writeFailed) || closed) return send(409, 'Update pending');
         try {
           return send(200, await workspaces.request(body, session));
         } catch {
@@ -1342,12 +1414,19 @@ export async function serve(
         });
         return send(200, {
           revision: engine.revision,
+          service: {
+            live: engine.liveCount,
+            ...(engine.writeFailed && { writeFailed: true }),
+            update: updateStatus(),
+          },
+          ...(catalog && { hostProjectId: target.id }),
+          ...(!primary && { secondaryProject: true }),
           workspaceScope,
           history,
           extensions: extensions?.snapshot(
             host,
             liveCount(),
-            draining || testing() || !!activity().state.paused,
+            engine.writeFailed || draining || testing() || !!activity().state.paused,
           ),
           usage: engine.usage,
           machines,
@@ -1420,9 +1499,16 @@ export async function serve(
         // receipt, even when its destination has changed in the meantime.
         if (draft !== undefined && engine.commandResult(key) === null) {
           const thread = 'id' in next ? engine.list.find((t) => t.id === next.id) : undefined;
-          const visible = thread?.reviewers ? { ...thread, reviewers: visibleReviewers(thread) } : thread;
-          if (draftTarget(visible, permission) !== draft)
-            return send(409, 'The account, team or permissions changed. Review the draft before sending.');
+          if (next.kind === 'configure' || next.kind === 'resume') {
+            if (!thread || accountTarget(thread) !== draft)
+              return send(409, 'The account or queued work changed. Review the thread before switching.');
+          } else {
+            const visible = thread?.reviewers ? { ...thread, reviewers: visibleReviewers(thread) } : thread;
+            const recipients =
+              next.kind === 'broadcast' ? new Map(engine.list.map((t) => [t.id, t])) : undefined;
+            if (draftTarget(visible, permission, recipients) !== draft)
+              return send(409, 'The account, team or permissions changed. Review the draft before sending.');
+          }
         }
         const id = engine.command(parsed.data.key, next, { isolated });
         return send(200, id);
@@ -1430,6 +1516,7 @@ export async function serve(
       return send(404, 'Not found');
     } catch (err) {
       if (err instanceof PhoneFault) return send(err.status, err.message);
+      if (requested?.engine.writeFailed) return send(503, writeError);
       send(
         err instanceof Conflict ? 409 : 500,
         err instanceof Conflict ? err.message : 'Operation failed. Check service health.',
@@ -1492,7 +1579,7 @@ export async function serve(
   const collect = () => {
     if (closed || draining || testing()) return;
     for (const { engine, workspaces } of open.values())
-      if (engine.liveCount === 0)
+      if (!engine.writeFailed && engine.liveCount === 0)
         void workspaces.sweep().catch(() => {
           /* Preserve uncertain resources for inspection. */
         });
@@ -1514,15 +1601,19 @@ export async function serve(
   return {
     origin,
     createSession,
+    get storageFailureSignal() {
+      return storageFailure.signal;
+    },
     threads: () => engine.list,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
-      if (!account || draining || testing() || gate.evaluate(host, liveCount()))
+      if (!account || engine.writeFailed || draining || testing() || gate.evaluate(host, liveCount()))
         throw Error('Project search unavailable');
-      return ask({ provider: account.provider, id: account.id }, prompt, cancel);
+      return ask(engine, { provider: account.provider, id: account.id }, prompt, cancel);
     },
     /** Move an idle thread and its team to another saved project. Returns why it can't, or null. */
     async moveThread(id: string, target: Project): Promise<string | null> {
+      if (engine.writeFailed) return writeError;
       if (closed || draining) return 'Update pending';
       if (target.cwd === cwd || target.scratchWorkspace) return 'Choose another project.';
       try {
@@ -1532,15 +1623,20 @@ export async function serve(
         const there = await destinationWorktrees(opts.accountRoot, target.cwd, id);
         if (there.used)
           return 'This thread already had a worktree in that project. Start a new thread there.';
-        return await workspaces.release(id, () =>
+        return await workspaces.release(id, () => {
+          // Git checks can yield. Recheck immediately before writing so a
+          // concurrently opened engine never keeps a stale copy of this DB.
+          if ([...open.values()].some((w) => w.project.db === target.db || w.cwd === target.cwd))
+            throw new Conflict('Close the destination project before moving this thread.');
           engine.moveThread(id, {
             db: target.db,
             from: opts.scratchWorkspace ? 'Scratch' : basename(cwd),
             to: basename(target.cwd),
             isolated: thread.provider !== 'demo' && coordination.isolate && there.supported,
-          }),
-        );
+          });
+        });
       } catch (error) {
+        if (engine.writeFailed) return writeError;
         if (error instanceof Conflict) return error.message;
         return 'Couldn’t move this thread. Check that both project folders are available and try again.';
       }
@@ -1585,6 +1681,7 @@ export async function serve(
     async close(reason?: 'update') {
       // Save unfinished turns before closing any service. A failed checkpoint
       // leaves this host usable when the update helper is cancelled.
+      if (reason === 'update' && storageFailure.signal.aborted) throw Error(writeError);
       devices?.tasks.cancel();
       const stopping = reason === 'update' ? engine.closeForUpdate() : engine.close();
       const others = [...open.values()].flatMap((w) => {

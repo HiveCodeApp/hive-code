@@ -12,7 +12,6 @@ import { checkTerminal } from './terminal-check.ts';
 import { windowControls } from './window-controls.ts';
 import { terminalDock } from './terminal.ts';
 import { download, latest, openUrl } from './feed.ts';
-import { latestPreview, newest, openPreview } from './preview.ts';
 import { prepareInstall } from './install.ts';
 import { microphonePermission } from './microphone.ts';
 import { Updater } from './updater.ts';
@@ -501,6 +500,8 @@ async function start() {
     process.arch === 'x64' &&
     __HIVE_BUILD__ > 0
   ) {
+    // Keep the preview feed and its authenticated downloader out of release builds.
+    const preview = __HIVE_PREVIEW__ ? await import('./preview.ts') : undefined;
     updater = new Updater(
       __HIVE_BUILD__,
       () => service,
@@ -522,17 +523,16 @@ async function start() {
       },
       {
         // Chromium's fetch follows the proxy set in Windows.
-        latest: (build, runtime) =>
-          newest(
-            latest(build, runtime, (url, init) => net.fetch(url, init)),
-            ...(__HIVE_PREVIEW__ ? [latestPreview(build, runtime)] : []),
-          ),
+        latest: (build, runtime) => {
+          const release = latest(build, runtime, (url, init) => net.fetch(url, init));
+          return preview ? preview.newest(release, preview.latestPreview(build, runtime)) : release;
+        },
         download: (patch, resources, signal, progress) =>
-          download(patch, resources, signal, progress, ({ source }, stop) =>
-            'url' in source
-              ? openUrl(source.url, stop, (url, init) => net.fetch(url, init))
-              : openPreview(source.preview, stop),
-          ),
+          download(patch, resources, signal, progress, ({ source }, stop) => {
+            if ('url' in source) return openUrl(source.url, stop, (url, init) => net.fetch(url, init));
+            if (!preview) throw Error('Unexpected update source');
+            return preview.openPreview(source.preview, stop);
+          }),
         prepareInstall,
       },
       app.getVersion(),

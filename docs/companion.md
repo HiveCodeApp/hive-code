@@ -7,7 +7,7 @@ The companion opens a project on a computer you control. The computer runs Hive,
 1. Open the project on the computer. Go to **Settings → Machines → Connections → Phone access**. Choose **Watch** for read access or **Control** to direct work. Choose **Pair phone**.
 2. Use a trusted private tunnel from the phone to the loopback address shown in Hive. Keep the remote desktop and its tunnel running. On the phone, open `http://127.0.0.1:4318/phone` for a desktop using port 4318, or use the local port assigned to that computer. Browser mode normally uses 4317. The native companion can remember six computer shortcuts.
 3. Give the phone a recognizable name, paste the one-use code and tap **Request access**. Compare all three fingerprint groups with the ones on the computer. Check the role and project, then approve on the computer. Reject a request if the fingerprint is missing or different. Codes and pending requests expire after five minutes. If pairing loses its response, reject the pending request and start again.
-4. Choose the project in the phone's computer menu. Pair each project separately. Switching projects on the host pauses this connection until the original project is open again.
+4. Choose the project in the phone's computer menu. Pair each project separately. On a host running several projects, a phone connects to the project Hive started with. Switching browser tabs on the computer leaves the phone on that project. Starting the host with a different project pauses this connection.
 
 For example, these forwards assume your phone already has a private SSH connection to each computer and you verified its host key. Both computers can use the default desktop port.
 
@@ -27,9 +27,10 @@ Use local ports 5318 and 5319 on the phone. Keep each port reserved for the same
 | Start a Solo thread or a two-agent Swarm | No | Yes |
 | Queue a message, steer an active turn or stop work | No | Yes |
 | Answer a specific live approval | No | Yes |
+| Enter a [requested key](secrets.md) | No | No |
 | Change accounts, grant device permissions, run the terminal, merge patches or change host settings | No | No |
 
-Both roles can see potentially sensitive project content, including approval text and diffs. Control can spend subscription usage and authorize edits. Give it only to a device you trust to operate this project. The host keeps its normal isolation, permission and resource rules. Settings changes may require reviewing a draft before sending. Use **Revoke** on the computer to remove access. Forgetting a project on the phone tries to unsubscribe from alerts and removes that browser key. If the computer was offline, revoke the phone there to stop any remaining alerts. Removing a native shortcut only removes its label and port. Revoke the key on the computer before transferring or losing control of a phone.
+Both roles can see potentially sensitive project content, including approval text and diffs. Control can authorize edits, use a subscription or incur charges on accounts marked **API billing**. Give it only to a device you trust to operate this project. The host keeps its normal isolation, permission and resource rules. Settings changes may require reviewing a draft before sending. Use **Revoke** on the computer to remove access. Forgetting a project on the phone tries to unsubscribe from alerts and removes that browser key. If the computer was offline, revoke the phone there to stop any remaining alerts. Removing a native shortcut only removes its label and port. Revoke the key on the computer before transferring or losing control of a phone.
 
 ## Work from a phone
 
@@ -43,6 +44,8 @@ Both roles can see potentially sensitive project content, including approval tex
 ## Disconnect and return
 
 The app pauses actions on a lost connection or while the host is updating. Reopening checks the current project, signing key, turn and pending question again. Each write has a receipt scoped to that project and phone. The client saves only opaque thread and pending request identifiers for reconnection. After a lost response, it looks up the receipt. It never resubmits an edit or approval automatically. Check the thread before dismissing an unconfirmed request. Reloading loses unsent drafts. An expired question cannot be answered again. Revocation blocks future signed requests, including a previously issued challenge. It cannot erase content already seen or undo work the host has started.
+
+On a Control phone, open **Threads → Unsent drafts** to copy unsent text. During an update or a storage failure, use **Drafts** in the banner. Hive keeps this text in memory for the selected project on this phone. Choosing **Computers** with a draft gives you a chance to copy it or stay. Reloading, discarding, or losing access clears the text. If Hive reports a storage failure, [check storage on the computer](windows.md#check-workspace-health) before you try again.
 
 The browser stores a non-exportable P-256 signing key in IndexedDB for each pairing. Clearing site data or changing browser, device or local port requires a new pairing. Hive stores public keys and decisions in its private state folder, separately from project backups. Invitations are single use. Challenges expire after 30 seconds and bind the device, project and exact request body. At most 12 phones can be active for a project. Desktop cookies confer no companion rights.
 

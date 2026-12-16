@@ -12,6 +12,7 @@ import {
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { background } from '../apps/desktop/src/background.ts';
@@ -443,6 +444,44 @@ test('reviewers and turns on this host without keys get no tools', async (t) => 
   }
   assert.ok(seen.some(([readOnly]) => readOnly) && seen.some(([readOnly]) => !readOnly));
   for (const [readOnly, offered] of seen) assert.equal(offered, !readOnly);
+});
+
+test('a failed key decision denies the request and any approval waiting behind it', async (t) => {
+  const answers: boolean[] = [];
+  const h = fixture(
+    t,
+    async ({ demoKey, approve }) => {
+      const secret = demoKey!('command');
+      const ordinary = approve('Apply a simulated edit?');
+      answers.push(await ordinary);
+      await secret;
+    },
+    'demo',
+  );
+  const id = h.start();
+  const question = await h.asked(id);
+  const db = new DatabaseSync(h.db);
+  try {
+    db.exec(`CREATE TRIGGER fail_answer AFTER INSERT ON events WHEN NEW.kind='decide'
+      BEGIN SELECT RAISE(ABORT, 'synthetic save error'); END`);
+    const reply = h.answer(id, { DEMO_API_KEY: value });
+    assert.equal(reply.status, 500);
+    absent(JSON.stringify(reply));
+    assert.equal(h.engine.writeFailed, true);
+    const interrupted = await h.idle(id);
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.secretRequest, undefined);
+    assert.equal(interrupted.approval, undefined);
+    assert.deepEqual(answers, [false]);
+    assert.equal(db.prepare("SELECT 1 FROM events WHERE kind='decide'").get(), undefined);
+    absent(h.stored());
+  } finally {
+    db.close();
+  }
+  await h.restart();
+  assert.equal(h.thread(id).lastFailed?.requireAsk, true);
+  assert.equal(h.act({ kind: 'decline', thread: id, request: question.id }).status, 409);
+  assert.equal(h.engine.liveCount, 0);
 });
 
 test('a restart, an update and a restored backup drop a waiting request', async (t) => {

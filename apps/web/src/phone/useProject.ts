@@ -37,6 +37,7 @@ function layout(snapshot: PhoneSnapshot) {
   const d = snapshot.detail;
   return JSON.stringify([
     snapshot.draining,
+    snapshot.writeFailed,
     snapshot.alerts,
     snapshot.voice,
     snapshot.accounts.map((a) => a.stamp),
@@ -93,8 +94,25 @@ export function useProject(link: Link) {
     },
     [last],
   );
+  // A command, a file preview or a state poll can be the first response
+  // after revocation. Don't depend on a later successful poll to hide data.
+  const revoked = useCallback(() => {
+    ready.current = false;
+    verify(false);
+    setSnapshot(undefined);
+    keep(waiting);
+    keep(last);
+    drafts.clear();
+    pending.current = undefined;
+    pendingDraft.current = undefined;
+    setUnknown(false);
+    setNotice('');
+    connect('revoked');
+  }, [waiting, last, drafts]);
+  const unpaired = connection === 'revoked';
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
+    if (unpaired) return;
     let alive = true,
       timer: number | undefined,
       reading: AbortController | undefined;
@@ -111,16 +129,6 @@ export function useProject(link: Link) {
       verify(false);
       connect('offline');
     }
-    function revoked() {
-      ready.current = false;
-      setSnapshot(undefined);
-      keep(waiting);
-      keep(last);
-      drafts.clear();
-      pending.current = undefined;
-      setUnknown(false);
-      connect('revoked');
-    }
     async function poll() {
       // navigator.onLine can be false even with a working private tunnel.
       // Only a successful signed read can enable controls.
@@ -133,7 +141,12 @@ export function useProject(link: Link) {
         // original durable receipt with a new signature after reconnecting.
         if (pending.current) {
           const key = pending.current;
-          const receipt = await invoke<Receipt>(link, { kind: 'receipt', key }, signal);
+          const receipt = await invoke<Receipt>(link, { kind: 'receipt', key }, signal).catch((error) => {
+            // A storage failure can make receipts unreadable while the host can
+            // still show its last state. Keep the key and block another send.
+            if (error instanceof PhoneError && error.status === 503) return { id: null };
+            throw error;
+          });
           if (signal.aborted || !alive || pending.current !== key) return;
           if (receipt.id) {
             if (read(waiting) === key) keep(waiting);
@@ -231,7 +244,7 @@ export function useProject(link: Link) {
       window.removeEventListener('pagehide', offline);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [link, selected, revision, busy, open, last, waiting]);
+  }, [link, selected, revision, busy, open, last, waiting, unpaired, revoked]);
 
   const send: Send = async (command) => {
     if (!ready.current || writing.current || pending.current || document.hidden) return false;
@@ -284,6 +297,10 @@ export function useProject(link: Link) {
       return true;
     } catch (error) {
       if (controller.signal.aborted) return false;
+      if (error instanceof PhoneError && error.status === 403) {
+        revoked();
+        return false;
+      }
       if (!attempted) {
         setNotice(
           error instanceof PhoneError && error.status !== 0
@@ -324,6 +341,7 @@ export function useProject(link: Link) {
     !busy &&
     !unknown &&
     !snapshot?.draining &&
+    !snapshot?.writeFailed &&
     (!selected || snapshot?.detail?.id === selected);
   return {
     drafts,
@@ -339,5 +357,6 @@ export function useProject(link: Link) {
     unknown,
     dismiss,
     delivered,
+    revoked,
   };
 }

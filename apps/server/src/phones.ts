@@ -268,6 +268,14 @@ export function openPhones(opts: Options) {
   const epoch = randomUUID();
   function controls(t: Thread, offered = accounts()) {
     const mode = opts.permission();
+    const account = (provider: Provider, id?: string) =>
+      offered.find((a) => a.provider === provider && a.id === id);
+    const lead = account(t.provider, t.accountId);
+    const reviewers = t.reviewers
+      ? t.reviewers.map((r) => account(r.provider, r.accountId))
+      : t.peer
+        ? [account(t.peer, t.reviewAccountId)]
+        : [];
     // Bind the operation to what was on screen, including descendants a Stop
     // would cancel, but not to every streaming token.
     const config = stamp(
@@ -275,6 +283,9 @@ export function openPhones(opts: Options) {
       t.id,
       t.provider,
       t.accountId,
+      // Labels include the API billing warning. A changed offer needs fresh review.
+      lead?.label,
+      reviewers.map((r) => r?.label),
       t.model,
       t.effort,
       t.chatMode,
@@ -286,19 +297,17 @@ export function openPhones(opts: Options) {
       t.scratch,
       t.separateWorkers,
       t.handoff,
+      t.personal?.profile?.id,
+      t.personal?.profile?.revision,
+      restrictedAccess(t.personal),
       mode,
     );
     const destination = [config, attempt(t), t.active?.permission, waiting(t)];
-    const available = (provider: Provider, account?: string) =>
-      offered.some((a) => a.provider === provider && a.id === account);
-    const connected = available(t.provider, t.accountId);
-    const teamReady =
-      t.reviewers?.every((r) => available(r.provider, r.accountId)) ??
-      (!t.peer || available(t.peer, t.reviewAccountId));
-    const writable = connected && !t.pairedRound && !t.handoff && (!t.parent || !!t.active);
+    // Keep text input out of the private key flow. Only the computer can answer it.
+    const writable = !!lead && !t.secretRequest && !t.pairedRound && !t.handoff && (!t.parent || !!t.active);
     const canQueue =
       writable &&
-      teamReady &&
+      reviewers.every(Boolean) &&
       !t.parent &&
       !['blocked', 'sleeping', 'interrupted', 'failed'].includes(t.status);
     const canStop = !!(
@@ -332,7 +341,7 @@ export function openPhones(opts: Options) {
       stop = stamp('stop', targets);
     }
     return {
-      destination: stamp('draft', config, attempt(t), t.active?.permission, connected, teamReady),
+      destination: stamp('draft', config, attempt(t), t.active?.permission),
       queue: canQueue ? stamp('queue', destination) : undefined,
       steer: writable && t.canSteer && t.active ? stamp('steer', destination) : undefined,
       stop,
@@ -361,6 +370,7 @@ export function openPhones(opts: Options) {
       offered,
       permission,
       draining,
+      engine.writeFailed,
       selected,
       actions,
     );
@@ -373,6 +383,7 @@ export function openPhones(opts: Options) {
       ...(voice && { voice }),
       permission,
       draining,
+      ...(engine.writeFailed && { writeFailed: true }),
       alerts: alertState,
       accounts: offered,
       threads: ordered.slice(0, 160).map(summary),
@@ -515,6 +526,9 @@ export function openPhones(opts: Options) {
     const isolated =
       c.kind === 'create' && c.provider !== 'demo' && opts.isolationEnabled() && (await opts.isolable());
     recheck(device);
+    // A failed write stops the engine. Report storage trouble instead of a
+    // stale target, but only after validating the phone and its Control role.
+    if (engine.writeFailed) refuse(503);
     try {
       return {
         id: engine.command(key, c, {

@@ -9,6 +9,8 @@ import { createNotices, noticeFile, inventoryFile } from './notices.ts';
 const notices = createNotices(process.cwd());
 async function bundle(options) {
   const result = await build({ ...options, metafile: true });
+  if (!preview && 'apps/desktop/src/preview.ts' in result.metafile.inputs)
+    throw Error('A release bundle must not include the preview feed.');
   for (const path of Object.keys(result.metafile.inputs)) notices.track(path);
 }
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));

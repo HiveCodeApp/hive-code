@@ -65,7 +65,7 @@ import { recentProjects } from './recent-projects.ts';
 import { trackTurn } from './usage.ts';
 import { decodeFiles, prepareInput, type StoredFile } from './attachments.ts';
 import { Store } from './store.ts';
-import { moveBlocker, moveThreads, resumeMoves, type MoveTarget } from './move-thread.ts';
+import { moveBlocker, MoveJournalFailure, moveThreads, resumeMoves, type MoveTarget } from './move-thread.ts';
 import type { Adapter } from './demo.ts';
 import type { KeySession, KeyTurn } from './secrets.ts';
 import type { SecretRequest } from '../../contracts/src/secrets.ts';
@@ -131,6 +131,9 @@ type Config = {
 };
 
 export class Conflict extends Error {}
+// A failed thread transaction is terminal for this engine. Background
+// callbacks consume only this error. Owner commands still report failure.
+class StorageFailure extends Error {}
 // Continuations Hive may queue by itself before the user speaks again.
 const waitLimit = 6;
 const oldWaitHint = '. Hive continues this thread then. Resume to continue now.';
@@ -279,6 +282,13 @@ export class Engine {
   private history = new WeakMap<Thread, { revision: number; count: number }[]>();
   private live = new Map<string, Live>();
   private closed = false;
+  private readonly storageFailure = new AbortController();
+  get storageFailureSignal() {
+    return this.storageFailure.signal;
+  }
+  get writeFailed() {
+    return this.storageFailure.signal.aborted;
+  }
   private draining = false;
   // Staging only pauses dispatch. Keep current turns alive until the patch
   // helper has verified the archive and acknowledged the install.
@@ -326,9 +336,37 @@ export class Engine {
     this.now = config.now ?? Date.now;
     this.store = new Store(config.db);
     this.preferences = personalData(this.store, (id) => this.threads.get(id), this.now, config.globalMemory);
-    resumeMoves(this.store, config.db, this.now());
-    for (const t of this.store.read()) {
-      this.threads.set(t.id, t);
+    let saved: Thread[];
+    try {
+      saved = this.store.read();
+    } catch (error) {
+      this.store.close();
+      throw error;
+    }
+    if (saved.some((t) => t.movingTo)) {
+      try {
+        resumeMoves(this.store, config.db, this.now(), saved);
+        saved = this.store.read();
+      } catch {
+        // A partially transferred family must not run in two projects.
+        this.haltForStorage();
+        return;
+      }
+    }
+    // Load the entire durable view before recording recovery. If the first
+    // recovery write fails, other conversations must still be readable.
+    for (const t of saved) this.threads.set(t.id, t);
+    try {
+      this.restoreThreads();
+    } catch (error) {
+      if (!(error instanceof StorageFailure)) {
+        this.store.close();
+        throw error;
+      }
+    }
+  }
+  private restoreThreads() {
+    for (const t of this.threads.values()) {
       // The label belongs to one provider session. A chat whose session was
       // dropped while Hive was closed must not keep the old session's model.
       if (!t.session) {
@@ -341,7 +379,7 @@ export class Engine {
       t.activityAt ??= t.settled ? t.updated : (t.queue.at(-1)?.at ?? t.active?.at ?? t.updated);
       // A first message queued before the upgrade has no files or session to preserve.
       if (
-        config.scratchWorkspace &&
+        this.config.scratchWorkspace &&
         t.status === 'queued' &&
         !t.isolated &&
         !t.parent &&
@@ -363,6 +401,10 @@ export class Engine {
         // drops the live request: a later restart finds nothing left to recover.
         if (t.approval) this.note(t, expiredApproval(t.approval.text));
         if (t.secretRequest) this.note(t, expiredApproval(keyQuestion(t.secretRequest)));
+        // A different window can change the default while the turn waits.
+        // Recovery must never turn that unanswered request into Auto.
+        if (t.active && (t.approval || t.secretRequest || t.active.permission === 'ask'))
+          t.active.requireAsk = true;
         t.lastFailed = t.active;
         delete t.active;
         delete t.approval;
@@ -383,6 +425,7 @@ export class Engine {
     try {
       return action();
     } catch (error) {
+      if (error instanceof StorageFailure) throw error;
       throw new Conflict(
         error instanceof PersonalError ? error.message : 'Personalization unavailable. Reload and try again.',
       );
@@ -393,7 +436,7 @@ export class Engine {
   }
   savePersonal(section: PersonalSection, value: unknown) {
     check(!this.draining, 'Update pending');
-    const next = this.personalization(() => this.preferences.save(section, value));
+    const next = this.personalization(() => this.saveSetting(() => this.preferences.save(section, value)));
     this.config.notify?.();
     return next;
   }
@@ -445,7 +488,7 @@ export class Engine {
     const parsed = specialistSettings.safeParse(value);
     check(parsed.success, 'Check the name and instructions, and remove any credentials.');
     check(this.specialist.version === parsed.data.version, 'Specialist changed. Reload before saving.');
-    return this.store.saveSpecialist(parsed.data, this.now());
+    return this.saveSetting(() => this.store.saveSpecialist(parsed.data, this.now()));
   }
   get agentLibrary() {
     return this.store.agentLibrary();
@@ -462,7 +505,7 @@ export class Engine {
       'Remove secrets from role names and assignments.',
     );
     check(parsed.data.version === this.agentLibrary.version, 'Agent library changed. Reload before saving.');
-    return this.store.saveAgentLibrary(parsed.data);
+    return this.saveSetting(() => this.store.saveAgentLibrary(parsed.data));
   }
   get projectContext() {
     return this.store.context();
@@ -471,7 +514,7 @@ export class Engine {
     check(!this.closed && !this.draining, 'Service offline or updating');
     const previous = this.projectContext;
     check(previous.version === settings.version, 'Project context changed. Reload it before saving.');
-    this.store.saveContext(settings);
+    this.saveSetting(() => this.store.saveContext(settings));
     this.config.notify?.();
     return this.projectContext;
   }
@@ -601,7 +644,14 @@ export class Engine {
     return this.store.storage();
   }
   get usage() {
-    return this.store.usage(this.now());
+    try {
+      return this.store.usage(this.now());
+    } catch (error) {
+      // Preserve access to drafts after a fault even if metering is unreadable.
+      // While dispatch is enabled a failed usage read must never imply capacity.
+      if (this.writeFailed) return [];
+      throw error;
+    }
   }
   attachment(id: string) {
     return this.store.attachment(id);
@@ -613,6 +663,7 @@ export class Engine {
     usage?: AccountUsage,
     files?: StoredFile[],
   ) {
+    if (this.writeFailed) throw new StorageFailure('Project storage unavailable.');
     const changed = Array.from(new Set(arr));
     for (const t of changed) {
       t.updated = this.now();
@@ -642,16 +693,83 @@ export class Engine {
     }
     try {
       this.store.write(changed, kind, receipt, usage, files);
-      const revision = this.revision;
-      for (const t of changed) {
-        if (!t.active || kind === 'dispatch') this.rememberHistory(t, revision);
-      }
-    } catch (err) {
-      this.closed = true;
-      for (const l of this.live.values()) l.abort.abort();
-      throw err;
+    } catch {
+      this.haltForStorage();
+      throw new StorageFailure('Hive could not save changes to this project.');
+    }
+    const revision = this.revision;
+    for (const t of changed) {
+      if (!t.active || kind === 'dispatch') this.rememberHistory(t, revision);
     }
     this.config.notify?.();
+  }
+  // Validation and version conflicts leave the database healthy. A SQLite
+  // fault writing project settings has the same impact as a failed turn.
+  private saveSetting<T>(save: () => T): T {
+    try {
+      return save();
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && String(error.code).startsWith('ERR_SQLITE')))
+        throw error;
+      this.haltForStorage();
+      throw new StorageFailure('Hive could not save changes to this project.');
+    }
+  }
+  // A timer can consume queue state before reading the rows needed to
+  // authorize dispatch. Unwind a failed read as we would a failed commit.
+  private dispatchRead<T>(read: () => T): T {
+    try {
+      return read();
+    } catch {
+      this.haltForStorage();
+      throw new StorageFailure('Hive could not read this project.');
+    }
+  }
+  private haltForStorage() {
+    if (this.writeFailed) return;
+    this.closed = true;
+    this.storageFailure.abort();
+    for (const l of this.live.values()) {
+      l.abort.abort();
+      l.decisions.splice(0).forEach((d) => d.resolve(false));
+    }
+    // Commands mutate objects before the transaction commits. Replace those
+    // objects and their history boundaries with the last durable view. Don't
+    // write recovery records until an owner actually reopens the project.
+    try {
+      const saved = this.store.read();
+      this.threads = new Map(saved.map((t) => [t.id, t]));
+    } catch {
+      // If reads also failed, retain the only available copy. The service
+      // marks this view unsaved and rejects all further commands.
+    }
+    for (const t of this.threads.values()) {
+      if (!t.session) {
+        delete t.reportedModel;
+        delete t.contextUsage;
+        delete t.compactedAt;
+        delete t.reportedEffort;
+      }
+      if (t.active || t.approval || t.secretRequest || t.handoff || t.status === 'running') {
+        delete t.active;
+        delete t.approval;
+        delete t.secretRequest;
+        delete t.canSteer;
+        delete t.handoff;
+        t.status = 'interrupted';
+      }
+    }
+    this.config.notify?.();
+  }
+  // Provider callbacks, timers and steering completions have no request to
+  // send an error to. save() has already stopped the engine and notified the
+  // owner. Never let this fault bring down the window holding their drafts.
+  private saveTurn(kind: string, t: Thread, usage?: AccountUsage) {
+    try {
+      this.save(kind, [t], undefined, usage);
+    } catch (error) {
+      if (!(error instanceof StorageFailure)) throw error;
+    }
   }
   // Back at the top of the unsettled threads, until the next request.
   private returnToWorking(t: Thread) {
@@ -779,7 +897,11 @@ export class Engine {
       moveThreads(this.store, family, target, this.now(), this.uid());
     } catch (error) {
       // A copy that arrived must never run in both projects. Reopening finishes the move.
-      if (this.store.read().some((t) => t.id === id && t.movingTo)) this.closed = true;
+      if (
+        error instanceof MoveJournalFailure ||
+        this.dispatchRead(() => this.store.read().some((t) => t.id === id && t.movingTo))
+      )
+        this.haltForStorage();
       throw error;
     }
     for (const t of family) this.threads.delete(t.id);
@@ -794,11 +916,21 @@ export class Engine {
     return { title: t.title, provider: t.provider, accountId: t.accountId, model: t.model, prompt };
   }
   /** A name the owner typed while the suggestion was on its way wins. */
-  applyTitle(id: string, previous: string, reply: string) {
+  applyTitle(id: string, previous: ReturnType<Engine['titleRequest']>, reply: string) {
     const t = this.find(id);
     const title = titleReply(reply);
     check(title, 'The agent didn’t return a usable title. Try again.');
-    check(!this.closed && t.title === previous, 'The title changed while a new one was being written.');
+    check(
+      !this.closed && !this.draining && t.title === previous.title,
+      'The title changed while a new one was being written.',
+    );
+    check(
+      t.provider === previous.provider &&
+        t.accountId === previous.accountId &&
+        t.model === previous.model &&
+        titlePrompt(t) === previous.prompt,
+      'The conversation changed. Ask for a new title again.',
+    );
     this.command(this.uid(), { kind: 'rename', id, title });
     return t.title;
   }
@@ -1379,7 +1511,7 @@ export class Engine {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(defaults.target ? [c, defaults.target] : c))
       .digest('hex');
-    const prev = this.store.receipt(key);
+    const prev = this.dispatchRead(() => this.store.receipt(key));
     if (prev) {
       check(prev.command === fingerprint, 'Request ID already used');
       return String(prev.result);
@@ -1643,6 +1775,7 @@ export class Engine {
               l?.steer && ['running', 'approval'].includes(t.status),
               'This turn is no longer accepting live messages.',
             );
+            this.requireAccount(t.provider, t.accountId);
             let prompt: string;
             let refs: Work['attachments'];
             let parts: ReturnType<typeof prepareInput>['parts'] | undefined;
@@ -1734,10 +1867,16 @@ export class Engine {
             l && t.status === 'approval' && l.decisions[0]?.request?.id === c.approval,
             'Decision expired',
           );
-          const { resolve } = l.decisions.shift()!;
-          this.showDecision(t, l);
+          // Keep unresolved decisions reachable until the write succeeds, so
+          // a rollback can deny every request, including this one.
+          const decision = l.decisions[0];
+          this.showDecision(t, l.decisions.slice(1));
           this.note(t, c.accept ? 'Approved once.' : 'Denied.');
-          effect = () => resolve(c.accept);
+          effect = () => {
+            if (l.decisions[0] !== decision) return;
+            l.decisions.shift();
+            decision.resolve(c.accept);
+          };
           break;
         }
         case 'deleteQueued':
@@ -1934,7 +2073,10 @@ export class Engine {
               this.threads.get(t.waitFor),
               'is still working, and the user asked this thread to continue now',
             );
-          t.status = t.queue.length ? 'queued' : 'idle';
+          // Waking an interrupted turn is not consent to repeat it or to
+          // overwrite it with a follow-up queued during sleep.
+          t.status =
+            t.status === 'sleeping' && t.lastFailed ? 'interrupted' : t.queue.length ? 'queued' : 'idle';
           break;
         }
         case 'retry':
@@ -2019,15 +2161,18 @@ export class Engine {
     // eligibility from approval text or approve a pending escalation.
     const approved = mode === 'auto' ? l.decisions.filter((d) => d.eligibleForAuto?.()) : [];
     if (approved.length) {
-      l.decisions = l.decisions.filter((d) => !approved.includes(d));
-      this.showDecision(t, l);
+      this.showDecision(
+        t,
+        l.decisions.filter((d) => !approved.includes(d)),
+      );
       for (const _ of approved) this.note(t, 'Approved once.');
     }
     this.save('permissions', [t]);
+    if (approved.length) l.decisions = l.decisions.filter((d) => !approved.includes(d));
     for (const d of approved) d.resolve(true);
   }
-  private showDecision(t: Thread, l: Live) {
-    const next = l.decisions[0];
+  private showDecision(t: Thread, decisions: Decision[]) {
+    const next = decisions[0];
     t.approval = next?.request;
     if (next?.secret) t.secretRequest = next.secret;
     else delete t.secretRequest;
@@ -2046,8 +2191,8 @@ export class Engine {
         if (index < 0) return;
         l.decisions.splice(index, 1)[0].resolve(false);
         if (index === 0 && current()) {
-          this.showDecision(t, l);
-          this.save('approval withdrawn', [t]);
+          this.showDecision(t, l.decisions);
+          this.saveTurn('approval withdrawn', t);
         }
       };
       const decision: Decision = {
@@ -2060,8 +2205,8 @@ export class Engine {
       cancelled?.addEventListener('abort', withdraw, { once: true });
       l.decisions.push(decision);
       if (l.decisions.length === 1) {
-        this.showDecision(t, l);
-        this.save('approval', [t]);
+        this.showDecision(t, l.decisions);
+        this.saveTurn('approval', t);
       }
     });
   }
@@ -2081,14 +2226,17 @@ export class Engine {
     const { keys } = this.keyRequest(id, request);
     const t = this.find(id);
     const l = this.live.get(id)!;
-    const { resolve } = l.decisions.shift()!;
-    this.showDecision(t, l);
+    const decision = l.decisions[0];
+    this.showDecision(t, l.decisions.slice(1));
     this.note(
       t,
       accept ? 'Allowed once with ' + keys.map((key) => key.name).join(', ') + '.' : 'Key request declined.',
     );
     this.save('decide', [t]);
-    resolve(accept);
+    if (l.decisions[0] === decision) {
+      l.decisions.shift();
+      decision.resolve(accept);
+    }
   }
   /** Keeps waiting requests right about which keys the owner can reuse. */
   showSavedKeys(names: readonly string[]) {
@@ -2138,6 +2286,7 @@ export class Engine {
         this.config.hardware &&
         needsHardwareCheck({ prompt }, child.lastCompute?.intent);
       const steer = !checkCapacity && child.status === 'running' && child.canSteer ? live?.steer : undefined;
+      if (steer) this.requireAccount(child.provider, child.accountId);
       // Fold a clarification into a queued assignment before its first dispatch.
       const next = child.queue.at(-1);
       const append =
@@ -2206,7 +2355,7 @@ export class Engine {
   private steerResult(t: Thread, message: string) {
     if (!this.closed && !t.retired) {
       this.note(t, message);
-      this.save('steer', [t]);
+      this.saveTurn('steer', t);
     }
   }
   // Pre-batch single-peer threads can still have one outstanding child on upgrade.
@@ -2542,7 +2691,11 @@ export class Engine {
       head.quotaRetry &&
       head.quotaRetry.accountId === t.accountId &&
       head.quotaRetry.provider === t.provider &&
-      !quotaStillBlocked(t, this.usage, now)
+      !quotaStillBlocked(
+        t,
+        this.dispatchRead(() => this.usage),
+        now,
+      )
     )
       return true;
     delete t.resetItem;
@@ -2585,7 +2738,7 @@ export class Engine {
         }
       }
       if (t.status === 'sleeping' && t.wakeAt && t.wakeAt <= now) {
-        t.status = t.queue.length ? 'queued' : 'idle';
+        t.status = t.lastFailed ? 'interrupted' : t.queue.length ? 'queued' : 'idle';
         delete t.wakeAt;
         if (!this.resetAllowed(t, now)) continue;
         this.save('wake', [t]);
@@ -2642,6 +2795,8 @@ export class Engine {
       this.save('prepare', [t, ...children]);
     }
     for (const { t } of this.dispatchOrder(ready)) {
+      // An adapter can emit and hit a storage error synchronously on launch.
+      if (this.closed || this.draining) return;
       const resume = t.queue[0].continuation;
       const changedAccount = resume && (resume.accountId !== t.accountId || resume.provider !== t.provider);
       const needsAccount =
@@ -2810,7 +2965,7 @@ export class Engine {
           !t.session &&
           retry.provider === t.provider &&
           retry.accountId === t.accountId &&
-          retry.version === this.projectContext.version
+          retry.version === this.dispatchRead(() => this.projectContext.version)
         );
       delete t.contextPending;
       const l: Live = {
@@ -2823,8 +2978,8 @@ export class Engine {
         from: resume?.from ?? t.messages.length,
         includeContext,
       };
-      this.live.set(t.id, l);
       this.save('dispatch', [t]);
+      this.live.set(t.id, l);
       l.done = this.execute(t, l, job, includeContext);
     }
   }
@@ -2897,7 +3052,7 @@ export class Engine {
       if (!flush)
         flush = setTimeout(() => {
           flush = undefined;
-          if (current()) this.save('stream', [t]);
+          if (current()) this.saveTurn('stream', t);
         }, 100);
     };
     let title: ReturnType<typeof titleStream> | undefined;
@@ -3021,7 +3176,10 @@ export class Engine {
       ) {
         const tail = t.messages
           .slice(0, moved.count)
-          .filter((m) => !m.agent && m.role !== 'system' && (!m.provider || m.provider === t.provider))
+          .filter(
+            (m) =>
+              !m.agent && !m.verdict && m.role !== 'system' && (!m.provider || m.provider === t.provider),
+          )
           .slice(-10)
           .map(({ role, text }) => ({ role, text: text.slice(-1200) }));
         context +=
@@ -3205,8 +3363,15 @@ export class Engine {
               return;
             }
             if (recordUsage && t.accountId) {
-              const usage = recordUsage(e, this.now(), this.store.accountUsage(t.accountId, t.provider));
-              if (usage) this.save('usage', [t], undefined, usage);
+              let previous: AccountUsage | undefined;
+              try {
+                previous = this.store.accountUsage(t.accountId, t.provider);
+              } catch {
+                this.haltForStorage();
+                return;
+              }
+              const usage = recordUsage(e, this.now(), previous);
+              if (usage) this.saveTurn('usage', t, usage);
             }
             return;
           }
@@ -3222,13 +3387,13 @@ export class Engine {
             if (e.model) t.reportedModel = redact(e.model).slice(0, 200);
             if (e.effort) t.reportedEffort = redact(e.effort).slice(0, 24);
             t.session = e.text;
-            this.save('session', [t]);
+            this.saveTurn('session', t);
             return;
           }
           if (e.type === 'status') {
             if (e.compaction === 'started' && t.active) {
               t.active.compacting = true;
-              this.save('stream', [t]);
+              this.saveTurn('stream', t);
               return;
             }
             if (e.compaction === 'completed') {
@@ -3443,6 +3608,7 @@ export class Engine {
           ? 'blocked'
           : 'failed';
       delete job.quotaRetry;
+      if (t.approval || t.secretRequest || job.permission === 'ask') job.requireAsk = true;
       if (t.status === 'blocked') {
         // Keep only a reference to the approved scope. Removing this work,
         // changing accounts or editing notes cannot transfer the retry grant.
@@ -3459,7 +3625,7 @@ export class Engine {
       delete t.approval;
       delete t.secretRequest;
       this.note(t, msg);
-      this.save('error', [t]);
+      this.saveTurn('error', t);
     } finally {
       prepared?.cleanup();
       for (const cleanup of l.steerCleanups ?? []) cleanup();

@@ -74,6 +74,7 @@ export type PhoneSnapshot = {
   alerts: { enabled: boolean; subscribed: boolean };
   permission: 'ask' | 'auto';
   draining: boolean;
+  writeFailed?: true;
   accounts: PhoneAccount[];
   threads: PhoneThread[];
   total: number;

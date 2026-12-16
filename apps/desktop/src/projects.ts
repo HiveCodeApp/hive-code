@@ -16,6 +16,7 @@ import {
   checkSaved,
   clone,
   closedThreads,
+  labeledProjects,
   sameRepository,
   savedProjects,
 } from '../../server/src/saved-projects.ts';
@@ -41,12 +42,12 @@ export class Projects {
     this.saved.close();
   }
   private entries() {
-    return this.saved.entries();
+    return this.saved.entries().filter((entry) => entry.cwd !== this.home.scratch);
   }
   list(current: string, recent: { repo: string; chats: number }[]) {
-    const saved = this.entries().map(({ id, cwd, repo }) => ({
+    const saved = labeledProjects(this.entries()).map(({ id, cwd, repo, name }) => ({
       id,
-      name: basename(cwd),
+      name,
       repo: repo ?? undefined,
       current: cwd === current,
     }));
@@ -61,9 +62,9 @@ export class Projects {
   }
   /** Every project, with the threads of those that aren't open. */
   threads(current: string): ProjectThreads {
-    const saved = this.entries().filter((entry) => entry.cwd !== this.home.scratch);
+    const saved = labeledProjects(this.entries());
     const all = [
-      ...saved.map(({ id, cwd }) => ({ id, cwd, name: basename(cwd), db: join(this.home.root, id) })),
+      ...saved.map(({ id, cwd, name }) => ({ id, cwd, name, db: join(this.home.root, id) })),
       { id: scratchProject, cwd: this.home.scratch, name: 'Scratch', db: this.home.project().db },
     ];
     const threads = this.read(all.filter(({ cwd }) => cwd !== current));
@@ -110,6 +111,8 @@ export class Projects {
       await checkSaved(saved);
       return this.home.project(saved.cwd);
     }
+    if (request.kind === 'saved')
+      throw new ProjectError('Saved project unavailable. Open the folder directly to confirm it.');
     if (!repo) throw new ProjectError('Enter a GitHub repository as owner/repo or paste its URL.');
     const parent = await pick(repo);
     if (!parent) return;

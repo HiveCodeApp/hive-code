@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { accountTarget } from '../packages/contracts/src/draft-target.ts';
 import { test } from 'node:test';
 import {
   composerKey,
@@ -44,7 +45,7 @@ function tab() {
   const reads: string[][] = [];
   const warnings: string[] = [];
   const warn = (message: string) => warnings.push(message);
-  const open = () =>
+  const open = (project?: string) =>
     openDrafts(
       scope,
       async (project, keys) => {
@@ -54,6 +55,7 @@ function tab() {
       },
       warn,
       storage,
+      project,
     );
   const state = {
     workspaceScope: scope,
@@ -83,6 +85,30 @@ function tab() {
   }
   return { scope, storage, receipts, reads, warnings, warn, open, state, input, inspect };
 }
+
+test('one tab can revisit several projects without sharing drafts, receipts or discard', async () => {
+  const t = tab();
+  // Even if a service supplied the same encryption key, the tab should never
+  // send a sibling project's receipt IDs to its recovery endpoint.
+  const a = await t.open('a'.repeat(64));
+  await a.capture(t.input({ '': 'First project' }));
+  const first = await a.begin('first', '', 'First project');
+  const b = await t.open('scratch');
+  assert.deepEqual(t.reads.at(-1), []);
+  assert.deepEqual(b.restore(t.state).drafts, {});
+  await b.capture(t.input({ '': 'Other project' }));
+  const second = await b.begin('second', '', 'Other project');
+  const restored = await t.open('a'.repeat(64));
+  assert.deepEqual(t.reads.at(-1), [first]);
+  assert.equal(restored.restore(t.state).drafts[''], 'First project');
+  const saving = restored.capture(t.input({ '': 'Last edit' }));
+  restored.discard();
+  await saving;
+  assert.deepEqual((await t.open('a'.repeat(64))).restore(t.state).drafts, {});
+  assert.equal((await t.open('scratch')).restore(t.state).drafts[''], 'Other project');
+  assert.deepEqual(t.reads.at(-1), [second]);
+  assert.equal(t.storage.length, 1);
+});
 
 test('only plain chat links and locally generated team slots can index drafts', () => {
   const id = randomUUID();
@@ -172,6 +198,27 @@ test('removing file markers on reload cannot hide a pending receipt', async () =
   assert.equal(saved.drafts[''], 'Check ');
   assert.equal(saved.reviews[''], 'files');
   assert.ok(saved.unconfirmed);
+});
+
+test('a file-only reload restores an empty editor without forgetting pending delivery', async () => {
+  const t = tab();
+  const book = await t.open();
+  const text = '[File 1] ';
+  const original = t.input({ '': text });
+  original.files[''] = [{ marker: '[File 1]' }];
+  await book.capture(original);
+  const key = await book.begin('file', '', text, original.files['']);
+  const reopened = await t.open();
+  const restored = reopened.restore(t.state);
+  assert.equal(restored.drafts[''], '');
+  assert.equal(restored.reviews[''], 'files');
+  assert.ok(restored.unconfirmed);
+  const next = t.input(restored.drafts);
+  next.reviews = restored.reviews;
+  await reopened.capture(next);
+  const again = await t.open();
+  assert.equal(again.restore(t.state).reviews[''], 'files');
+  assert.equal(await again.begin('reattached', '', text, [{ marker: '[File 1]' }]), key);
 });
 
 test('a receipt cannot drop a later attachment using the same marker and draft text', async () => {
@@ -425,4 +472,143 @@ test('disabled or full tab storage warns but keeps receipt protection in memory'
     await book.finish(key, false);
     assert.ok(!book.hasPending('', text));
   }
+});
+
+test('a draft started before its chat arrives stays private and tied to the new chat owner', async () => {
+  for (const switched of [true, false]) {
+    const t = tab();
+    const next = {
+      ...t.state.threads[0],
+      id: randomUUID(),
+      provider: 'codex' as const,
+      accountId: randomUUID(),
+      model: 'chosen',
+      effort: 'high',
+    };
+    const book = await t.open();
+    book.created(
+      next.id,
+      {
+        kind: 'create',
+        provider: next.provider,
+        accountId: next.accountId,
+        model: next.model,
+        effort: next.effort,
+        prompt: 'First turn',
+      },
+      t.state.permission,
+    );
+    const input = t.input({ [next.id]: 'Follow up before the response' });
+    await book.capture(input);
+    const { value } = await t.inspect();
+    assert.ok(!value.includes('Follow up'));
+    assert.deepEqual(book.changed(t.state), []);
+    const snapshot = { ...t.state, threads: [switched ? { ...next, accountId: randomUUID() } : next] };
+    assert.deepEqual(book.changed(snapshot), switched ? [next.id] : []);
+    // Reload before receipt and snapshot could be matched requires review.
+    const restored = (await t.open()).restore(snapshot);
+    assert.deepEqual(restored.drafts, input.drafts);
+    assert.equal(restored.reviews[next.id], 'target');
+    await book.capture({ ...input, state: snapshot, reviews: switched ? { [next.id]: 'target' } : {} });
+    assert.equal((await t.open()).restore(snapshot).reviews[next.id], switched ? 'target' : undefined);
+  }
+});
+
+test('a broken bookmark preserves only text and never silently becomes a new chat', async () => {
+  const t = tab();
+  const book = await t.open();
+  const orphan = randomUUID();
+  const drafts = {
+    [orphan]: 'Keep me here',
+    ['team:' + orphan]: 'To the old team',
+    unavailable: 'From a broken link',
+    '': 'New draft',
+  };
+  await book.capture(t.input(drafts));
+  const restored = (await t.open()).restore(t.state);
+  assert.deepEqual(restored.drafts, drafts);
+  const appeared = { ...t.state, threads: [...t.state.threads, { ...t.state.threads[0], id: orphan }] };
+  assert.deepEqual(book.changed(appeared), [orphan, 'team:' + orphan]);
+  assert.equal((await t.open()).restore(appeared).reviews[orphan], 'target');
+});
+
+test('undo and independent lost transfers cannot remove a pending handoff warning', async () => {
+  const t = tab();
+  const book = await t.open();
+  for (const text of ['Prompt one', 'Prompt two']) {
+    await book.capture(t.input({ '': text }));
+    await book.handoff(text);
+    await book.capture({ ...t.input({ '': '' }), sending: true });
+    assert.equal(book.awaitingHandoff(text), true);
+  }
+  await book.handoff('Prompt two', 'rejected');
+  assert.equal(book.awaitingHandoff('Prompt two'), false);
+  assert.equal(book.awaitingHandoff('Prompt one'), true);
+  await book.capture(t.input({ '': 'Prompt one' }));
+  assert.equal((await t.open()).restore(t.state).reviews[''], 'paired');
+  book.reviewed('', t.state);
+  assert.equal(book.awaitingHandoff('Prompt one'), false);
+});
+
+test('a full tab can resume checkpoints after making room without losing pending delivery keys', async () => {
+  const t = tab();
+  const storage = t.storage;
+  const book = await t.open();
+  const original = storage.setItem;
+  await book.capture(t.input({ '': 'First draft' }));
+  storage.setItem = () => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  };
+  const text = 'Latest local edit';
+  await book.capture(t.input({ '': text }));
+  const key = await book.begin('try', '', text);
+  assert.equal(t.warnings.length, 1);
+  assert.ok(t.warnings[0].includes('Keep this tab open'));
+  assert.equal(storage.getItem(composerKey), null);
+  storage.setItem = original;
+  await book.capture(t.input({ '': text }));
+  assert.equal(t.warnings.at(-1), '');
+  const reopened = await t.open();
+  assert.equal(reopened.restore(t.state).drafts[''], text);
+  assert.ok((await reopened.begin('try', '', text)) === key);
+});
+
+test('team drafts follow the current worker accounts, independent of the saved roster or parent draft', async () => {
+  const t = tab();
+  const [lead, child] = t.state.threads;
+  child.provider = 'codex';
+  child.accountId = randomUUID();
+  child.parent = lead.id;
+  child.status = 'queued';
+  lead.reviewBatch = [child.id];
+  lead.reviewers = [{ provider: 'codex', accountId: child.accountId, focus: 'Check the queue' }];
+  const slot = 'team:' + lead.id;
+  const draft = t.input({ [slot]: 'Review the order', [lead.id]: 'Lead follow-up' });
+  const book = await t.open();
+  await book.capture(draft);
+  child.status = 'running';
+  child.reportedModel = 'Current model label';
+  assert.deepEqual(book.changed(t.state), []);
+  child.accountId = randomUUID();
+  assert.deepEqual(book.changed(t.state), [slot]);
+  assert.deepEqual((await t.open()).restore(t.state).reviews, { [slot]: 'target' });
+  book.reviewed(slot, t.state);
+  await book.capture(draft);
+  assert.deepEqual(book.changed(t.state), []);
+  assert.deepEqual((await t.open()).restore(t.state).reviews, {});
+  lead.reviewBatch = [randomUUID()];
+  assert.deepEqual(book.changed(t.state), [slot]);
+});
+
+test('appending a team instruction invalidates a pending account switch even with an unchanged queue id', () => {
+  const child = chat();
+  child.parent = randomUUID();
+  child.status = 'queued';
+  child.queue.push({ id: randomUUID(), at: 2, prompt: 'Original assignment', kind: 'chat' });
+  const target = accountTarget(child);
+  child.queue[0].prompt += '\n\nTeam message: Updated private instructions';
+  child.messages.push({ id: randomUUID(), at: 3, role: 'system', text: 'Team message queued.' });
+  const changed = accountTarget(child);
+  assert.notEqual(target, changed);
+  assert.doesNotMatch(changed, /Original assignment|private instructions|Team message/);
 });

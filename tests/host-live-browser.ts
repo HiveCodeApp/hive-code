@@ -12,8 +12,9 @@ import { browserAccess, openHome } from '../apps/server/src/runtime.ts';
 import { serve } from '../apps/server/src/server.ts';
 import type { SavedSecrets } from '../packages/contracts/src/secrets.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
-import { shot } from './owner-browser.ts';
+import { reviewShots } from './review-shot.ts';
 
+const shot = reviewShots(process.env.HIVE_HOST_SHOTS);
 await using dir = await mkdtempDisposable(join(await realpath(tmpdir()), 'hive-host-live-'));
 const at = (...parts: string[]) => join(dir.path, ...parts);
 const git = (cwd: string, ...args: string[]) =>
@@ -76,7 +77,9 @@ try {
   const project = () => new URL(page.url()).searchParams.get('project');
   const path = page.getByLabel('Folder path, repository or project name');
   async function unlock() {
-    await page.getByLabel('Access key').fill(host.secret);
+    await page.getByLabel('Access key').evaluate((field: HTMLInputElement, value) => {
+      field.value = value;
+    }, host.secret);
     await button('Unlock workspace').click();
   }
   await page.goto(origin);
@@ -85,21 +88,43 @@ try {
   await message.fill('/approval');
   await message.press('Enter');
   await page.getByText('Allow a simulated edit in the demo workspace?').first().waitFor();
+  const garden = (await (await page.request.get(origin + '/api/state')).json()).hostProjectId;
+  assert.match(garden, /^[a-f0-9]{64}$/);
+  const savedDraft = 'Follow up on the garden layout';
+  const checkpoint = 'hive.composer.v1.' + garden;
+  await page.waitForFunction((key) => !sessionStorage.getItem(key), checkpoint);
+  await message.fill(savedDraft);
+  await page.waitForFunction((key) => !!sessionStorage.getItem(key), checkpoint);
+  const leaveWithDraft = () =>
+    page.once('dialog', async (dialog) => {
+      assert.match(dialog.message(), /unsent/);
+      await dialog.accept();
+    });
 
   // Open a second project by path, while the first one waits for a decision.
   await button('Projects').click();
   await path.fill(at('missing'));
+  leaveWithDraft();
   await button('Open').click();
   await page.getByText(/cannot find or read that folder/).waitFor();
   await path.fill(at('Kitchen'));
+  leaveWithDraft();
   await button('Open').click();
   await page.waitForURL(/project=[a-f0-9]{64}/);
   const kitchen = project();
   await message.waitFor();
+  assert.equal(await message.inputValue(), '');
+  assert.ok(!(await page.locator('body').innerText()).includes(savedDraft));
   await page.getByText(/1 waiting elsewhere/).waitFor();
+  await button('Settings').click();
+  await button('Machines').click();
+  await page.getByText(/Phone pairing and transcription are available only/).waitFor();
+  assert.equal(await button('Pair phone').count(), 0);
+  await button('Close settings').click();
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
   await button('Projects').click();
   await page.getByText('Running · 1 working · 1 waiting').waitFor();
-  await shot(page, 'live-projects');
+  await shot('live-projects', page.locator('.host-picker .project-results'));
   await page.keyboard.press('Escape');
   await page.locator('dialog[open]').waitFor({ state: 'detached' });
 
@@ -119,7 +144,7 @@ try {
     return ((await response.json()) as SavedSecrets).saved.length;
   };
   await ask('/key');
-  await shot(page, 'live-key');
+  await shot('live-key', page.locator('.key-window'));
   await key.fill(marker);
   await page.getByLabel('Save for this project').first().check();
   await page.getByRole('button', { name: /^Run with key/ }).click();
@@ -148,7 +173,11 @@ try {
   await page.locator('.threads, aside').getByText('/approval').first().click();
   await page.waitForURL((url) => ![kitchen, orchard].includes(url.searchParams.get('project')));
   await page.getByText('Allow a simulated edit in the demo workspace?').first().waitFor();
-  await shot(page, 'live-waiting');
+  assert.equal(project(), garden);
+  assert.equal(await message.inputValue(), savedDraft, 'A project link must restore the root tab’s draft');
+  await message.clear();
+  await page.waitForFunction((key) => !sessionStorage.getItem(key), checkpoint);
+  await shot('live-waiting', page.locator('details.approval'));
 
   // A planned restart brings every project back. The tab needs the key again.
   await host.stop(true);
@@ -181,12 +210,28 @@ try {
   await signal.waitFor({ state: 'hidden' });
   assert.ok(await row.isVisible());
   await observer.close();
+
+  // An explicit secondary project must stay selected across owner recovery.
+  // Removing the stale thread fragment must not drop the project query.
+  await page.goto(origin + '/?project=' + kitchen + '#' + randomUUID());
+  const note = 'Unsent kitchen measurements';
+  await message.fill(note);
+  await page.waitForFunction((id) => !!sessionStorage.getItem('hive.composer.v1.' + id), kitchen);
+  await host.stop(true);
+  host = await start();
+  await page.getByLabel('Access key').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('textarea').count(), 0);
+  await unlock();
+  await page.getByRole('heading', { name: 'Hive restarted' }).waitFor();
+  assert.equal(await page.getByLabel(/Unsent message 1/).inputValue(), note);
+  assert.ok(await button('Send').isHidden());
+  page.once('dialog', (dialog) => dialog.accept());
+  await button('Reopen workspace').click();
+  await message.waitFor();
+  assert.equal(project(), kitchen);
+  assert.equal(new URL(page.url()).hash, '');
+  assert.equal(await message.inputValue(), '');
   assert.deepEqual(errors, []);
-} catch (error) {
-  for (const context of browser.contexts())
-    for (const page of context.pages())
-      await page.screenshot({ path: '/tmp/hive-ui-review/live-failure.png' });
-  throw error;
 } finally {
   await browser.close();
   await host.stop();

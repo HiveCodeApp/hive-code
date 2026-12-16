@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { openHome } from '../apps/server/src/runtime.ts';
@@ -40,7 +41,7 @@ async function refused(response: Promise<Response>, status?: number) {
 
 // The phone only has a signing key. No cookie jar, access key or direct Engine
 // commands. Each retry signs the same action again under a fresh challenge.
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, simulation?: Parameters<typeof serve>[0]['simulation']) {
   const root = mkdtempSync(join(tmpdir(), 'hive-phone-api-'));
   const home = openHome(join(root, 'state'));
   const cwd = join(root, 'demo');
@@ -66,6 +67,7 @@ async function fixture(t: TestContext) {
       port: 0,
       limit: 1,
       available: ['demo'],
+      simulation,
       discover: async () => {
         throw Error('Offline fixture');
       },
@@ -162,6 +164,7 @@ async function fixture(t: TestContext) {
   const drain = (value: boolean) => app!.setDraining(value);
   return {
     cwd,
+    db: home.project(cwd).db,
     other,
     restart,
     http,
@@ -292,6 +295,71 @@ test('a cached account choice expires on a permission change and an updating hos
   assert.equal(detail.permission, 'ask');
 });
 
+test('a failed owner approval invalidates the phone cursor without a new revision', async (t) => {
+  let allowed: boolean | undefined;
+  // No streaming or steering events that could change the revision during approval.
+  const f = await fixture(t, async ({ approve }) => {
+    allowed = await approve('Apply the simulated edit?');
+  });
+  await ok(f.http('permission', 'ask', true));
+  const phone = await f.pair('control');
+  const watch = await f.pair('watch');
+  const demo = (await f.state(phone)).accounts.find((a) => a.provider === 'demo');
+  assert.ok(demo);
+  const create = command({ kind: 'create', provider: 'demo', prompt: '/approval', stamp: demo.stamp });
+  const { id } = await ok<Receipt>(f.invoke(phone, create));
+  const { approval } = await f.approval(phone, id);
+  // Both snapshots have draining=true and no action stamps. The storage
+  // failure alone must invalidate the phone's cached approval.
+  f.drain(true);
+  const before = await f.state(phone, id);
+  assert.equal(before.draining, true);
+  assert.equal(before.writeFailed, undefined);
+  assert.equal(before.detail?.approval?.id, approval.id);
+  const poll = { kind: 'state', selected: id, cursor: before.cursor };
+  assert.deepEqual(await ok(f.invoke(phone, poll)), { unchanged: true });
+  const revision = async () => (await ok<{ revision: number }>(f.http('state', undefined, true))).revision;
+  const saved = await revision();
+  const decide = command({ kind: 'decide', id, approval: approval.id, accept: true });
+  const db = new DatabaseSync(f.db);
+  try {
+    db.exec(`CREATE TRIGGER reject_approval AFTER INSERT ON receipts
+      BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END`);
+    await refused(f.http('command', { key: randomUUID(), command: decide.command }, true), 503);
+  } finally {
+    try {
+      db.exec('DROP TRIGGER IF EXISTS reject_approval');
+    } finally {
+      db.close();
+    }
+  }
+  f.drain(false);
+  const failed = await ok<PhoneSnapshot>(f.invoke(phone, poll));
+  assert.equal(await revision(), saved);
+  assert.equal(failed.draining, true);
+  assert.equal(failed.writeFailed, true);
+  assert.notEqual(failed.cursor, before.cursor);
+  assert.equal(failed.detail?.status, 'interrupted');
+  assert.equal(failed.detail?.question, false);
+  assert.equal(failed.detail?.approval, undefined);
+  assert.equal(failed.detail?.queue, undefined);
+  assert.equal(failed.detail?.stop, undefined);
+  assert.equal(allowed, false);
+  // The decision has expired, but the demo account stamp is still valid for a new request.
+  for (const request of [decide, { ...create, key: randomUUID() }]) {
+    await refused(f.invoke(watch, request), 403);
+    await refused(f.invoke(phone, request), 503);
+    assert.deepEqual(await ok(f.invoke(phone, { kind: 'receipt', key: request.key })), { id: null });
+  }
+  assert.deepEqual(await ok(f.invoke(phone, { kind: 'receipt', key: create.key })), { id });
+  await f.restart();
+  const restored = await f.state(phone, id);
+  assert.equal(restored.total, 1);
+  assert.equal(restored.writeFailed, undefined);
+  assert.equal(restored.detail?.status, 'interrupted');
+  assert.equal(restored.detail?.approval, undefined);
+});
+
 test('fresh signatures replay create, queue and decide once, while stale controls cannot affect the next turn', async (t) => {
   const f = await fixture(t);
   await ok(f.http('permission', 'ask', true));
@@ -377,6 +445,8 @@ test('a phone sees that a key is wanted, and can only stop the chat', async (t) 
   assert.equal(snapshot.threads[0].question, true);
   assert.equal(snapshot.detail?.approval, undefined);
   assert.equal(snapshot.detail?.reason, 'Enter the key on your computer.');
+  assert.equal(snapshot.detail?.queue, undefined);
+  assert.equal(snapshot.detail?.steer, undefined);
   // Neither the request nor what it would run reaches the phone.
   for (const text of [secretRequest.id, secretRequest.keys[0].name, 'A simulated command'])
     assert.ok(!JSON.stringify(snapshot).includes(text));
@@ -617,6 +687,10 @@ test('phone drafts stay bound to connected lead and team accounts, including the
     stamp: original.queue,
   });
   const conflict = (e: unknown) => e instanceof PhoneFault && e.status === 409;
+  profiles[0] = { ...lead, label: 'Another profile label' };
+  assert.notEqual((await details(thread)).destination, original.destination);
+  await assert.rejects(send(write), conflict);
+  profiles[0] = lead;
   lead.connected = false;
   const offline = await details(thread);
   assert.equal(offline.queue, undefined);
@@ -643,11 +717,19 @@ test('phone drafts stay bound to connected lead and team accounts, including the
   const team = make(true);
   const previous = await details(team);
   assert.ok(previous.queue);
+  const nextRound = command({
+    kind: 'send',
+    id: team,
+    prompt: 'Another round',
+    mode: 'queue',
+    stamp: previous.queue,
+  });
+  profiles[1] = { ...reviewer, billing: 'api' };
+  assert.notEqual((await details(team)).destination, previous.destination);
+  await assert.rejects(send(nextRound), conflict);
+  profiles[1] = reviewer;
   reviewer.mismatch = true;
   assert.equal((await details(team)).queue, undefined);
-  await assert.rejects(
-    send(command({ kind: 'send', id: team, prompt: 'Another round', mode: 'queue', stamp: previous.queue })),
-    conflict,
-  );
+  await assert.rejects(send(nextRound), conflict);
   assert.equal((await details(team)).queued, 1);
 });

@@ -95,7 +95,7 @@ test('a native folder selection or a clone can be reopened with its project data
   assert.equal((await projects.resolve({ kind: 'scratch' }, never))?.cwd, home.scratch);
   git(project.cwd, 'remote', 'set-url', 'origin', 'https://github.com/example/changed.git');
   await assert.rejects(projects.resolve(saved, never), /remote changed/);
-  await assert.rejects(projects.resolve({ ...saved, id: source }, never), /Enter a GitHub/);
+  await assert.rejects(projects.resolve({ ...saved, id: source }, never), /Saved project unavailable/);
   rmSync(project.cwd, { recursive: true });
   await assert.rejects(projects.resolve(saved, never), /Saved folder unavailable/);
 });

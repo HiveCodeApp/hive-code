@@ -16,6 +16,7 @@ import {
   clone,
   closedThreads,
   initialize,
+  labeledProjects,
   origin,
   sameRepository,
   savedProjects,
@@ -93,8 +94,7 @@ export function openProjectCatalog(
   const pending = new Map<string, Promise<{ id: string; project: Project }>>();
 
   const idOf = (entry: SavedFolder) => entry.id.slice(0, -extension.length);
-  const entries = () =>
-    saved.entries().filter((entry) => /^[a-f0-9]{64}\.sqlite$/.test(entry.id) && entry.cwd !== home.scratch);
+  const entries = () => saved.entries().filter((entry) => entry.cwd !== home.scratch);
 
   function open(path: string) {
     let project: Project;
@@ -230,9 +230,9 @@ export function openProjectCatalog(
           .map((row) => String(row.id)),
       );
       return [
-        ...entries().map((entry) => ({
+        ...labeledProjects(entries()).map((entry) => ({
           id: idOf(entry),
-          name: basename(entry.cwd),
+          name: entry.name,
           ...(entry.repo && { repo: entry.repo }),
           open: opened.has(idOf(entry)),
           ...(!isFolder(entry.cwd) && { unavailable: true as const }),

@@ -65,9 +65,30 @@ After refreshing the workspace, open the conversation marked **Editing**. A new 
 
 When a reply to Send goes missing, Hive checks the host for a receipt. A confirmed message can reopen its existing thread. An unconfirmed draft stays in the editor. Check the thread before trying the same message again. If a paired send was interrupted, check both computers. Clearing the draft starts a new message. If 64 messages are still unconfirmed, check the threads and resolve a draft before sending a new one. Stop and approval controls remain available.
 
-Recovery uses encrypted storage in the current tab and a key held by the running project service. It covers a page reload or an unlock in that tab. Closing the tab, quitting Hive, switching projects or restarting the host can discard drafts. The latest keystrokes can be lost if a reload interrupts a save. File contents and recorded audio are excluded. If storage is unavailable, keep the tab open until you send or copy your work.
+Hive encrypts draft text in the current tab with a key held by the running service. This covers a reload or an unlock in that tab while the service is still running. A reload during a save can lose the latest keystrokes. Recovery excludes file contents and recorded audio. If storage is unavailable, keep the tab open until you send or copy your work.
+
+If the service restarts, **leave the original browser tab open**. Unlock the same project at the same address with the original access key. On **Hive restarted**, copy the text still in memory before choosing **Reopen workspace**. Reopening discards those drafts. Hive never submits them for you. Check for existing messages and reattach any files before sending.
+
+**Workspace changed** keeps the text hidden. Reconnect to the original project, choose **Check again** and unlock it. Closing or reloading the tab after a restart can lose the remaining text.
 
 Quitting or switching projects warns about unsent messages. Hiding the app in the tray keeps the workspace open. A downloaded update waits while you have unsent messages, a send in progress or active dictation.
+
+## Check workspace health
+
+Open **Settings → General → About → Workspace health**. Check running and queued work, sleeping threads, schedules, pending decisions, account status and anything holding up a restart. Offline information can be out of date.
+
+Under **Unsent drafts**, select a draft to return to its editor or copy the text if the thread is unavailable. A missing or retired thread can leave a draft behind. Move it to an empty **New thread** and review the destination before sending. Check team and worker drafts before moving a thread to another project.
+
+**Copy diagnostics** puts a short report on the clipboard. It includes counts, build and connection status, update state and machine readings. It excludes draft text, thread titles, paths, account identifiers, files and logs. Hive uploads nothing.
+
+### If Hive cannot save changes
+
+Hive stops starting work in this project and asks running agents to stop. A tool or paired computer may already have made changes.
+
+1. Copy unsent text and keep the original attachments. Check the free space and write permissions for the project and Hive state folders.
+2. Quit Hive fully from the tray, or stop the browser service. Keep the database and its companion files together. If a move was interrupted, preserve **both** project databases. Hive checks the copied history, team and attachments before removing the original.
+3. Correct the storage problem before reopening. Saved queued work can start again. If Hive still cannot verify a move, preserve both copies and get help before changing either one.
+4. Inspect the thread, changed files and any paired computer before retrying an interrupted turn. Pending approvals expire. Waking a failed turn brings it back for review.
 
 ## Attach files
 
@@ -126,6 +147,12 @@ Once the installer verifies the patch, Hive saves all unfinished turns together 
 Hive supplies the original task and recent progress and asks the agent to check existing results before doing more work. A continuation uses a new provider turn and may consume subscription usage. If the account is unavailable, reconnect it to continue. Pending approvals expire and require a fresh decision if the action is still needed.
 
 During installation, a separate Hive window keeps the bees flying while the workspace restarts in the background. It stays open until the new workspace is visible. Hive checks startup with a disposable profile and restores the previous build if that check fails. Windows animation preferences control the bees. Queues, Swarm assignments and schedules continue from the saved state. A crash or forced close mid-turn still requires manual inspection. Older versions that wait for active turns must finish those turns to install this change.
+
+### If the workspace does not reopen
+
+If Windows blocks a rollback or the replacement window never opens, the update helper keeps the previous app archive in `resources/.hive-stage-…/previous.bin` under the affected installation. It contains app code. It cannot restore your chats, and the new version may already have upgraded the database.
+
+Close Hive completely, preserve the state folder and check free space. Extract the latest full ZIP from the [release page](https://github.com/HiveCodeApp/hive-code/releases/latest) into a fresh folder. Open Hive there and verify your chats and files before retrying any work. Keep the old installation until these checks pass.
 
 ## Continue after a usage limit
 

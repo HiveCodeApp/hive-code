@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { tabProject } from './api';
 import type { HostProjects } from '../../../packages/contracts/src/host-projects';
+import { readPreference, savePreference } from './browserPreference';
 import type { ProjectThreads } from '../../../packages/contracts/src/projects.ts';
 
 // A filter lasts until another project opens, which it would otherwise hide.
@@ -13,7 +14,10 @@ export function projectFilter(saved: string, chosenIn: string | null, projects: 
 
 export function useSidebarProjects(ready: boolean) {
   const [catalog, setCatalog] = useState<ProjectThreads | HostProjects>();
-  const [saved, save] = useState(() => localStorage.getItem('hive.projectFilter') ?? '');
+  const [choice, save] = useState(() => ({
+    saved: readPreference('hive.projectFilter') ?? '',
+    chosenIn: readPreference('hive.projectFilterOpen') ?? null,
+  }));
   const request = useRef(0);
   const refresh = useCallback(async () => {
     const desktop = window.hiveDesktop;
@@ -63,11 +67,12 @@ export function useSidebarProjects(ready: boolean) {
     return () => clearTimeout(timer);
   }, [catalog]);
   const projects = catalog?.projects ?? [];
-  const filter = projectFilter(saved, localStorage.getItem('hive.projectFilterOpen'), projects);
+  const filter = projectFilter(choice.saved, choice.chosenIn, projects);
   function choose(id: string) {
-    localStorage.setItem('hive.projectFilter', id);
-    localStorage.setItem('hive.projectFilterOpen', projects.find((p) => p.current)?.id ?? '');
-    startTransition(() => save(id));
+    const chosenIn = projects.find((p) => p.current)?.id ?? '';
+    savePreference('hive.projectFilter', id);
+    savePreference('hive.projectFilterOpen', chosenIn);
+    startTransition(() => save({ saved: id, chosenIn }));
   }
   return {
     host: catalog && 'machine' in catalog ? catalog : undefined,

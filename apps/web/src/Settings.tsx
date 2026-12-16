@@ -311,6 +311,7 @@ export function SettingsModal({
   saveAutoSettle,
   saveDefaults,
   machines,
+  health,
   online,
 }: {
   version?: string;
@@ -328,6 +329,7 @@ export function SettingsModal({
   chatText: ChatText;
   setChatText: (next: ChatText) => void;
   machines: ReactNode;
+  health: ReactNode;
   turnMode?: Snapshot['permission'];
   permission: (mode: Snapshot['permission']) => Promise<unknown>;
   autoTitles: (enabled: boolean) => Promise<unknown>;
@@ -339,7 +341,8 @@ export function SettingsModal({
   const [saving, save] = useState(false),
     [error, fail] = useState('');
   const change = async (mode: Snapshot['permission'] | boolean) => {
-    if (saving || mode === state.autoTitles || (mode === currentMode && mode === state.permission)) return;
+    if (!online || saving || mode === state.autoTitles || (mode === currentMode && mode === state.permission))
+      return;
     save(true);
     fail('');
     try {
@@ -356,7 +359,7 @@ export function SettingsModal({
   const [savingDefault, setSavingDefault] = useState<keyof CoordinationSettings>();
   const [failedDefault, setFailedDefault] = useState<keyof CoordinationSettings>();
   async function changeDefault(key: keyof CoordinationSettings, enabled: boolean) {
-    if (!defaults || savingDefault || defaults[key] === enabled) return;
+    if (!online || !defaults || savingDefault || defaults[key] === enabled) return;
     setSavingDefault(key);
     setFailedDefault(undefined);
     try {
@@ -483,7 +486,7 @@ export function SettingsModal({
                   }
                 >
                   <button
-                    disabled={saving}
+                    disabled={!online || saving}
                     aria-pressed={currentMode === 'auto'}
                     onClick={() => void change('auto')}
                   >
@@ -491,7 +494,7 @@ export function SettingsModal({
                     Auto
                   </button>
                   <button
-                    disabled={saving}
+                    disabled={!online || saving}
                     aria-pressed={currentMode === 'ask'}
                     onClick={() => void change('ask')}
                   >
@@ -527,7 +530,7 @@ export function SettingsModal({
                   {[true, false].map((enabled) => (
                     <button
                       key={String(enabled)}
-                      disabled={saving}
+                      disabled={!online || saving}
                       aria-pressed={state.autoTitles === enabled}
                       onClick={() => void change(enabled)}
                     >
@@ -610,6 +613,11 @@ export function SettingsModal({
               </a>
             </div>
           ),
+        },
+        {
+          keywords:
+            'workspace health diagnostics copy problems storage space battery service build version connection slots usage unsent drafts restart update issues',
+          control: health,
         },
         {
           keywords:
@@ -773,7 +781,7 @@ export function SettingsModal({
         {
           keywords:
             'database size bytes drive space attachments automatic cleanup pin unpin path git checkout worktrees retention remove preview days',
-          control: <WorkspaceManager threads={state.threads} />,
+          control: <WorkspaceManager threads={state.threads} readOnly={!online} />,
         },
       ],
     },
@@ -862,7 +870,17 @@ export function SettingsModal({
             <WakeSettings state={state} online={online} />
           ),
         },
-        { keywords: phoneKeywords, control: <PhoneSettings online={online} visible={phonesVisible} /> },
+        {
+          keywords: phoneKeywords,
+          control: state.secondaryProject ? (
+            <div className="setting">
+              <b>Phone access</b>
+              <p>Phone pairing and transcription are available only in the project this host started with.</p>
+            </div>
+          ) : (
+            <PhoneSettings online={online} visible={phonesVisible} />
+          ),
+        },
       ],
     },
     {

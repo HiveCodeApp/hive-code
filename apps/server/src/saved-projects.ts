@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { githubRepository, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
 import { threadReader } from './project-threads.ts';
-import type { Project } from './runtime.ts';
+import { projectFile, type Project } from './runtime.ts';
 
 // What the desktop's project picker and a host's project catalog share: the
 // saved projects of one Hive home, and the few Git commands they may run.
@@ -15,6 +15,42 @@ export class CatalogError extends Error {}
 
 /** `id` is the name of the project's database file. The host drops its extension. */
 export type SavedFolder = { id: string; cwd: string; repo: string | null };
+
+// The host, desktop picker and Move menu must agree even after the saved
+// folders are reordered. Show an owner or a short project ID, never a path.
+export function labeledProjects(entries: SavedFolder[]) {
+  const groups = new Map<string, SavedFolder[]>();
+  for (const entry of entries) {
+    const name = basename(entry.cwd).toLowerCase();
+    const group = groups.get(name);
+    if (group) group.push(entry);
+    else groups.set(name, [entry]);
+  }
+  return entries.map((entry) => {
+    const name = basename(entry.cwd);
+    const group = groups.get(name.toLowerCase())!;
+    if (group.length === 1 && name.toLowerCase() !== 'scratch') return { ...entry, name };
+    const owner = entry.repo && githubRepository(entry.repo) === entry.repo && entry.repo.split('/')[0];
+    const available = (label: string) => !groups.has(label.toLowerCase());
+    if (
+      owner &&
+      !group.some(
+        (other) => other !== entry && other.repo?.split('/')[0]?.toLowerCase() === owner.toLowerCase(),
+      )
+    ) {
+      const label = name + ' · @' + owner;
+      if (available(label)) return { ...entry, name: label };
+    }
+    let length = 6;
+    while (
+      length < entry.id.length &&
+      (!available(name + ' · ' + entry.id.slice(0, length)) ||
+        group.some((other) => other !== entry && other.id.slice(0, length) === entry.id.slice(0, length)))
+    )
+      length++;
+    return { ...entry, name: name + ' · ' + entry.id.slice(0, length) };
+  });
+}
 
 export const sameRepository = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -73,6 +109,8 @@ export const initialize = (cwd: string) =>
 
 /** Refuses a saved folder that is gone, moved behind a link or now holds another repository. */
 export async function checkSaved(saved: SavedFolder) {
+  if (projectFile(saved.cwd) !== saved.id)
+    throw new CatalogError('Saved project changed. Open the folder directly to confirm it.');
   if (!existsSync(saved.cwd) || realpathSync(saved.cwd) !== saved.cwd)
     throw new CatalogError('Saved folder unavailable. Restore the folder or open its new location.');
   const repo = await origin(saved.cwd);
@@ -90,9 +128,15 @@ export function savedProjects(root: string) {
   db.exec('CREATE TABLE IF NOT EXISTS projects (id TEXT UNIQUE, cwd TEXT NOT NULL, repo TEXT)');
   return {
     db,
-    /** Newest first. */
+    // Do not even list closed threads under a mismatched folder. Opening
+    // that folder directly repairs its own record without touching history.
     entries: () =>
-      db.prepare('SELECT id, cwd, repo FROM projects ORDER BY rowid DESC').all() as SavedFolder[],
+      (db.prepare('SELECT id, cwd, repo FROM projects ORDER BY rowid DESC').all() as SavedFolder[]).filter(
+        ({ id, cwd, repo }) =>
+          typeof cwd === 'string' &&
+          id === projectFile(cwd) &&
+          (repo === null || (typeof repo === 'string' && githubRepository(repo) === repo)),
+      ),
     async remember(project: Project) {
       if (project.scratchWorkspace) return;
       const repo = await origin(project.cwd);

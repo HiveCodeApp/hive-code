@@ -356,3 +356,90 @@ test('stalled and truncated transfers release staging files, and only a matching
   const dir = await transfer(whole('hive'));
   assert.deepEqual(readdirSync(dir), ['patch.zip']);
 });
+
+for (const [stage, expected] of [
+  ['before', []],
+  ['starting', ['download', 'discard']],
+  ['fetch', ['download', 'discard']],
+  ['waiting', ['download', 'discard']],
+  ['ready', ['download', 'discard']],
+  ['preparing', ['download', 'prepare', 'cancel', 'discard']],
+  ['committing', ['download', 'prepare', 'commit', 'cancel', 'discard']],
+  ['project closed', ['download', 'prepare', 'commit', 'cancel', 'discard']],
+] as const) {
+  test('storage fault during update (' + stage + ') releases the host without restarting', async () => {
+    let draining = false;
+    let fault = new AbortController();
+    const host = {
+      get storageFailureSignal() {
+        return fault.signal;
+      },
+      setDraining(value: boolean) {
+        draining = value;
+      },
+      readyToRestart: () => draining && stage !== 'waiting',
+    };
+    const actions: string[] = [];
+    const updater = new Updater(
+      8,
+      () => host,
+      async () => {
+        actions.push('restart');
+      },
+      {
+        latest: async () => patch,
+        download: async (_patch, _dir, signal) => {
+          actions.push('download');
+          if (stage === 'starting') fault.abort();
+          // A staged directory can still arrive after abort.
+          if (stage === 'fetch')
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+          return '/fixture';
+        },
+        discard: async () => {
+          actions.push('discard');
+        },
+        prepareInstall: async () => {
+          actions.push('prepare');
+          if (stage === 'preparing') fault.abort();
+          return {
+            finished: Promise.resolve(0),
+            commit: async () => {
+              actions.push('commit');
+              if (stage === 'committing' || stage === 'project closed') fault.abort();
+              // Closing the last failed project makes a future update possible.
+              if (stage === 'project closed') fault = new AbortController();
+            },
+            cancel: async () => {
+              actions.push('cancel');
+              return 2;
+            },
+          };
+        },
+      },
+      '0.2.0',
+    );
+    await updater.check();
+    if (stage === 'before') fault.abort();
+    updater.begin(patch.build);
+    await Promise.resolve();
+    if (stage === 'preparing' || stage === 'committing' || stage === 'project closed') {
+      await updater.install({ x: 0, y: 0, width: 800, height: 600, maximized: false, dark: true });
+    } else {
+      if (stage === 'waiting' || stage === 'ready') assert.equal(updater.status().phase, stage);
+      fault.abort();
+      if (stage === 'fetch') await Promise.all([updater.close(), updater.close()]);
+      // Staged patches must also be released without a close or renderer poll.
+      await delay(0);
+    }
+    assert.equal(updater.busy, false);
+    assert.equal(draining, false);
+    assert.equal(updater.status().phase, 'error');
+    assert.equal(updater.status().version, '0.2.0');
+    assert.match(updater.status().detail!, /project storage/i);
+    await updater.close();
+    assert.deepEqual(actions, expected);
+  });
+}

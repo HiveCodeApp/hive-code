@@ -37,7 +37,7 @@ function evidence(thread: Thread, query?: Set<string>) {
   }
   match(thread.title);
   for (const m of sample) {
-    if (m.agent || (m.commandId && failed.has(m.commandId))) continue;
+    if (m.agent || m.verdict || (m.commandId && failed.has(m.commandId))) continue;
     const text = query ? m.text.slice(0, 2000) : m.text;
     if (m.role === 'user' || m.role === 'assistant') match(text);
     // Older versions did not record command IDs. Accept clone activity and

@@ -63,7 +63,8 @@ export function titlePrompt(t: Thread) {
   const start = t.messages.findLastIndex((m) => m.role === 'system' && switched.test(m.text)) + 1;
   const messages = t.messages
     .slice(start)
-    .filter((m) => m.role !== 'system' && !m.agent && m.text.trim())
+    // A verdict belongs to the reviewer, even when both profiles use the same provider.
+    .filter((m) => m.role !== 'system' && !m.agent && !m.verdict && m.text.trim())
     .filter((m) => !m.provider || m.provider === t.provider);
   if (!messages.some((m) => m.role === 'user')) return;
   const excerpt = [messages[0], ...messages.slice(1).slice(-6)].map(({ role, text }) => ({

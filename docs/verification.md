@@ -45,7 +45,12 @@ pnpm exec tsx tests/window-controls-browser.ts
 pnpm exec tsx tests/account-session-browser.ts
 pnpm exec tsx tests/providers-browser.ts
 pnpm exec tsx tests/reconnect-browser.ts
+pnpm exec tsx tests/daily-recovery-browser.ts
 pnpm exec tsx tests/draft-recovery-browser.ts
+pnpm exec tsx tests/draft-storage-browser.ts
+pnpm exec tsx tests/draft-restart-browser.ts
+pnpm exec tsx tests/team-draft-browser.ts
+pnpm exec tsx tests/thread-move-drafts-browser.ts
 pnpm exec tsx tests/draft-safety-browser.ts
 pnpm exec tsx tests/changes-recovery-browser.ts
 pnpm exec tsx tests/large-workspace.ts
@@ -158,7 +163,13 @@ Use the following owner checks after building. They run on loopback with scripte
 - `changes-recovery-browser.ts` uses a disposable Git project. Inspect changes after a failed edit, recover an interrupted approval, stop and retry, and confirm the staged content is preserved.
 - `projects-browser.ts` covers delayed project responses, closing dialogs, Back and Escape. `browser.ts` exercises update deferral for unsent work.
 
-Run these scripts one at a time with `pnpm exec tsx tests/<name>.ts`. The [Windows guide](windows.md#recover-an-unsent-message) explains where tab recovery ends. The tests do not try to recover unsent text after the project service exits.
+- `draft-storage-browser.ts` denies browser storage, simulates a full store and checks recovery when writes resume. `draft-restart-browser.ts` restarts the host on the same port. Only the original owner and project can reveal text still in the open tab for copying. No old receipt query, submission, file contents or thread metadata may cross that boundary.
+- `team-draft-browser.ts` changes worker accounts and returns to the first account. Select the recipients again. `thread-move-drafts-browser.ts` checks that unsent lead, worker, team and attachment drafts stay available.
+- `daily-recovery-browser.ts` exercises wake and retry, a restart paused by hidden drafts, clipboard failures, diagnostics privacy and a failed SQLite transaction. Check the warning and health panel at intermediate frames and with reduced motion enabled.
+
+Run these scripts one at a time with `pnpm exec tsx tests/<name>.ts`. See [draft recovery](windows.md#recover-an-unsent-message) for what survives a restart and [workspace health](windows.md#check-workspace-health) for storage recovery. The storage and move tests inject failures in disposable databases. Never simulate a full disk by filling a real drive.
+
+The update helper tests simulate extraction, replacement, a failed startup, rollback and a missing replacement window. On a disposable Windows installation, separately check a real patch, file locks, interrupted startup, preservation of the [previous archive](windows.md#if-the-workspace-does-not-reopen) and reopening saved work before relying on the installer.
 
 ## Large projects
 

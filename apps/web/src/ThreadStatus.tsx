@@ -194,17 +194,19 @@ export function QueueStatus({
   thread,
   resume,
   checkingAccounts,
+  paused,
   disabled,
   start,
 }: {
   thread?: Thread;
   resume?: { hardware: ReactNode; remove: ReactNode };
   checkingAccounts?: boolean;
+  paused?: string;
   disabled: boolean;
   start: (item: string, override?: 'cpu' | 'recovery') => void;
 }) {
   const first = thread?.status === 'queued' ? thread.queue[0] : undefined;
-  const reason = first && (checkingAccounts ? 'Checking saved accounts…' : thread?.reason);
+  const reason = first && (paused || (checkingAccounts ? 'Checking saved accounts…' : thread?.reason));
   // Keep just the displayed fields while the notification closes, never the queued prompt.
   const [last, setLast] = useState<{ id: string; at?: number; priority?: boolean; reason?: string }>();
   const id = first?.id;

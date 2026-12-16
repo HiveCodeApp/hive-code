@@ -29,6 +29,7 @@ import type {
   Thread,
 } from '../../../packages/contracts/src/index.ts';
 import { maxTurns } from '../../../packages/contracts/src/index.ts';
+import { recipientTarget } from '../../../packages/contracts/src/draft-target.ts';
 import { prerequisiteSlots } from '../../../packages/contracts/src/agents.ts';
 import { SwarmPeer } from './SwarmPeer';
 import { StartOrder } from './StartOrder';
@@ -533,7 +534,13 @@ function Reviews({
         );
       })
     : [];
-  const targets = eligible.filter((id) => chosen.includes(id));
+  // A queued worker can change accounts without changing its id. Turning
+  // that row into a new recipient must require selecting it again.
+  const recipient = (id: string) => recipientTarget(byId.get(id)!);
+  const targets = eligible.filter((id) => chosen.includes(recipient(id)));
+  // Forget the old choice even if the account comes back before the user
+  // reviews the change. Other selected workers can keep their check marks.
+  if (targets.length !== chosen.length) setChosen(targets.map(recipient));
   const canSend = !pending && !reviewDraft && !!draft.trim() && targets.length > 0;
   async function broadcast() {
     if (!canSend) return;
@@ -546,6 +553,9 @@ function Reviews({
     const who = (child.swarmWorker || child.pairedRound ? 'agent ' : 'reviewer ') + slot;
     const focus = child.focus || child.title;
     const selectable = eligible.includes(id);
+    const account =
+      child.accountId &&
+      state.accounts.find((a) => a.id === child.accountId && a.provider === child.provider);
     const current = waiting && batch.includes(id) && !child.retired;
     const interrupted = current && !child.pairedRound && child.status === 'interrupted';
     const stoppable =
@@ -564,7 +574,11 @@ function Reviews({
             aria-label={'Select ' + who}
             checked={targets.includes(id)}
             disabled={pending}
-            onChange={(e) => setChosen(e.target.checked ? [...targets, id] : targets.filter((x) => x !== id))}
+            onChange={(e) =>
+              setChosen(
+                (e.target.checked ? [...targets, id] : targets.filter((x) => x !== id)).map(recipient),
+              )
+            }
           />
         )}
         <button
@@ -578,6 +592,9 @@ function Reviews({
             <strong>{focus}</strong>
             <small>
               {names[child.provider]}
+              {child.accountId && (
+                <RuntimeText text={' · ' + (account ? accountLabel(account) : 'Account unavailable')} />
+              )}
               {child.model && ' · ' + modelName(child.model)} ·{' '}
               {child.status === 'idle'
                 ? 'Finished'

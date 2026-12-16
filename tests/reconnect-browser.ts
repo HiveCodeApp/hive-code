@@ -258,18 +258,33 @@ try {
   await message.press('Enter');
   assert.ok(await button('Send').isDisabled());
   assert.equal(await message.inputValue(), unsent);
+  // Typing adds a recovery action, with its own resize of this notice.
+  // Measure the exit from its expanded height, independently of that resize.
+  const move = button('Move unsent draft to new thread');
+  await move.waitFor();
+  const expanded = await move.evaluate(async (el) => {
+    const slot = el.closest('.chat-notice-slot')!;
+    await Promise.allSettled(slot.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    return slot.getBoundingClientRect().height;
+  });
   await button('Threads').tap();
   await button('New thread').tap();
-  await page.waitForFunction((samples) => samples.length >= 4, frames);
+  await page.waitForFunction((samples) => samples.some((s) => s.closing && !s.middle), frames);
   await warning.waitFor({ state: 'hidden' });
-  const [opening, shown, closing, hidden] = await frames.jsonValue();
+  const samples = await frames.jsonValue();
+  const [opening, shown] = samples;
+  const [closing, hidden] = samples.filter((s) => s.closing);
   assert.ok(!opening.closing && opening.middle && !shown.closing && !shown.middle);
   assert.ok(closing.closing && closing.middle && hidden.closing && !hidden.middle);
   assert.equal(shown.opacity, 1);
   assert.equal(hidden.height, 0);
   assert.equal(hidden.opacity, 0);
+  assert.ok(expanded > shown.height);
   for (const frame of [opening, closing]) {
-    assert.ok(frame.height > 0 && frame.height < shown.height, JSON.stringify(frame));
+    assert.ok(
+      frame.height > 0 && frame.height < (frame.closing ? expanded : shown.height),
+      JSON.stringify(frame),
+    );
     assert.ok(frame.opacity > 0 && frame.opacity < 1, JSON.stringify(frame));
   }
   assert.deepEqual(attempted, []);

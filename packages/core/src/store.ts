@@ -59,7 +59,9 @@ export function hasPersonalGrant(t: Thread) {
 }
 
 function needsAskSupport(t: Thread) {
-  return t.continueAsk || t.active?.requireAsk || t.queue.some((job) => job.requireAsk);
+  return (
+    t.continueAsk || t.active?.requireAsk || t.lastFailed?.requireAsk || t.queue.some((job) => job.requireAsk)
+  );
 }
 
 function checkedLibrary(value: unknown): AgentLibrary {
@@ -88,8 +90,18 @@ export function readAgentLibrary(db: DatabaseSync): AgentLibrary {
 export class Store {
   private db: DatabaseSync;
   revision = 0;
-  constructor(file: string) {
+  constructor(readonly file: string) {
     this.db = new DatabaseSync(file);
+    try {
+      this.initialize();
+    } catch (error) {
+      // Failed initialization can leave a transaction open and lock out
+      // the repair or retry, especially when a move opens a second store.
+      this.db.close();
+      throw error;
+    }
+  }
+  private initialize() {
     this.db.exec('PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
     const version = this.db.prepare('PRAGMA user_version').get()!.user_version;
     if (version === 0)
@@ -345,7 +357,9 @@ export class Store {
         kind === 'sleepUntilReset' ||
         // Worker restrictions can originate outside a schedule, including
         // team broadcasts, manual permission changes and update checkpoints.
-        ((kind === 'broadcast' ||
+        ((kind === 'recovery' ||
+          kind === 'error' ||
+          kind === 'broadcast' ||
           kind === 'steerWaiting' ||
           kind === 'wake' ||
           kind === 'resume' ||
@@ -438,7 +452,13 @@ export class Store {
     this.change(() => {
       if (this.schema < schema) this.db.exec('PRAGMA user_version=' + Number(schema));
       const file = this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?,?,?)');
-      for (const { id, type, data } of files) file.run(id, type, data);
+      for (const { id, type, data } of files) {
+        if (file.run(id, type, data).changes) continue;
+        // A repeated ID can only be shared if it still represents the same file.
+        const prior = this.attachment(id);
+        if (!prior || prior.type !== type || !Buffer.from(data).equals(prior.data))
+          throw Error('Attachment differs in the destination project');
+      }
       const insert = this.db.prepare('INSERT INTO threads VALUES(?,?)');
       for (const t of threads) insert.run(t.id, JSON.stringify(t));
       return this.mark(threads, 'moved-in', at);

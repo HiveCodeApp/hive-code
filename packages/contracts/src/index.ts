@@ -444,7 +444,23 @@ export type PoolMachine = {
   capabilities: import('../../worker/src/pairing.ts').Capabilities | null;
   activity: Omit<import('../../worker/src/pairing.ts').MachineActivity, 'sampledAt'> | null;
 };
+// The owner may receive the failed request before the project status event.
+// Show both as one persistent notice until the service restarts.
+export const projectStorageError =
+  'Hive could not save changes. Copy your drafts and check project storage before reopening.';
+
 export interface Snapshot {
+  // A catalog identifies the same project on both the default and named route.
+  hostProjectId?: string;
+  // Paired phones belong to the project that started this service.
+  secondaryProject?: true;
+  // Older hosts don't report these. Count slots until the adapter actually
+  // exits, even if Stop already cleared the turn on the thread.
+  service?: {
+    live: number;
+    writeFailed?: true;
+    update?: 'paired' | 'workspace' | 'hardware' | 'ready';
+  };
   // Changes when the project service is replaced, even on the same port.
   workspaceScope?: string;
   extensions?: import('../../extensions/src/api.ts').ExtensionState;

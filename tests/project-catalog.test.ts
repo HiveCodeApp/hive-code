@@ -289,6 +289,61 @@ test('open state survives a restart and an older desktop shares the same home', 
   assert.equal(reopened?.db, project.db);
 });
 
+test('the host and desktop agree on duplicate names and never show history under the wrong folder', async (ctx) => {
+  const f = fixture(ctx);
+  const open = async (owner: string) => {
+    const path = join(f.root, owner, 'project');
+    mkdirSync(path, { recursive: true });
+    git(path, 'init', '-q');
+    git(path, 'remote', 'add', 'origin', 'https://github.com/' + owner + '/project.git');
+    return f.catalog.resolve({ kind: 'folder', path });
+  };
+  const a = await open('one');
+  const b = await open('two');
+  const store = new Store(a.project.db);
+  try {
+    store.write([thread('private to one', 1)], 'create');
+  } finally {
+    store.close();
+  }
+  const desktop = new Projects(f.home);
+  const db = new DatabaseSync(join(f.home.root, 'projects.sqlite'));
+  try {
+    const names = () =>
+      f.catalog
+        .list()
+        .filter((v) => v.id !== 'scratch')
+        .map((v) => v.name);
+    assert.deepEqual(names(), ['project · @two', 'project · @one']);
+    assert.deepEqual(
+      desktop.list(f.home.scratch, []).saved.map((v) => v.name),
+      names(),
+    );
+    assert.deepEqual(
+      desktop
+        .threads(f.home.scratch)
+        .projects.slice(0, 2)
+        .map((v) => v.name),
+      names(),
+    );
+    assert.equal(f.catalog.threads([a.id]).length, 1);
+    db.prepare('UPDATE projects SET cwd = ? WHERE id = ?').run(b.project.cwd, a.id + '.sqlite');
+    assert.deepEqual(names(), ['project']);
+    assert.deepEqual(f.catalog.threads([a.id]), []);
+    assert.deepEqual(desktop.threads(f.home.scratch).threads, []);
+    await assert.rejects(f.catalog.resolve({ kind: 'open', id: a.id }), refusal(/not saved/));
+    await assert.rejects(
+      desktop.resolve({ kind: 'saved', id: a.id + '.sqlite' }, async () => assert.fail()),
+      refusal(/unavailable/),
+    );
+    await f.catalog.resolve({ kind: 'folder', path: a.project.cwd });
+    assert.equal(f.catalog.threads([a.id]).length, 1);
+  } finally {
+    desktop.close();
+    db.close();
+  }
+});
+
 test('closed projects show their leads, newest first, under the host ID', async (ctx) => {
   const f = fixture(ctx);
   const a = await f.catalog.resolve({ kind: 'create', name: 'a' });

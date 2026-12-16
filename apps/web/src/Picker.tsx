@@ -1,4 +1,5 @@
 import { accountLabel, accountPlan } from './accountLabel';
+import { accountTarget } from '../../../packages/contracts/src/draft-target.ts';
 import { AccountIcon } from './AccountIcon';
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, Check, Search, Star, Monitor } from 'lucide-react';
@@ -150,7 +151,7 @@ export function Picker({
       level: string;
       saved: boolean;
     }>(),
-    [confirm, ask] = useState<{ account: Account; model: string; level?: string }>();
+    [confirm, ask] = useState<{ account: Account; model: string; level?: string; target: string }>();
   // Command receipts and thread snapshots arrive independently. Older snapshots can
   // still describe an earlier stop while the latest change is being saved.
   const saving = useRef<Promise<void> | undefined>(undefined);
@@ -189,8 +190,25 @@ export function Picker({
     requestAnimationFrame(() => trigger.current?.focus());
   };
   const choices = accounts.filter(
-    (a) => a.connected && (!(thread?.peer || thread?.parent) || a.provider === thread.provider),
+    (a) =>
+      a.connected &&
+      !a.mismatch &&
+      !a.unconfirmed &&
+      (!(thread?.peer || thread?.parent) || a.provider === thread.provider),
   );
+  if (
+    confirm &&
+    (!thread ||
+      accountTarget(thread) !== confirm.target ||
+      !choices.some(
+        (a) =>
+          a.id === confirm.account.id &&
+          a.provider === confirm.account.provider &&
+          a.email === confirm.account.email &&
+          a.billing === confirm.account.billing,
+      ))
+  )
+    ask(undefined);
   const providers = [...new Set(choices.map((a) => a.provider))];
   const others = useModelCatalogs(
     open
@@ -296,10 +314,11 @@ export function Picker({
     if (
       thread &&
       account &&
-      ((thread.accountId !== account.id && thread.messages.length) ||
+      ((thread.accountId !== account.id &&
+        (thread.messages.length || thread.queue.length || thread.lastFailed)) ||
         (thread.schedule && (thread.accountId !== account.id || thread.model !== (m || undefined))))
     ) {
-      ask({ account, model: m, level });
+      ask({ account, model: m, level, target: accountTarget(thread) });
       return;
     }
     apply(account, m, level, !!level);
@@ -418,8 +437,8 @@ export function Picker({
                   </>
                 ) : (
                   <>
-                    This starts a new provider session. Previous messages stay in Hive. Queued work will use{' '}
-                    {confirm.account.email}.
+                    This starts a new provider session. Previous messages stay in Hive. Queued work and
+                    attachments will use {confirm.account.email || confirm.account.label}.
                   </>
                 )}
               </p>

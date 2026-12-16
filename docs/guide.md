@@ -101,9 +101,11 @@ See [offline project backups](backup.md) for verified snapshots and recovery fro
 
 ## Run from source in a browser
 
-Use Node 24.22 and pnpm 12.16.1. Clone the repository and run these commands in it. The demo requires no provider account.
+Use Node 24.22 and pnpm 12.16.1. The demo requires no provider account.
 
 ```sh
+git clone https://github.com/HiveCodeApp/hive-code.git
+cd hive-code
 pnpm install --frozen-lockfile
 pnpm build
 pnpm smoke
@@ -112,6 +114,8 @@ pnpm start
 ```
 
 Open **http://127.0.0.1:4317**. The service reports the path to a private access file. Use its contents as the unlock key. Keep it out of chat, browser URLs, logs and Git. Unlocking grants control over the workspace. The key persists across restarts. To revoke active sessions and rotate it, stop the service, remove only the access file, then restart.
+
+Choose **Try the local demo** and send a message before connecting an account. Try `/approval` to see a simulated decision. The demo stays local. [Check workspace health](windows.md#check-workspace-health) for pending work, unsent drafts and storage warnings. Copy any drafts before stopping the service.
 
 On Windows the default state directory is `%LOCALAPPDATA%\Hive\state`. The default project is a scratch directory under the private Hive home. To work on a trusted project instead, stop the service and choose its root explicitly.
 

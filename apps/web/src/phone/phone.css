@@ -338,6 +338,22 @@ header {
 .connection.revoked {
   color: var(--negative);
 }
+.banners {
+  max-height: 38dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.phone-drafts {
+  width: 100%;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.saved-input label {
+  margin: 18px 0;
+}
+.saved-input textarea {
+  user-select: text;
+}
 .banner {
   display: flex;
   align-items: center;
@@ -352,6 +368,7 @@ header {
   margin-top: 9px;
 }
 .banner button {
+  flex: none;
   padding: 0 10px;
   min-width: 40px;
   min-height: 40px;
@@ -962,4 +979,20 @@ header {
 }
 ::view-transition-new(*) {
   animation-name: phone-in;
+}
+/* A notice or changed composer can resize the log while the reader is
+   stationary. Crop the snapshots at the reading edge instead of stretching
+   or crossfading two differently positioned copies of the same text. */
+::view-transition-old(.phone-log-start),
+::view-transition-new(.phone-log-start),
+::view-transition-old(.phone-log-end),
+::view-transition-new(.phone-log-end) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+::view-transition-old(.phone-log-end),
+::view-transition-new(.phone-log-end) {
+  object-position: left bottom;
 }

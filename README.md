@@ -2,7 +2,7 @@
 
 **Hive** is a home for your coding agents. Run Claude Code and Codex side by side, put them on a team, and keep track of what each one is doing, all on your own computer.
 
-It's built to be dependable. Your work survives restarts, agents can each get their own copy of the project so they don't trip over each other, and in Ask mode they check with you before they act.
+Hive saves conversations and queued work locally. Agents can each get their own copy of the project so they don't trip over each other. In Ask mode they check with you before they act. [Unsent drafts](docs/windows.md#recover-an-unsent-message) have a shorter lifetime, so copy them before quitting.
 
 It also doesn't take itself too seriously. There's an arcade for while your agents work, a mode called Zerg, and bees that fly around while it updates. The engineering is serious. We're trying not to be.
 

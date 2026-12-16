@@ -5,12 +5,16 @@ import type { UpdateAction, UpdateState } from '../../../packages/contracts/src/
 
 export function UpdateButton({
   onVersion,
+  onBuild,
   hold,
+  waitingFor,
   active,
   readingPosition,
 }: {
   onVersion?: (version: string) => void;
+  onBuild?: (build: number) => void;
   hold: string;
+  waitingFor?: string;
   active?: boolean;
   readingPosition?: () => number | undefined;
 }) {
@@ -42,6 +46,7 @@ export function UpdateButton({
       set(next);
       if (next.justUpdated) showSuccess('updated');
       if (next.version) onVersion?.(next.version);
+      onBuild?.(next.build);
       if (action === 'check') checking.current = true;
       // Only follow a user-requested check, whether it finishes immediately or on a later poll.
       if (checking.current && next.phase !== 'checking') {
@@ -125,7 +130,7 @@ export function UpdateButton({
           : phase === 'ready' && hold
             ? hold
             : phase === 'waiting'
-              ? 'Finishing a workspace or hardware check.'
+              ? waitingFor || 'Checking whether Hive can restart.'
               : phase === 'manual'
                 ? 'Open the release page to download the full Windows installer.'
                 : busy

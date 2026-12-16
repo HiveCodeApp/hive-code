@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
 import { command as commandSchema } from '../packages/contracts/src/index.ts';
 import { Engine } from '../packages/core/src/engine.ts';
+import { chooseOption } from './dropdown.ts';
+import { reviewShots } from './review-shot.ts';
+
+const shot = reviewShots(process.env.HIVE_ACCOUNT_SHOTS);
 
 // The UI sees a real engine's public thread snapshots. Every provider request
 // runs through this script, never through a CLI or a user's connected account.
@@ -19,6 +22,8 @@ const account = (label: string) => ({
 });
 const a = account('Personal');
 const b = account('Work');
+const c = { ...account('Studio'), connected: false };
+const profiles = [a, b];
 const peer = 'b'.repeat(43);
 const deviceId = 'a'.repeat(43);
 const gib = 1024 ** 3;
@@ -83,7 +88,7 @@ try {
           ...base,
           installed: ['codex', 'demo'],
           checkingAccounts: false,
-          accounts: [a, b],
+          accounts: profiles,
           usage: engine.usage,
           threads: engine.list.map(({ session, ...t }) => t),
           render: { ...base.render, now },
@@ -123,9 +128,13 @@ try {
     });
     await page.route('**/api/accounts', async (route) => {
       const { kind, id } = route.request().postDataJSON();
+      if (kind === 'confirm' && id === c.id) {
+        c.connected = true;
+        return route.fulfill({ json: true });
+      }
       if (kind === 'effort') return route.fulfill({ json: null });
       if (kind !== 'models') return route.fulfill({ json: [] });
-      const name = id === a.id ? 'personal-default' : 'work-default';
+      const name = id === a.id ? 'personal-default' : id === b.id ? 'work-default' : 'studio-default';
       await route.fulfill({
         json: [
           { id: name, name, recommended: true, effort: 'medium', efforts: ['low', 'medium', 'high'] },
@@ -225,7 +234,7 @@ try {
     assert.equal(await button('Keep here').count(), 0);
     assert.equal(await page.getByText('On send', { exact: true }).count(), 0);
     const dialog = page.getByRole('dialog', { name: 'Task hardware' });
-    await dialog.screenshot({ path: join(tmpdir(), 'hive-pinned-task.png') });
+    await shot('hive-pinned-task', dialog);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await reset.click();
     await page.waitForFunction(() => {
@@ -241,7 +250,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     const composer = page.locator('.composer');
     assert.ok(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    await composer.screenshot({ path: join(tmpdir(), 'hive-draft-default.png') });
+    await shot('hive-draft-default', composer);
     await Promise.all([page.waitForResponse('**/api/task-handoff'), draft.press('Enter')]);
     assert.deepEqual(sent, [
       {
@@ -354,6 +363,148 @@ try {
     assert.equal(planned.accountId, a.id);
     assert.equal(planned.model, 'personal-default');
     assert.equal(planned.schedule?.prompt, 'Scheduled check');
+    // Leave the first turn queued. No chat history exists yet, but switching
+    // accounts would send both the prompt and its file to another profile.
+    const queued = engine.command(randomUUID(), {
+      kind: 'create',
+      provider: 'codex',
+      accountId: b.id,
+      prompt: 'Review [File 1] before starting.',
+      attachments: [
+        { marker: '[File 1]', name: 'brief.txt', data: Buffer.from('Fixture').toString('base64') },
+      ],
+    });
+    const first = engine.list.find((t) => t.id === queued)!;
+    const staged = structuredClone(first.queue);
+    assert.equal(first.status, 'queued');
+    assert.equal(first.messages.length, 0);
+    assert.equal(staged[0].attachments?.[0].name, 'brief.txt');
+    let switches = 0;
+    await page.route('**/api/command', async (route) => {
+      const { key, command } = route.request().postDataJSON();
+      switches++;
+      assert.equal(command.kind, 'configure');
+      assert.equal(command.id, queued);
+      assert.equal(command.accountId, a.id);
+      assert.equal(command.model, 'personal-default');
+      engine.command(key, commandSchema.parse(command));
+      await route.fulfill({ json: queued });
+    });
+    await page.goto(app.origin + '/#' + queued);
+    await page.reload();
+    await check('work-default');
+    const file = page.locator('.queued-message').getByText('brief.txt', { exact: true });
+    await file.waitFor();
+    const personal = page.locator('.pick-model').filter({ hasText: 'personal-default' });
+    const confirm = page.locator('.confirm-switch').filter({ hasText: a.email });
+    await picker.click();
+    await personal.click();
+    await confirm.waitFor();
+    await button('Back').click();
+    await personal.waitFor();
+    assert.equal(switches, 0);
+    assert.equal(first.accountId, b.id);
+    assert.deepEqual(first.queue, staged);
+    // A second window changes the source model while confirmation is open.
+    // Observe the new snapshot without reloading or dismissing the prompt.
+    await personal.click();
+    await confirm.waitFor();
+    engine.command(randomUUID(), {
+      kind: 'configure',
+      id: queued,
+      provider: 'codex',
+      accountId: b.id,
+      model: 'saved-choice',
+    });
+    await check('saved-choice', 'Saved choice');
+    await button('Switch account').waitFor({ state: 'hidden' });
+    assert.equal(switches, 0);
+    assert.equal(first.accountId, b.id);
+    assert.equal(first.messages.length, 0);
+    assert.deepEqual(first.queue, staged);
+    // A fresh confirmation applies exactly once and keeps the staged work.
+    await page.reload();
+    await check('saved-choice', 'Saved choice');
+    await picker.click();
+    await personal.click();
+    await confirm.waitFor();
+    assert.equal(switches, 0);
+    await Promise.all([page.waitForResponse('**/api/command'), button('Switch account').click()]);
+    await check('personal-default');
+    await file.waitFor();
+    assert.equal(switches, 1);
+    assert.equal(first.accountId, a.id);
+    assert.equal(first.model, 'personal-default');
+    assert.equal(first.status, 'queued');
+    assert.deepEqual(first.queue, staged);
+    await page.unroute('**/api/command');
+    // A draft stays with the profile it was composed under, even when Settings
+    // is opened on another chat. Check the actual upload and target at send.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const note = { name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('Work draft fixture') };
+    const stageWork = async () => {
+      assert.ok((await picker.getAttribute('data-tip'))?.includes('Work'));
+      await draft.fill('Review this draft');
+      await draft.press('End');
+      await page.locator('.composer input[type=file]').setInputFiles(note);
+      await button('Remove draft.txt').waitFor();
+      await page.locator('[data-thread-id="' + queued + '"] .thread-link').click();
+      await file.waitFor();
+      await button('Settings').click();
+      await button('Models').click();
+    };
+    const sendWork = async (model: string, label = model) => {
+      await button('New thread').click();
+      await button('Remove draft.txt').waitFor();
+      await check(model, label);
+      assert.ok((await picker.getAttribute('data-tip'))?.includes('Work'));
+      await page.route(
+        '**/api/command',
+        async (route) => {
+          const { key, command } = route.request().postDataJSON();
+          const created = engine.command(key, commandSchema.parse(command));
+          await route.fulfill({ json: created });
+        },
+        { times: 1 },
+      );
+      const [response] = await Promise.all([page.waitForResponse('**/api/command'), button('Send').click()]);
+      const { command } = response.request().postDataJSON();
+      assert.equal(command.kind, 'create');
+      assert.equal(command.accountId, b.id);
+      assert.equal(command.model, model);
+      assert.equal(command.prompt.trim(), 'Review this draft [File 1]');
+      assert.deepEqual(command.attachments, [
+        { marker: '[File 1]', name: note.name, data: note.buffer.toString('base64') },
+      ]);
+      await page.locator('.queued-message').getByText(note.name, { exact: true }).waitFor();
+    };
+    await button('New thread').click();
+    await check('saved-choice', 'Saved choice');
+    await stageWork();
+    await chooseOption(page.getByLabel('Default model', { exact: true }), a.id + ':personal-default');
+    await page.getByLabel('Close settings').click();
+    await sendWork('saved-choice', 'Saved choice');
+    await button('New thread').click();
+    await check('personal-default');
+    assert.ok((await picker.getAttribute('data-tip'))?.includes('Personal'));
+    assert.equal(await button('Remove draft.txt').count(), 0);
+
+    // Confirming a newly verified profile must not clear a manual override
+    // on the hidden draft either. Only the mocked confirm action runs here.
+    profiles.push(c);
+    await picker.click();
+    await page.locator('.pick-model').filter({ hasText: 'work-default' }).click();
+    await check('work-default');
+    await stageWork();
+    await button('Providers').click();
+    await page.locator('.connect-row').filter({ hasText: c.email }).click();
+    await button('Use this account').click();
+    await page.locator('.provider-settings .connect-row').filter({ hasText: c.email }).waitFor();
+    await button('Close settings').click();
+    await file.waitFor();
+    assert.equal(c.connected, true);
+    await sendWork('work-default');
+    profiles.pop();
     // A stale automatic selection must never silently charge the next profile.
     await page.evaluate((id) => {
       localStorage.removeItem('hive.defaultModel');
@@ -370,6 +521,8 @@ try {
     await check('work-default');
     assert.ok(await button('Send').isEnabled());
     assert.equal(await page.evaluate(() => localStorage.getItem('hive.account')), b.id);
+    await draft.clear();
+    await page.waitForFunction(() => !sessionStorage.getItem('hive.composer.v1'));
 
     // Simulate only the account service. No login process is launched.
     const consoleAccount = { ...account('Studio'), provider: 'claude', billing: 'api', connected: false };
@@ -390,6 +543,7 @@ try {
       mismatch: true,
     };
     const setupState = await (await page.request.get(app.origin + '/api/state')).json();
+    let consoleOnly = true;
     await page.route('**/api/state', (route) =>
       route.fulfill({
         json: {
@@ -397,7 +551,7 @@ try {
           checkingAccounts: false,
           installed: ['claude', 'codex'],
           desktopLogin: true,
-          accounts: [consoleAccount, unknown, wrong],
+          accounts: consoleOnly ? [{ ...consoleAccount, connected: true }] : [consoleAccount, unknown, wrong],
         },
       }),
     );
@@ -405,12 +559,28 @@ try {
     await page.route('**/api/accounts', (route) => {
       const { kind } = route.request().postDataJSON();
       if (kind === 'verify') checks++;
+      if (kind === 'models')
+        return route.fulfill({ json: [{ id: 'test', name: 'Test', recommended: true }] });
       return route.fulfill({ json: kind === 'add' ? unknown.id : null });
     });
     await page.evaluate(() => {
       localStorage.clear();
       history.replaceState(null, '', '/');
     });
+    await page.reload();
+    // A new browser profile has no previous billing decision. Require a
+    // choice before the only connected account can receive a paid task.
+    await picker.filter({ hasText: 'Select account' }).waitFor();
+    await draft.fill('Choose an account before sending');
+    assert.ok(await button('Send').isDisabled());
+    await draft.clear();
+    await page.waitForFunction(() => !sessionStorage.getItem('hive.composer.v1'));
+    await page.evaluate((id) => localStorage.setItem('hive.account', id), consoleAccount.id);
+    await page.reload();
+    await picker.filter({ hasText: 'API billing' }).waitFor();
+    await page.evaluate(() => localStorage.clear());
+    consoleOnly = false;
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.reload();
     await page
       .locator('.connect-row')
@@ -419,7 +589,8 @@ try {
       .click();
     await page.getByText(/costs money per token/).waitFor();
     await page.locator('.profile-summary').getByText('API billing').waitFor();
-    await page.screenshot({ path: join(tmpdir(), 'billing-confirm.png') });
+    const accountBody = page.locator('.account-body');
+    await shot('billing-confirm', accountBody);
     await button('Accounts').click();
     await page.locator('.connect-row').filter({ hasText: 'Wrong' }).click();
     await page
@@ -430,7 +601,7 @@ try {
     await page.locator('.connect-row').filter({ hasText: 'Add Claude' }).click();
     assert.equal(await button('Claude subscription').getAttribute('aria-pressed'), 'true');
     await button('Sign in with Claude subscription').waitFor();
-    await page.screenshot({ path: join(tmpdir(), 'billing-subscription.png') });
+    await shot('billing-subscription', accountBody);
     const frame = await page.locator('.billing-copy').evaluateHandle((copy) => {
       const samples: number[] = [];
       copy.addEventListener(
@@ -451,7 +622,7 @@ try {
     await button('Anthropic Console').click();
     await page.waitForFunction((samples) => samples.length === 2, frame);
     assert.ok((await frame.jsonValue()).every((value) => value > 0 && value < 1));
-    await page.screenshot({ path: join(tmpdir(), 'billing-transition.png') });
+    await shot('billing-transition', accountBody, true);
     await page.evaluate(() =>
       document.getAnimations().forEach((a) => {
         if (a.playState === 'paused') a.play();
@@ -468,7 +639,7 @@ try {
       await page.locator('.billing-copy span:last-child').evaluate((el) => getComputedStyle(el).opacity),
       '1',
     );
-    await page.screenshot({ path: join(tmpdir(), 'billing-mobile.png') });
+    await shot('billing-mobile', accountBody);
     const [add] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith('/api/accounts') && r.postDataJSON().kind === 'add'),
       button('Sign in with Anthropic Console').click(),
@@ -476,7 +647,7 @@ try {
     assert.equal(add.postDataJSON().billing, 'api');
     assert.equal(add.postDataJSON().provider, 'claude');
     await page.getByRole('alert').filter({ hasText: 'didn’t report an email' }).waitFor();
-    await page.screenshot({ path: join(tmpdir(), 'billing-unconfirmed.png') });
+    await shot('billing-unconfirmed', accountBody);
     await page.waitForTimeout(4200);
     assert.equal(checks, 0);
     assert.deepEqual(errors, []);

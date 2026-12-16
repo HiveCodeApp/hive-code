@@ -19,6 +19,10 @@ export type Project = {
   scratchWorkspace?: (id: string) => string;
 };
 
+export function projectFile(cwd: string) {
+  return createHash('sha256').update(cwd).digest('hex') + '.sqlite';
+}
+
 function prepareScratch(root: string, id: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw Error('Invalid thread ID');
   const folder = join(root, id);
@@ -79,10 +83,9 @@ export function openHome(directory = defaultHome()) {
       const cwd = realpathSync(path);
       if (!statSync(cwd).isDirectory()) throw Error('Choose an existing folder');
       checkProject(cwd, root, homedir());
-      const name = createHash('sha256').update(cwd).digest('hex');
       return {
         cwd,
-        db: join(root, name + '.sqlite'),
+        db: join(root, projectFile(cwd)),
         scratchWorkspace: relative(scratch, cwd) === '' ? (id) => prepareScratch(cwd, id) : undefined,
       };
     },

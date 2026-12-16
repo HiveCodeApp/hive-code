@@ -1,5 +1,6 @@
 import { checkCollapse } from './check-collapse.ts';
 import { chooseOption } from './dropdown.ts';
+import { reviewShots } from './review-shot.ts';
 import { chromium, type Page } from 'playwright';
 import {
   mkdtempSync,
@@ -19,7 +20,10 @@ import assert from 'node:assert/strict';
 import { serve } from '../apps/server/src/server.ts';
 import type { Snapshot } from '../packages/contracts/src/index.ts';
 import type { DeviceState } from '../packages/contracts/src/device-link.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
 
+const shot = reviewShots(process.env.HIVE_HANDOFF_SHOTS);
+const phoneShot = reviewShots(process.env.HIVE_PHONE_SHOTS);
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'hive-two-machines-')));
 const folder = join(root, 'sync'),
   repo = join(root, 'repo'),
@@ -41,6 +45,7 @@ async function start(name: string, cwd: string, gpu: boolean) {
     port: 0,
     limit: 2,
     available: ['demo'],
+    sampleHost: () => syntheticSample({ gpu }),
     checkRuntimes: async (_project, _cards, signal) => {
       if (++checkCount === 1 && !signal.aborted)
         await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
@@ -160,23 +165,21 @@ try {
     0,
   );
   await dialog.getByText('CUDA memory passed · PyTorch passed').scrollIntoViewIfNeeded();
-  await dialog.screenshot({ path: join(tmpdir(), 'hive-runtime-phone.png') });
+  await shot('hive-runtime-phone', dialog);
   assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await search.fill('');
   await dialog.getByText('This computer', { exact: true }).click();
   await worker.getByText('Paired tasks', { exact: true }).click();
   const activity = worker.getByRole('dialog', { name: 'Machine activity' });
   assert.ok(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await activity.screenshot({ path: join(tmpdir(), 'hive-worker.png') });
+  await shot('hive-worker', activity);
   await activity.getByText('CUDA memory passed · PyTorch passed').waitFor();
   await button(worker, 'Allow one task').click();
   await button(worker, 'Withdraw access').waitFor();
   await sender.getByLabel('Message', { exact: true }).fill(prompt);
   await button(sender, 'Task hardware · GPU required').click();
   await button(sender, 'Send to Studio PC').waitFor();
-  await sender
-    .getByRole('dialog', { name: 'Task hardware' })
-    .screenshot({ path: join(tmpdir(), 'hive-handoff.png') });
+  await shot('hive-handoff', sender.getByRole('dialog', { name: 'Task hardware' }));
   await button(sender, 'Send to Studio PC').click();
   await sender.locator('.strip').filter({ hasText: 'Running on the paired computer' }).waitFor();
   // The desktop stages an update while the sender is busy. Wait for delivery
@@ -204,12 +207,15 @@ try {
   );
   // Automatic placement is scoped to both the project and this worker. A
   // regular local turn and the draft override never spend the worker grant.
-  await button(worker, 'Dismiss').click();
-  await button(worker, 'Dismiss').waitFor({ state: 'hidden' });
-  if (!(await button(worker, 'Allow one task').isVisible()))
-    await worker.getByText('Paired tasks', { exact: true }).click();
-  await button(worker, 'Allow one task').click();
-  await button(worker, 'Withdraw access').waitFor();
+  const armWorker = async () => {
+    await button(worker, 'Dismiss').click();
+    await button(worker, 'Dismiss').waitFor({ state: 'hidden' });
+    if (!(await button(worker, 'Allow one task').isVisible()))
+      await worker.getByText('Paired tasks', { exact: true }).click();
+    await button(worker, 'Allow one task').click();
+    await button(worker, 'Withdraw access').waitFor();
+  };
+  await armWorker();
   await button(sender, 'New thread').click();
   const draft = sender.getByLabel('Message', { exact: true });
   await draft.fill(prompt);
@@ -278,14 +284,12 @@ try {
   await rule.getByText('GPU required', { exact: true }).waitFor();
   await settings.getByRole('searchbox').fill('');
   await auto.scrollIntoViewIfNeeded();
-  await settings.screenshot({ path: join(tmpdir(), 'hive-routing-settings.png') });
+  await shot('hive-routing-settings', settings);
   await button(sender, 'Close settings').click();
   assert.equal(await draft.inputValue(), prompt);
   await button(sender, 'Task hardware · GPU required').click();
   await sender.getByText('On send', { exact: true }).waitFor();
-  await sender
-    .getByRole('dialog', { name: 'Task hardware' })
-    .screenshot({ path: join(tmpdir(), 'hive-route.png') });
+  await shot('hive-route', sender.getByRole('dialog', { name: 'Task hardware' }));
   await button(sender, 'Close task hardware').click();
   // The local worktree default doesn't hide paired machines. An explicit
   // worktree choice on this draft keeps it local until the user changes it.
@@ -339,7 +343,7 @@ try {
   await button(sender, 'Close task hardware').click();
   await button(sender, 'Keep here').waitFor();
   await sender.setViewportSize({ width: 390, height: 844 });
-  await sender.locator('.composer').screenshot({ path: join(tmpdir(), 'hive-route-phone.png') });
+  await shot('hive-route-phone', sender.locator('.composer'));
   assert.ok(await sender.locator('.composer').evaluate((el) => el.scrollWidth <= el.clientWidth));
   const sending = sender.waitForRequest(
     (r) => r.url().endsWith('/api/task-handoff') && r.method() === 'POST',
@@ -380,7 +384,15 @@ try {
       const snapshot = await a.state();
       if (ready(snapshot)) return snapshot;
       if (Date.now() >= deadline) {
-        assert.fail('Timed out waiting for team state: ' + snapshot.threads.map((t) => t.status).join(', '));
+        const remote = await b.state();
+        const describe = (s: Snapshot) => ({
+          handoff: s.handoff?.state?.phase,
+          threads: s.threads.map((t) => [t.status, !!t.paired?.delivered]),
+          storageFailed: !!s.service?.writeFailed,
+        });
+        assert.fail(
+          'Timed out waiting for team state ' + JSON.stringify([describe(snapshot), describe(remote)]),
+        );
       }
       await delay(150);
     }
@@ -394,12 +406,7 @@ try {
   const peer = after.machines.find((m) => m.name === 'Studio PC')!.id;
   const add = button(sender, 'Add paired agent');
   const offer = async () => {
-    await button(worker, 'Dismiss').click();
-    await button(worker, 'Dismiss').waitFor({ state: 'hidden' });
-    if (!(await button(worker, 'Allow one task').isVisible()))
-      await worker.getByText('Paired tasks', { exact: true }).click();
-    await button(worker, 'Allow one task').click();
-    await button(worker, 'Withdraw access').waitFor();
+    await armWorker();
     await add.waitFor();
   };
   await offer();
@@ -460,8 +467,7 @@ try {
   assert.ok(await submit.isEnabled());
   const panelRoot = sender.locator('.swarm-peer');
   assert.ok(await panelRoot.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  if (process.env.HIVE_PHONE_SHOTS)
-    await panelRoot.screenshot({ path: join(process.env.HIVE_PHONE_SHOTS, 'swarm-peer.png') });
+  await phoneShot('swarm-peer', panelRoot);
   const [request] = await Promise.all([
     sender.waitForRequest((r) => r.url().endsWith('/api/task-handoff') && r.method() === 'POST'),
     submit.click(),
@@ -470,9 +476,12 @@ try {
   assert.deepEqual(body.team, { lead, round });
   assert.equal(body.prompt, task);
   assert.equal(body.automatic, undefined);
+  assert.equal((await request.response())?.status(), 200);
   await add.waitFor({ state: 'hidden' });
+  const delivered = await waitForSnapshot(({ threads }) =>
+    threads.some((t) => t.parent === lead && t.pairedRound === round && t.paired?.delivered),
+  );
   await worker.getByText('Response saved by the paired computer.', { exact: true }).waitFor();
-  const delivered = await a.state();
   const child = delivered.threads.find((t) => t.parent === lead && t.pairedRound === round);
   assert.ok(child?.paired?.delivered && child.reviewResult);
   assert.equal(child.active, undefined);
@@ -507,9 +516,79 @@ try {
     .first()
     .waitFor();
   assert.equal((await b.state()).threads.length, 3);
+
+  // Deliver to the demo worker, but lose the HTTP reply while the owner
+  // edits the draft. Undo must restore the warning without a page reload.
+  await armWorker();
+  await button(sender, 'New thread').click();
+  const uncertain = prompt + ' Check the result exactly once.';
+  await draft.fill(uncertain);
+  await button(sender, 'Keep here').waitFor();
+  const handoffURL = a.url + '/api/task-handoff';
+  const commandURL = a.url + '/api/command';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let transfers = 0;
+  let localPosts = 0;
+  sender.on('request', (event) => {
+    if (event.url() === handoffURL) transfers++;
+    if (event.url() === commandURL) localPosts++;
+  });
+  await sender.route(
+    handoffURL,
+    async (route) => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await held;
+      await route.abort('failed');
+    },
+    { times: 1 },
+  );
+  try {
+    const [outgoing] = await Promise.all([sender.waitForRequest(handoffURL), draft.press('Enter')]);
+    assert.equal(outgoing.postDataJSON().prompt, uncertain);
+    await draft.press('Control+Home');
+    await draft.press('x');
+    assert.equal(await draft.inputValue(), 'x' + uncertain);
+    await worker.getByText('Response saved by the paired computer.', { exact: true }).waitFor();
+  } finally {
+    release();
+  }
+  await sender.getByText(/Delivery unconfirmed\. Check both machines/i).waitFor();
+  assert.equal(await draft.inputValue(), 'x' + uncertain);
+  await draft.press('Control+z');
+  assert.equal(await draft.inputValue(), uncertain);
+  const review = button(sender, 'Review complete');
+  await sender.getByText(/This task may already be running/).waitFor();
+  await review.waitFor();
+  assert.ok(await button(sender, 'Send').isDisabled());
+  await draft.press('Enter');
+  await review.waitFor();
+  assert.equal(await draft.inputValue(), uncertain);
+  assert.equal(localPosts, 0);
+  assert.equal(transfers, 1);
+  assert.equal((await b.state()).threads.length, 4);
+
+  // The owner can still explicitly choose a local retry after reviewing.
+  await review.click();
+  await review.waitFor({ state: 'hidden' });
+  await button(sender, 'Task hardware · GPU required').click();
+  await button(sender, 'CPU only').click();
+  await button(sender, 'Close task hardware').click();
+  assert.equal(localPosts, 0);
+  const [retry] = await Promise.all([sender.waitForResponse(commandURL), draft.press('Enter')]);
+  assert.equal(retry.status(), 200);
+  const command = retry.request().postDataJSON().command;
+  assert.equal(command.kind, 'create');
+  assert.equal(command.prompt, uncertain);
+  assert.equal(command.compute, 'cpu');
+  assert.equal(localPosts, 1);
+  assert.equal(transfers, 1);
   assert.deepEqual(errors, []);
   console.log(
-    'Two Hive services passed · paired machines, clean Git checkouts, one encrypted GPU handoff, saved response, update while running, automatic placement, override, mobile worker, renewed grant and verified Swarm agent',
+    'Two Hive services passed · paired machines, clean Git checkouts, encrypted GPU handoff, saved response, update while running, automatic placement, override, mobile worker, renewed grant, verified Swarm agent and lost-reply review after undo',
   );
 } finally {
   await browser.close();

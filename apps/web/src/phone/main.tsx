@@ -276,11 +276,13 @@ function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) =
 
 function Threads({
   snapshot,
+  drafts,
   open,
   start,
   disabled,
 }: {
   snapshot: PhoneSnapshot;
+  drafts?: () => void;
   open: (id: string) => void;
   start: () => void;
   disabled: boolean;
@@ -305,6 +307,11 @@ function Threads({
           </button>
         )}
       </div>
+      {drafts && (
+        <button className="phone-drafts" onClick={drafts}>
+          Unsent drafts <ChevronRight />
+        </button>
+      )}
       {(snapshot.threads.length > 6 || search) && (
         <label className="filter">
           <Search />
@@ -358,7 +365,19 @@ function Threads({
   );
 }
 
-function Patch({ link, id, back, online }: { link: Link; id: string; back: () => void; online: boolean }) {
+function Patch({
+  link,
+  id,
+  back,
+  online,
+  revoked,
+}: {
+  link: Link;
+  id: string;
+  back: () => void;
+  online: boolean;
+  revoked: () => void;
+}) {
   const [file, select] = useState<string>();
   const [attempt, retry] = useState(0);
   const [response, result] = useState<PhoneChanges>(),
@@ -374,15 +393,16 @@ function Patch({ link, id, back, online }: { link: Link; id: string; back: () =>
         if (!signal.aborted) change(() => result(res));
       })
       .catch((e) => {
-        if (!signal.aborted)
-          fail(
-            e instanceof PhoneError && e.status === 404
-              ? 'No preview available. Check the Git workspace on the computer.'
-              : errorText(e),
-          );
+        if (signal.aborted) return;
+        if (e instanceof PhoneError && e.status === 403) return revoked();
+        fail(
+          e instanceof PhoneError && e.status === 404
+            ? 'No preview available. Check the Git workspace on the computer.'
+            : errorText(e),
+        );
       });
     return () => controller.abort();
-  }, [file, link, id, online, attempt]);
+  }, [file, link, id, online, attempt, revoked]);
   return (
     <>
       <div className="row titlebar">
@@ -799,115 +819,123 @@ function Conversation({
   control: boolean;
 }) {
   const [stopping, confirm] = useState<string>();
-  const log = useRef<HTMLDivElement>(null),
-    bottom = useRef(true);
+  const [following, follow] = useState(true);
+  const log = useRef<HTMLDivElement>(null);
+  // A banner can shorten the viewport before new messages arrive. Keep the
+  // same reading edge in both snapshots, even on a receipt-only update.
   useLayoutEffect(() => {
-    if (log.current && bottom.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [t.messages, t.approval]);
+    if (log.current && following) log.current.scrollTop = log.current.scrollHeight;
+  });
   const canRead = t.workspace === 'isolated' || t.workspace === 'project';
   const mode = t.restricted === 'read-only' ? 'Read-only' : t.permission === 'ask' ? 'Ask' : 'Auto';
   const assigned = t.restricted ? mode : snapshot.permission === 'ask' ? 'Ask' : 'Auto';
   return (
     <>
-      <div className="row titlebar">
-        <Back label="Threads" go={back} disabled={busy} />
-        <div className="grow">
-          <h1>{t.title}</h1>
-          <small>
-            <span className={'phase ' + t.status}>{status[t.status]}</span> ·{' '}
-            {t.model || providers[t.provider]}
-            {t.account ? ' · ' + t.account : ''}
-          </small>
-        </div>
-        {canRead && (
-          <button className="icon" aria-label="Changes" onClick={files} disabled={busy}>
-            <FileDiff />
-          </button>
-        )}
-        {t.stop && (
-          <button
-            className="icon"
-            aria-label="Stop work"
-            disabled={!live}
-            onClick={() => change(() => confirm(t.stop))}
-          >
-            <Square size={16} fill="currentColor" />
-          </button>
-        )}
-      </div>
-      <div
-        className="log scroll"
-        ref={log}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          bottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < 45;
-        }}
-      >
-        {teamLabel(t) && (
-          <p className="aside">
-            {teamLabel(t)}
-            {t.chatMode === 'swarm' || t.chatMode === 'zerg' ? ' · This computer coordinates the team.' : ''}
-          </p>
-        )}
-        {t.truncated && (
-          <p className="aside">
-            Showing the latest messages. Open Hive on your computer for the full thread.
-          </p>
-        )}
-        {t.messages.map((message) => (
-          <article key={message.id} className={'message ' + message.role}>
-            {message.role !== 'system' && (
-              <small>
-                {message.role === 'user'
-                  ? 'You'
-                  : message.model || (message.provider ? providers[message.provider] : 'Assistant')}
-                <time>{time(message.at)}</time>
-              </small>
-            )}
-            {message.role === 'assistant' ? (
-              <div dir="auto" className="reply">
-                <Markdown
-                  skipHtml
-                  components={{
-                    // Do not embed external media, navigate away, or request owner routes.
-                    a: ({ children }) => <span>{children}</span>,
-                    img: ({ alt }) => <span>{alt || '[Image]'}</span>,
-                  }}
-                >
-                  {message.text}
-                </Markdown>
-              </div>
-            ) : (
-              <div dir="auto">{message.text}</div>
-            )}
-          </article>
-        ))}
-        {t.parent && (
-          <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
-            <ArrowLeft />
-            Team lead
-          </button>
-        )}
-        {!!t.team?.length && (
-          <div className="team" role="group" aria-label="Team members">
-            {t.team.map((child, i) => (
-              <ViewTransition key={child.id} default="move">
-                <button
-                  aria-label={'Open agent ' + (i + 1) + ' · ' + status[child.status]}
-                  onClick={() => open(child.id)}
-                  disabled={busy}
-                >
-                  <span className={'dot ' + child.status} />
-                  <span>{child.title}</span>
-                  <small className={'phase ' + child.status}>{status[child.status]}</small>
-                </button>
-              </ViewTransition>
-            ))}
+      <ViewTransition default="move">
+        <div className="row titlebar">
+          <Back label="Threads" go={back} disabled={busy} />
+          <div className="grow">
+            <h1>{t.title}</h1>
+            <small>
+              <span className={'phase ' + t.status}>{status[t.status]}</span> ·{' '}
+              {t.model || providers[t.provider]}
+              {t.account ? ' · ' + t.account : ''}
+            </small>
           </div>
-        )}
-        {t.reason && <p className="aside">{t.reason}</p>}
-        {!!t.queued && <p className="aside">{t.queued} queued</p>}
-      </div>
+          {canRead && (
+            <button className="icon" aria-label="Changes" onClick={files} disabled={busy}>
+              <FileDiff />
+            </button>
+          )}
+          {t.stop && (
+            <button
+              className="icon"
+              aria-label="Stop work"
+              disabled={!live}
+              onClick={() => change(() => confirm(t.stop))}
+            >
+              <Square size={16} fill="currentColor" />
+            </button>
+          )}
+        </div>
+      </ViewTransition>
+      <ViewTransition default={following ? 'phone-log-end' : 'phone-log-start'}>
+        <div
+          className="log scroll"
+          ref={log}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow(el.scrollHeight - el.clientHeight - el.scrollTop < 45);
+          }}
+        >
+          {teamLabel(t) && (
+            <p className="aside">
+              {teamLabel(t)}
+              {t.chatMode === 'swarm' || t.chatMode === 'zerg'
+                ? ' · This computer coordinates the team.'
+                : ''}
+            </p>
+          )}
+          {t.truncated && (
+            <p className="aside">
+              Showing the latest messages. Open Hive on your computer for the full thread.
+            </p>
+          )}
+          {t.messages.map((message) => (
+            <article key={message.id} className={'message ' + message.role}>
+              {message.role !== 'system' && (
+                <small>
+                  {message.role === 'user'
+                    ? 'You'
+                    : message.model || (message.provider ? providers[message.provider] : 'Assistant')}
+                  <time>{time(message.at)}</time>
+                </small>
+              )}
+              {message.role === 'assistant' ? (
+                <div dir="auto" className="reply">
+                  <Markdown
+                    skipHtml
+                    components={{
+                      // Do not embed external media, navigate away, or request owner routes.
+                      a: ({ children }) => <span>{children}</span>,
+                      img: ({ alt }) => <span>{alt || '[Image]'}</span>,
+                    }}
+                  >
+                    {message.text}
+                  </Markdown>
+                </div>
+              ) : (
+                <div dir="auto">{message.text}</div>
+              )}
+            </article>
+          ))}
+          {t.parent && (
+            <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
+              <ArrowLeft />
+              Team lead
+            </button>
+          )}
+          {!!t.team?.length && (
+            <div className="team" role="group" aria-label="Team members">
+              {t.team.map((child, i) => (
+                <ViewTransition key={child.id} default="move">
+                  <button
+                    aria-label={'Open agent ' + (i + 1) + ' · ' + status[child.status]}
+                    onClick={() => open(child.id)}
+                    disabled={busy}
+                  >
+                    <span className={'dot ' + child.status} />
+                    <span>{child.title}</span>
+                    <small className={'phase ' + child.status}>{status[child.status]}</small>
+                  </button>
+                </ViewTransition>
+              ))}
+            </div>
+          )}
+          {t.reason && <p className="aside">{t.reason}</p>}
+          {!!t.queued && <p className="aside">{t.queued} queued</p>}
+        </div>
+      </ViewTransition>
       <ViewTransition>
         <div className="dock">
           {stopping && stopping === t.stop ? (
@@ -980,6 +1008,53 @@ function Conversation({
   );
 }
 
+function UnsentDrafts({
+  threads,
+  back,
+  leave,
+}: {
+  threads?: PhoneThread[];
+  back: () => void;
+  leave?: () => void;
+}) {
+  const drafts = useContext(Drafts);
+  return (
+    <>
+      <div className="row titlebar">
+        <Back label="Back from drafts" go={back} />
+        <h1>Unsent drafts</h1>
+      </div>
+      <section className="scroll saved-input">
+        {leave ? (
+          <section className="card confirm">
+            <b>Leave this computer?</b>
+            <p>Leaving clears the drafts below from this phone. Copy any text you want to keep.</p>
+            <div className="row">
+              <button onClick={back}>Stay</button>
+              <button className="negative" onClick={leave}>
+                Discard and leave
+              </button>
+            </div>
+          </section>
+        ) : (
+          <p>Copy any text you need before you leave this computer or reload the page.</p>
+        )}
+        {[...drafts].map(([id, draft]) => (
+          <label key={id}>
+            <bdi>{id === 'new' ? 'New thread' : threads?.find((t) => t.id === id)?.title || 'Thread'}</bdi>
+            <textarea
+              readOnly
+              rows={4}
+              value={draft.text}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+        ))}
+      </section>
+    </>
+  );
+}
+
 function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   const {
     drafts,
@@ -995,8 +1070,21 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
     unknown,
     dismiss,
     delivered,
+    revoked: lostAccess,
   } = useProject(link);
   const [newChat, create] = useState(false);
+  // An update or a write failure removes action stamps, including the one
+  // that renders a thread's composer. Keep the local text within reach.
+  const [review, showDrafts] = useState<'copy' | 'leave'>();
+  const canRecover = link.role === 'control' && drafts.size > 0 && connection !== 'revoked';
+  useEffect(() => {
+    if (!canRecover) showDrafts(undefined);
+  }, [canRecover]);
+  const computers = () => {
+    // Typing updates the local map without having to rerender the project.
+    if (drafts.size) change(() => showDrafts('leave'));
+    else leave();
+  };
   const [diff, files] = useState(false);
   useEffect(() => {
     if (selected) create(false);
@@ -1015,7 +1103,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   const canWrite = link.role === 'control';
   const header = (
     <header>
-      <button className="computer" disabled={busy} onClick={leave} aria-label="Computers">
+      <button className="computer" disabled={busy} onClick={computers} aria-label="Computers">
         <Mark />
         <span>
           <b>{link.project}</b>
@@ -1057,7 +1145,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         {icon}
         <h1>{title}</h1>
         {help}
-        <button onClick={leave} disabled={busy}>
+        <button onClick={computers} disabled={busy}>
           Computers
         </button>
       </div>
@@ -1069,6 +1157,14 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         <Unplug />,
         'Access revoked',
         <p>This key no longer has access. Pair again on your computer to reconnect.</p>,
+      );
+    if (review && canRecover)
+      return (
+        <UnsentDrafts
+          threads={snapshot?.threads}
+          back={() => change(() => showDrafts(undefined))}
+          leave={review === 'leave' && !busy ? leave : undefined}
+        />
       );
     if (connection === 'away')
       return center(
@@ -1122,6 +1218,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
             id={selected}
             back={() => change(() => files(false))}
             online={connection === 'live'}
+            revoked={lostAccess}
           />
         );
       return (
@@ -1154,7 +1251,13 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         />
       );
     return (
-      <Threads snapshot={snapshot} open={open} start={() => change(() => create(true))} disabled={!live} />
+      <Threads
+        snapshot={snapshot}
+        open={open}
+        start={() => change(() => create(true))}
+        disabled={!live}
+        drafts={canRecover && !snapshot.draining ? () => change(() => showDrafts('copy')) : undefined}
+      />
     );
   }
   return (
@@ -1163,21 +1266,41 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
       <ViewTransition>
         <div className="banners">
           {offline && (
-            <div className="banner">
-              Actions paused until Hive reconnects.
-              <button aria-label="Retry connection" onClick={check}>
-                <RefreshCw />
-              </button>
-            </div>
+            <ViewTransition default="move">
+              <div className="banner">
+                Actions paused until Hive reconnects.
+                <button aria-label="Retry connection" onClick={check}>
+                  <RefreshCw />
+                </button>
+              </div>
+            </ViewTransition>
           )}
-          {snapshot?.draining && <div className="banner">Hive is preparing an update.</div>}
+          {snapshot?.draining && (
+            <ViewTransition default="move">
+              <div className="banner" role={snapshot.writeFailed ? 'alert' : 'status'}>
+                <span>
+                  {snapshot.writeFailed
+                    ? 'Hive couldn’t save. Work stopped. Check storage on the computer.'
+                    : 'Hive is preparing an update.'}
+                </span>
+                {canRecover && !review && (
+                  <button onClick={() => change(() => showDrafts('copy'))}>Drafts</button>
+                )}
+              </div>
+            </ViewTransition>
+          )}
           {(notice || unknown) && !revoked && (
-            <div className="banner" role={notice === 'Delivery confirmed.' && !unknown ? 'status' : 'alert'}>
-              {unknown ? 'Delivery unconfirmed. Check the thread before sending again.' : notice}
-              <button aria-label="Dismiss message" onClick={dismiss}>
-                <X />
-              </button>
-            </div>
+            <ViewTransition default="move">
+              <div
+                className="banner"
+                role={notice === 'Delivery confirmed.' && !unknown ? 'status' : 'alert'}
+              >
+                {unknown ? 'Delivery unconfirmed. Check the thread before sending again.' : notice}
+                <button aria-label="Dismiss message" onClick={dismiss}>
+                  <X />
+                </button>
+              </div>
+            </ViewTransition>
           )}
         </div>
       </ViewTransition>
