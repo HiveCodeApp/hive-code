@@ -70,7 +70,10 @@ test('renaming changes only the local name and preserves confirmation across res
   h.reopen();
   await h.accounts.refresh(id);
   assert.deepEqual(h.accounts.env(id, 'codex'), env);
-  assert.deepEqual(h.accounts.list().find((a) => a.id === id), { ...before[0], label: 'PERSONAL' });
+  assert.deepEqual(
+    h.accounts.list().find((a) => a.id === id),
+    { ...before[0], label: 'PERSONAL' },
+  );
 });
 
 test('explicitly confirmed accounts are isolated, survive restart and require a matching CLI identity', async (ctx) => {

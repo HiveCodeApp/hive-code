@@ -1280,7 +1280,10 @@ pre {
   .thread-worktree > span {
     interpolate-size: allow-keywords;
     width: auto;
-    transition: width 180ms ease-out, margin-left 180ms ease-out, opacity 160ms ease-out;
+    transition:
+      width 180ms ease-out,
+      margin-left 180ms ease-out,
+      opacity 160ms ease-out;
   }
 }
 /* Match the compact worktree picker without removing its accessible text. */
