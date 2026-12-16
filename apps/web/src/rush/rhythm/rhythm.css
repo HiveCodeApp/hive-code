@@ -714,9 +714,6 @@
 .rr[data-track='video'] .rr-play {
   background: linear-gradient(#0e0c2877, #0e0c2815 66%);
 }
-.rr-video[data-visible='true'] ~ .rr-play .rr-board {
-  background: linear-gradient(#100e29ad, #18143773 60%, #0c0b21ab);
-}
 .rr[data-track='video']:not([data-phase='menu']) .rr-dj {
   opacity: 0;
 }
