@@ -674,10 +674,6 @@ export function openTaskHandoff(opts: Internal) {
             // sharing the prompt and again before allowing execution.
             const confirmPermission = () => {
               if (!req.automatic) return;
-              if (route?.faster && !opts.preferFaster?.()) {
-                failure = 'Faster routing was turned off. No work started.';
-                throw Error();
-              }
               const intent = taskIntent(req.prompt, req.compute);
               if (
                 !route?.projectCheckedAt &&
@@ -708,31 +704,39 @@ export function openTaskHandoff(opts: Internal) {
               }
               if (route?.faster) {
                 // The worker has spent the single-use grant at hello. Keep its
-                // original signed report and re-check our side of the comparison.
+                // original signed report and re-check our side of the decision:
+                // a measured win, or GPU work that would use this machine's CPU.
                 const at = now();
                 const peer = target && target.machine;
-                const selected =
-                  peer &&
-                  opts.local &&
-                  placeTask({
-                    ...placement([peer]),
-                    machines: [peer],
-                    local: opts.local(),
-                    deviceId: opts.identity.deviceId,
-                    provider: req.provider,
-                    prompt: req.prompt,
-                    compute: req.compute,
-                    preferFaster: true,
-                    now: at,
-                    connectingMs: at - startedAt,
-                  });
-                if (
-                  !selected ||
-                  selected.peer !== req.peer ||
-                  selected.code !== req.code ||
-                  selected.faster !== route.faster
-                ) {
-                  failure = 'The worker no longer has a clear time advantage. No work started.';
+                const recheck = (preferFaster: boolean) => {
+                  const selected =
+                    peer &&
+                    opts.local &&
+                    placeTask({
+                      ...placement([peer]),
+                      machines: [peer],
+                      local: opts.local(),
+                      deviceId: opts.identity.deviceId,
+                      provider: req.provider,
+                      prompt: req.prompt,
+                      compute: req.compute,
+                      preferFaster,
+                      now: at,
+                      connectingMs: at - startedAt,
+                    });
+                  return (
+                    !!selected &&
+                    selected.peer === req.peer &&
+                    selected.code === req.code &&
+                    selected.faster === route.faster
+                  );
+                };
+                const preferFaster = !!opts.preferFaster?.();
+                if (!recheck(preferFaster)) {
+                  failure =
+                    !preferFaster && recheck(true)
+                      ? 'Faster routing was turned off. No work started.'
+                      : 'The worker no longer has a clear advantage over this computer. No work started.';
                   throw Error();
                 }
               }

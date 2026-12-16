@@ -316,19 +316,23 @@ test('a measured CPU task never moves automatically, even with faster routing en
   assert.equal(h.worker.prompts.length, 4);
 });
 
-test('a measured GPU win over local CPU is rechecked while connecting and before launch', async (t) => {
+test('GPU work that would use this CPU goes to a checked GPU worker and is rechecked before launch', async (t) => {
   const h = setup(t, {
     report: { runtime: { checkedAt: Date.now() - 100, cards: [{ backend: 'cuda', driver: true }] } },
   });
-  await measure(h, PROMPT, 'gpu');
+  await h.permit(true);
+  // No timings are needed, and the faster-workers setting does not matter.
+  await deliver(h, await h.arm(PROMPT, 'auto'), { faster: 'gpu' });
+  h.sender.controls.preferFaster = true;
   await deliver(h, await h.arm(PROMPT, 'auto'), { faster: 'gpu' });
   const previous = h.placement();
 
+  // A local GPU that frees up during the connection keeps the task here.
   await h.sender.request(await h.arm(PROMPT, 'auto'));
-  h.sender.controls.preferFaster = false;
-  await until(() => h.sender.phase() === 'failed' && h.worker.phase() === 'failed', 'speed disabled');
-  assert.match(h.sender.service.state()!.message, /turned off/);
-  h.sender.controls.preferFaster = true;
+  h.sender.host.gpus = [card];
+  await until(() => h.sender.phase() === 'failed' && h.worker.phase() === 'failed', 'local GPU free');
+  assert.match(h.sender.service.state()!.message, /clear advantage/);
+  h.sender.host.gpus = [];
 
   // The card still fits generic graphics work, but the driver check has disappeared.
   h.worker.controls.beforeConfirm = () => {
@@ -337,7 +341,7 @@ test('a measured GPU win over local CPU is rechecked while connecting and before
   await h.sender.request(await h.arm(PROMPT, 'auto'));
   await until(() => h.sender.phase() === 'failed' && h.worker.phase() === 'failed', 'driver proof lost');
   assert.equal(h.worker.controls.runtime, undefined);
-  assert.equal(h.worker.prompts.length, 4);
+  assert.equal(h.worker.prompts.length, 2);
   assert.deepEqual(h.placement(), previous);
 });
 

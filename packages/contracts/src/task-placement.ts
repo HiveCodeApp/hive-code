@@ -103,6 +103,10 @@ const REASON = {
   local: 'This machine can run the task, so it stays here.',
   gpuOnly: 'Only GPU work moves to another computer automatically, so this task stays here.',
   gpu: 'This machine cannot run the task right now. A paired machine with a free matching GPU offered to take it.',
+  toGpu:
+    'This machine would run the task on its CPU. A paired machine with a free, checked matching GPU offered to take it.',
+  cpuHere:
+    'No paired machine with a free, checked matching GPU offered to take this task, so it stays here and uses the CPU.',
   noGpu:
     'This machine cannot run the task right now, and no paired machine that offered to take it has a free matching GPU.',
   slow: 'This machine cannot run the task right now, and the connection to each paired machine that offered to take it has been slow or unreliable.',
@@ -179,7 +183,8 @@ export function placeTask(input: {
     here.use !== 'unavailable' && input.preferFaster && intent.workload !== 'general'
       ? taskDuration(input.durations, 'local', provider, { intent, use: here.use })
       : undefined;
-  if (here.use !== 'unavailable' && (!localSample || localSample.samples < MIN_SAMPLES))
+  // Work that would fall back to this machine's CPU still looks for a worker's GPU.
+  if (here.use === 'gpu' && (!localSample || localSample.samples < MIN_SAMPLES))
     return { peer: null, reason: REASON.local };
 
   let restricted = false;
@@ -224,7 +229,39 @@ export function placeTask(input: {
   }
   // poolHosts dates each report, and fitCompute refuses a stale or incomplete one.
   const offered = poolHosts(granted, now);
-  if (here.use !== 'unavailable' && localSample) {
+  const healthy = (host: ComputeHost) => {
+    const cost = measured(costs, host.id);
+    return !cost || (cost.successRate >= MIN_SUCCESS_RATE && cost.overheadMs <= MAX_OVERHEAD_MS);
+  };
+  // Measured times first, then a link with a known low overhead, then load and a stable order.
+  const rank = (tier: ComputeHost[]) => {
+    const faster = fasterWorker(tier, input.durations, provider, { intent, use: 'gpu' });
+    if (faster) return { peer: faster.id, timed: true };
+    const known = tier.flatMap((host) => {
+      const cost = measured(costs, host.id);
+      return cost ? [{ host, overheadMs: Math.max(0, cost.overheadMs) }] : [];
+    });
+    if (known.length) {
+      const best = Math.min(...known.map((k) => k.overheadMs));
+      tier = known.filter((k) => k.overheadMs <= best + OVERHEAD_TIE_MS).map((k) => k.host);
+    }
+    return { peer: fitCompute(intent, tier, true).hostId ?? tier[0].id, timed: false };
+  };
+  if (here.use === 'cpu') {
+    // The worker is bound to run the task on its GPU, so it needs current
+    // runtime proof on a card that fits. A CPU-only worker never qualifies.
+    // Older workers cannot bind the route to their GPU, so they sit out.
+    const tier = offered.filter(
+      (host, index) =>
+        !!granted[index]?.activity?.taskGrant?.measuredRouting &&
+        healthy(host) &&
+        assessCompute(intent, host, { automaticPeer: true, requireProof: true }).use === 'gpu',
+    );
+    if (!tier.length) return { peer: null, reason: REASON.cpuHere };
+    const { peer } = rank(tier);
+    return { peer, code: codes.get(peer), faster: 'gpu', reason: REASON.toGpu };
+  }
+  if (here.use === 'gpu' && localSample) {
     // Moving useful local work requires stronger evidence than a capacity
     // fallback. Compare end-to-end times from the same project and workload
     // using the actual compute mode on each host. The observed remote totals
@@ -292,33 +329,17 @@ export function placeTask(input: {
     return { peer: null, reason: REASON.none };
   }
 
-  const hosts = offered.filter((host) => {
-    const cost = measured(costs, host.id);
-    return !cost || (cost.successRate >= MIN_SUCCESS_RATE && cost.overheadMs <= MAX_OVERHEAD_MS);
-  });
+  const hosts = offered.filter(healthy);
   // fitCompute picks the hardware class: a GPU that fits beats any CPU-only machine.
   const { fit, ids } = usable(hosts);
   if (!fit.hostId) return { peer: null, reason: REASON.slow };
   if (fit.use !== 'gpu') return { peer: null, reason: REASON.noGpu };
-  let tier = hosts.filter((host) => ids.has(host.id));
-  const faster = fasterWorker(tier, input.durations, provider, { intent, use: fit.use });
-  if (faster)
-    return {
-      peer: faster.id,
-      code: codes.get(faster.id),
-      reason:
-        'This computer lacks capacity. This GPU worker finished similar tasks sooner, including setup and delivery.',
-    };
-  // Within that class a link with a known low overhead beats an unmeasured or slower one.
-  const known = tier.flatMap((host) => {
-    const cost = measured(costs, host.id);
-    return cost ? [{ host, overheadMs: Math.max(0, cost.overheadMs) }] : [];
-  });
-  if (known.length) {
-    const best = Math.min(...known.map((k) => k.overheadMs));
-    tier = known.filter((k) => k.overheadMs <= best + OVERHEAD_TIE_MS).map((k) => k.host);
-  }
-  // Load and a stable order settle what is left.
-  const peer = fitCompute(intent, tier, true).hostId ?? fit.hostId;
-  return { peer, code: codes.get(peer), reason: REASON.gpu };
+  const { peer, timed } = rank(hosts.filter((host) => ids.has(host.id)));
+  return {
+    peer,
+    code: codes.get(peer),
+    reason: timed
+      ? 'This computer lacks capacity. This GPU worker finished similar tasks sooner, including setup and delivery.'
+      : REASON.gpu,
+  };
 }

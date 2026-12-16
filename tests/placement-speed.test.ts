@@ -99,6 +99,8 @@ const render: Partial<Input> = {
   scopes: { [peer]: 'gpu' },
   durations: history(cpu, gpu),
 };
+// With its own GPU free, this machine gives up GPU work only for a measured win.
+const gpuLocal = { ...local, gpus: [card] };
 
 test('the slower end of worker times and current setup must each clear the fastest local time', () => {
   // Worker durations already include setup. A new setup estimate can raise the floor once.
@@ -112,8 +114,9 @@ test('the slower end of worker times and current setup must each clear the faste
     const decide = (lowMs: number) =>
       place({
         ...render,
+        local: gpuLocal,
         costs,
-        durations: { local: { [cpu]: range(lowMs, 60_000) }, [peer]: { [gpu]: range(1000, highMs) } },
+        durations: { local: { [gpu]: range(lowMs, 60_000) }, [peer]: { [gpu]: range(1000, highMs) } },
       }).peer;
     const label = JSON.stringify({ highMs, overheadMs });
     assert.equal(decide(threshold), null, label);
@@ -172,24 +175,39 @@ test('each worker must qualify under its own project rule and timing history', (
   const code = 'bbbbbbbbbbbb';
   const candidates: Partial<Input> = {
     ...render,
+    local: gpuLocal,
+    durations: history(gpu),
     machines: [worker(), { ...worker({ taskGrant: { ...grant, code } }), id: other }],
     costs: { [peer]: link, [other]: link },
     scopes: { [peer]: 'required', [other]: 'gpu' },
   };
   stays(candidates, 'only the excluded worker has measurements');
-  const durations = { ...history(cpu, gpu), [other]: { [gpu]: range(20_000, 25_000) } };
+  const durations = { ...history(gpu), [other]: { [gpu]: range(20_000, 25_000) } };
   const result = place({ ...candidates, durations });
   assert.deepEqual([result.peer, result.code], [other, code]);
 });
 
-test('a GPU worker can beat local CPU fallback only under each machine’s actual compute mode', () => {
-  assert.equal(place(render).peer, peer);
-  stays({ ...render, preferFaster: false }, 'disabled');
+test('GPU work that would use this machine’s CPU goes to a checked GPU worker without timings', () => {
+  for (const over of [{}, { preferFaster: false }, { durations: undefined }, { costs: undefined }]) {
+    const result = place({ ...render, ...over });
+    assert.deepEqual(
+      [result.peer, result.code, result.faster],
+      [peer, grant.code, 'gpu'],
+      JSON.stringify(over),
+    );
+    assert.match(result.reason, /would run the task on its CPU/);
+  }
   stays({ ...render, scopes: { [peer]: 'required' } }, 'GPU is optional');
-  stays({ ...render, durations: history(cpu) }, 'only CPU measurements');
-  stays({ ...render, durations: history(gpu) }, 'only GPU measurements');
-  const both = { ...render, local: { ...local, gpus: [card] } };
-  stays(both, 'local CPU history cannot stand in for local GPU history');
+  stays({ ...render, machines: [worker({}, [])] }, 'CPU-only worker');
+  stays(
+    { ...render, machines: [worker({ taskGrant: { ...grant, measuredRouting: undefined } })] },
+    'older worker',
+  );
+  stays({ ...render, costs: { [peer]: { ...link, successRate: 0.5 } } }, 'unreliable link');
+  assert.match(place({ ...render, machines: [] }).reason, /stays here and uses the CPU/);
+  const both = { ...render, local: gpuLocal };
+  stays(both, 'a free local GPU keeps the task without timings');
+  stays({ ...both, durations: history(cpu, gpu) }, 'local CPU history cannot stand in for local GPU history');
   assert.equal(place({ ...both, durations: history(gpu) }).peer, peer);
 });
 
@@ -235,14 +253,19 @@ test('a task that cannot run locally still uses the ordinary automatic route', (
 });
 
 test('a worker must support the measured route and still save time as connection setup progresses', () => {
+  const timed = { ...render, local: gpuLocal };
   stays(
-    { ...render, machines: [worker({ taskGrant: { ...grant, measuredRouting: undefined } })] },
+    {
+      ...timed,
+      durations: history(gpu),
+      machines: [worker({ taskGrant: { ...grant, measuredRouting: undefined } })],
+    },
     'older worker',
   );
-  const durations: Input['durations'] = { local: { [cpu]: range(14000, 15000) }, [peer]: { [gpu]: fast } };
-  assert.equal(place({ ...render, durations, connectingMs: 900 }).peer, peer);
+  const durations: Input['durations'] = { local: { [gpu]: range(14000, 15000) }, [peer]: { [gpu]: fast } };
+  assert.equal(place({ ...timed, durations, connectingMs: 900 }).peer, peer);
   for (const elapsed of [2500, 31000, NaN, -100])
-    stays({ ...render, durations, connectingMs: elapsed }, 'setup overrun or unreliable clock');
+    stays({ ...timed, durations, connectingMs: elapsed }, 'setup overrun or unreliable clock');
 });
 
 test('explicit local, CPU, system Python and device instructions survive both routing paths', () => {
