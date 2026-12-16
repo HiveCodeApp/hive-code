@@ -5,8 +5,8 @@ Some work needs an API key, a token or a password. Don't paste it into the chat.
 ## Try it
 
 1. Open the demo and send `/key`. The thread waits for you, as it does for an approval.
-2. Type anything into the private window and allow the request. Nothing runs.
-3. Send `/key file` to see a request to write an env file. No file changes.
+2. Select **Review keys**, type anything into the private window and select **Run with key**. Nothing runs.
+3. Send `/key file` to see a request to write an env file. **Decline** refuses it. No file changes.
 
 In live work, tell a Codex or Claude agent what needs a key. Hive tells it how to ask, but the model decides whether to. If it asks for a key in the chat, tell it to use Hive's private key request.
 
@@ -29,12 +29,12 @@ Only the agent doing the work can ask. Reviewers, other read-only agents and wor
 
 A key you use once stays in the memory of the Hive service until its command ends. It is not written to the conversation, the project database, a [backup](backup.md), receipts or logs. Hive records the names of the keys and your decision.
 
-If you choose to save a key, Hive encrypts it for this project in its private state folder. Hive lists saved keys by name and never shows their values again. You can replace or forget one. Backups leave saved keys out.
+If you tick **Save for this project**, Hive encrypts the key for this project in its private state folder. Saved keys are listed by name in **Settings → Project context**, where you can forget one. Their values are never shown again. To change one, select **Replace** the next time an agent asks for it. Backups leave saved keys out.
 
 How well a saved key is protected depends on the host:
 
-- **Desktop sign-in.** The encryption key is sealed by the operating system for your account.
-- **Private file.** Without that, the encryption key sits in another file that only your account can open. This protects a copied project file. It does not protect against a program running as you, or someone who copies the whole state folder.
+- **Desktop sign-in.** In the Windows app, the operating system seals the encryption key for your account.
+- **Private file.** Everywhere else, such as Linux or an always-on host, the encryption key sits in another file that only your account can open. This protects a copied project file. It does not protect against a program running as you, or someone who copies the whole state folder.
 
 A key in an env file is plain text, as the programs that read it expect. The file is readable only by your account, but an agent working in that folder can open it. Prefer a command when both would work.
 
