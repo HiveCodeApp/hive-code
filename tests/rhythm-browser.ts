@@ -1,8 +1,52 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { rhythmTask } from '../apps/web/src/rush/rhythm/task.ts';
+import { rhythmRequest } from '../packages/contracts/src/rhythm.ts';
+import type { Adapter } from '../packages/core/src/demo.ts';
+
+// Deliberately hold the simulated turn across a reload. Only this provider
+// writes the two files, in the disposable home for this test process.
+export function rhythmAgent(home: string) {
+  let finish!: (bytes: Buffer) => void;
+  const done = new Promise<Buffer>((resolve) => {
+    finish = resolve;
+  });
+  const simulate: Adapter = async ({ prompt, emit, signal }) => {
+    const id = rhythmRequest(prompt);
+    if (!id) throw Error('Expected the local rhythm request');
+    emit({ type: 'text', text: 'Preparing the test track.' });
+    const file = await Promise.race([
+      done,
+      new Promise<never>((_, reject) => signal.addEventListener('abort', reject, { once: true })),
+    ]);
+    const folder = join(home, 'Downloads', 'Hive Rhythm', id);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'song.webm'), file);
+    await writeFile(
+      join(folder, 'song.rhythm.json'),
+      JSON.stringify({
+        format: 'hive-rhythm-v1',
+        title: 'Orbit Mix',
+        bpm: 120,
+        notes: [
+          [500, 'L', 1, 1500],
+          [500, 'R', 2],
+          [1000, 'U', 2],
+          [1800, 'D', 2],
+          [2500, 'R', 1, 1000],
+          [3000, 'L', 2],
+          [4100, 'D', 1, 1000],
+          [4650, 'U', 2],
+        ],
+      }),
+    );
+    emit({ type: 'text', text: ' The local map is complete.' });
+  };
+  return { simulate, finish, home };
+}
 
 // A six-second, two-beat-per-second local movie. No camera, microphone,
 // provider invocation, remote request, recording fixture or codec install.
@@ -60,7 +104,11 @@ async function movie(page: Page) {
   return { name: 'Orbit.webm', mimeType: 'video/webm', buffer: Buffer.from(base64, 'base64') };
 }
 
-export async function checkRhythm(page: Page, meter: () => Promise<{ peak: number }>) {
+export async function checkRhythm(
+  page: Page,
+  meter: () => Promise<{ peak: number }>,
+  agent: ReturnType<typeof rhythmAgent>,
+) {
   const dialog = page.getByRole('dialog', { name: 'Agent Arcade' });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const game = dialog.locator('.rr');
@@ -303,10 +351,14 @@ export async function checkRhythm(page: Page, meter: () => Promise<{ peak: numbe
   await capture('agent');
   const link = 'https://media.example.org/song.mp4';
   await url.fill(link);
+  const proposed = await instructions.inputValue();
+  const key = rhythmRequest(proposed);
+  assert.ok(key);
+  assert.equal(proposed, rhythmTask(link, key));
   await button('Open draft').click();
   await dialog.waitFor({ state: 'detached' });
   const message = page.getByLabel('Message', { exact: true });
-  assert.equal(await message.inputValue(), rhythmTask(link));
+  assert.equal(await message.inputValue(), proposed);
   await message.fill('Keep this draft intact');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await button('Open Agent Arcade').click();
@@ -327,11 +379,135 @@ export async function checkRhythm(page: Page, meter: () => Promise<{ peak: numbe
     await instructions.evaluate((el: HTMLTextAreaElement) =>
       el.value.slice(el.selectionStart, el.selectionEnd),
     ),
-    rhythmTask(link),
+    rhythmTask(link, rhythmRequest(await instructions.inputValue())),
   );
   assert.equal(await game.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
   await button('Close game').click();
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await message.inputValue(), 'Keep this draft intact');
   assert.deepEqual(sent, []);
+
+  // Review and send explicitly. No file selection or assistant-supplied
+  // link is needed, even with the arcade closed and a fresh owner document.
+  process.env.HOME = process.env.USERPROFILE = agent.home;
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await message.fill(proposed);
+  await button('Send').click();
+  await page.waitForFunction((id) => !!localStorage.getItem('arcade.rhythm.import.' + id), key);
+  await page.reload();
+  await button('Open Agent Arcade').waitFor();
+  agent.finish(video.buffer);
+  await page.locator('.chat-notice').filter({ hasText: 'Orbit Mix is ready' }).waitFor();
+  assert.equal(await page.evaluate((id) => localStorage.getItem('arcade.rhythm.import.' + id), key), null);
+  await button('Dismiss song notice').click();
+  await button('Open Agent Arcade').click();
+  await open();
+  await button('My videos').click();
+  await button('Orbit Mix').waitFor();
+  assert.equal(await game.locator('.rr-collection .rr-row').count(), 1);
+  await button('Normal').click();
+  await button('Start song').click();
+  await phase('playing');
+  await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>('.rr-video')!.paused);
+  await media.evaluate((el: HTMLVideoElement) => el.pause());
+  const seek = async (time: number) => {
+    await media.evaluate(async (el: HTMLVideoElement, t) => {
+      el.currentTime = t;
+      await new Promise((resolve) => el.addEventListener('seeked', resolve, { once: true }));
+    }, time);
+  };
+  const rating = (name: string) => game.locator('.rr-feedback[data-rating="' + name + '"]').waitFor();
+  // Sample the actual colored arrow path, both before the key event and after
+  // the board has advanced. A burst over a centered pad cannot pass this.
+  const ink = await game.locator('.rr-board canvas').evaluateHandle((canvas: HTMLCanvasElement) => {
+    const ctx = canvas.getContext('2d')!;
+    const fill = ctx.fill.bind(ctx);
+    const positions = new Map<string, number>();
+    ctx.fill = function (path?: Path2D | CanvasFillRule, rule?: CanvasFillRule) {
+      if (path instanceof Path2D) {
+        const transform = ctx.getTransform();
+        positions.set(String(ctx.fillStyle), transform.f);
+        fill(path, rule);
+      } else fill(path);
+    };
+    return positions;
+  });
+  async function painted(color: string) {
+    return ink.evaluate(async (positions, key) => {
+      positions.clear();
+      for (let i = 0; i < 6 && !positions.has(key); i++) await new Promise(requestAnimationFrame);
+      return positions.get(key);
+    }, color);
+  }
+  await seek(0.36);
+  const early = await painted('#be95ff');
+  assert.ok(early);
+  await page.keyboard.down('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await rating('Good');
+  await game.getByText('140 ms early', { exact: true }).waitFor();
+  await seek(0.43);
+  assert.equal(await painted('#be95ff'), early);
+  await capture('early');
+  await seek(0.96);
+  const perfect = await painted('#46e7ce');
+  assert.ok(perfect);
+  await page.keyboard.press('ArrowUp');
+  await rating('Perfect');
+  await seek(1.05);
+  assert.equal(await painted('#46e7ce'), perfect);
+  await capture('hold');
+  await seek(1.94);
+  const late = await painted('#ffcd4a');
+  assert.ok(late && late > perfect && perfect > early);
+  await page.keyboard.press('ArrowDown');
+  await rating('Good');
+  await game.getByText('140 ms late', { exact: true }).waitFor();
+  await seek(1.98);
+  assert.equal(await painted('#ffcd4a'), late);
+  await capture('late');
+  await seek(2.01);
+  await page.keyboard.up('ArrowLeft');
+  await rating('Held');
+  assert.equal(await score.innerText(), '2,500');
+  await seek(2.5);
+  await page.keyboard.down('ArrowRight');
+  await seek(2.83);
+  await page.keyboard.up('ArrowRight');
+  await rating('Dropped');
+  await seek(3);
+  await page.keyboard.press('ArrowLeft');
+
+  const touch = await page.context().newCDPSession(page);
+  async function finger(name: string, id: number) {
+    const rect = (await button(name + ' arrow').boundingBox())!;
+    return { id, x: rect.x + rect.width / 2, y: rect.y + rect.height * 0.65 };
+  }
+  const down = await finger('Down', 1);
+  const up = await finger('Up', 2);
+  await seek(4.1);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [down] });
+  await seek(4.65);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [down, up] });
+  await capture('touch-hold');
+  await seek(5.15);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await rating('Held');
+  assert.equal(await score.innerText(), '5,500');
+  await media.evaluate((el: HTMLVideoElement) => el.play());
+  await phase('results');
+  // The phase changes before the results card has entered the board.
+  const misses = game.locator('.rr-counts span:last-child b');
+  await misses.waitFor({ state: 'visible' });
+  assert.equal(await misses.innerText(), '1');
+  assert.equal(await game.locator('.rr-totals strong').last().innerText(), '0');
+  await button('Close game').click();
+  await page.reload();
+  await button('Open Agent Arcade').click();
+  await open();
+  await button('My videos').click();
+  await button('Orbit Mix').waitFor();
+  assert.equal(await game.locator('.rr-collection .rr-row').count(), 1);
+  assert.deepEqual(sent, ['POST']);
 }

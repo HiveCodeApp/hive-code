@@ -1,15 +1,21 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
+import { demo } from '../packages/core/src/demo.ts';
 import { serve } from '../apps/server/src/server.ts';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { restoreThread } from '../apps/desktop/src/updateWindow.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
+import { reviewShots } from './review-shot.ts';
 
+const shot = reviewShots(process.env.HIVE_TIMELINE_SHOTS);
 const browser = await chromium.launch({ args: ['--disable-gpu'] });
 try {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-timeline-'));
+  const progress = new EventEmitter();
+  const simulate = demo();
   const start = () =>
     serve({
       cwd,
@@ -17,6 +23,15 @@ try {
       port: 0,
       limit: 1,
       available: ['demo'],
+      simulation: async (input) => {
+        if (!input.prompt.startsWith('Layout example')) return simulate(input);
+        const { emit, signal } = input;
+        emit({ type: 'status', text: 'Preparing isolated workspace.' });
+        await once(progress, 'read', { signal });
+        emit({ type: 'status', text: 'Tool: Read example.md' });
+        await once(progress, 'finish', { signal });
+        emit({ type: 'text', text: 'Finished reading.' });
+      },
       sampleHost: () => syntheticSample({ cpuPercent: 10 }),
     });
   let app = await start();
@@ -55,9 +70,48 @@ try {
       { length: 30 },
       (_, i) => 'Layout example ' + (i + 1) + ': keep this conversation readable.',
     ).join('\n\n');
+    const frames = await page.evaluateHandle(() => {
+      const heights: number[] = [];
+      document.addEventListener('transitionrun', (event) => {
+        const el = event.target;
+        if (!(el instanceof HTMLElement) || !el.matches('.chat-activity') || event.propertyName !== 'height')
+          return;
+        for (const animation of el.getAnimations()) animation.currentTime = 85;
+        heights.push(el.getBoundingClientRect().height);
+      });
+      return heights;
+    });
     await input.fill(story);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const activity = page.locator('.timeline .chat-activity');
+    const thinking = activity.getByText('Thinking…');
+    await thinking.waitFor();
+    await activity.locator('.mark').waitFor();
+    await activity.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const height = (await activity.boundingBox())!.height;
+    assert.equal(await page.getByText('Preparing isolated workspace.').count(), 0);
+    assert.ok(
+      await thinking.evaluate((el) => {
+        const sweep = el.getAnimations().find((a) => a instanceof CSSAnimation)!;
+        sweep.currentTime = 0;
+        const start = getComputedStyle(el).backgroundPosition;
+        sweep.currentTime = Number(sweep.effect!.getTiming().duration) / 2;
+        return (
+          start !== getComputedStyle(el).backgroundPosition && getComputedStyle(el).backgroundClip === 'text'
+        );
+      }),
+    );
+    await activity.screenshot({ path: join(tmpdir(), 'hive-thinking.png') });
+    progress.emit('read');
+    await activity.getByText('Working…').waitFor();
+    await thinking.waitFor({ state: 'hidden' });
+    await page.getByText('1 file read').waitFor();
+    progress.emit('finish');
     await page.locator('nav .chosen [aria-label="Done"]').waitFor();
+    await activity.waitFor({ state: 'hidden' });
+    const sizes = await frames.jsonValue();
+    assert.equal(sizes.length, 2);
+    assert.ok(sizes.every((size) => size > 0 && size < height));
     const log = page.locator('.log');
     await page.evaluate(() => document.fonts.ready);
 
@@ -140,9 +194,13 @@ try {
     assert.deepEqual(app.threads()[0].messages.slice(0, before.length), before);
     let checkingAccounts = true;
     let recovery = true;
+    let updating = true;
     await page.route('**/api/state', async (route) => {
       const response = await route.fetch();
       const snapshot = await response.json();
+      // Keep dispatch paused on the host while exercising each startup
+      // state. The update hold takes precedence over the load countdown.
+      if (!updating) delete snapshot.service.update;
       if (recovery)
         snapshot.threads[0].reason = 'recovering from pressure: 2 of 4 clear samples over 5s of 20s';
       await route.fulfill({ json: { ...snapshot, checkingAccounts: !recovery && checkingAccounts } });
@@ -152,6 +210,11 @@ try {
     // notice as the countdown, separate from a later queued follow-up.
     await page.goto(app.origin + '#' + id);
     const notice = page.locator('.queue-status');
+    await notice.getByText('Hive will start queued work after the update.').waitFor();
+    assert.ok(await notice.getByRole('button', { name: 'Start now' }).isDisabled());
+    assert.equal(await notice.getByRole('button', { name: 'Start anyway' }).count(), 0);
+    updating = false;
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await notice.getByText('Load is back to normal. Starting in about 15s.').waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.getByText('Resuming after update', { exact: true }).count(), 1);
@@ -183,10 +246,7 @@ try {
         );
       });
       assert.ok(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth));
-      await page.screenshot({
-        path: join(tmpdir(), 'hive-resume-' + width + '.png'),
-        animations: 'disabled',
-      });
+      await shot('hive-resume-' + width, page);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     recovery = false;
@@ -201,7 +261,7 @@ try {
     assert.equal(await log.getByText('/approval finish my task', { exact: true }).count(), 1);
     assert.deepEqual(await log.locator('.queued-text').allTextContents(), ['Follow up later']);
     assert.equal(await page.locator('.bottom').evaluate((el) => el.hasAttribute('inert')), true);
-    await page.screenshot({ path: join(tmpdir(), 'hive-timeline-restoring.png') });
+    await shot('hive-timeline-restoring', page);
     const midCollapse = await page.evaluateHandle(() => {
       const frames: number[] = [];
       document.addEventListener('transitionrun', (event) => {

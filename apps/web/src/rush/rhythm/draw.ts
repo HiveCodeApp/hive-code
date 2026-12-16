@@ -1,5 +1,5 @@
 import { beat, type Lane } from './songs.ts';
-import type { RhythmRun } from './run.ts';
+import { windowSeconds, type RhythmRun } from './run.ts';
 
 const colors = ['#ff746c', '#ffcd4a', '#46e7ce', '#be95ff'];
 const dark = ['#ce395c', '#eb8818', '#119bb0', '#8254e4'];
@@ -44,9 +44,11 @@ export function draw(canvas: HTMLCanvasElement, run: RhythmRun, motion: boolean)
   c.clearRect(0, 0, width, height);
   const column = width / 4;
   const size = Math.min(column * 0.77, height * 0.145);
-  const line = height - size * 0.96;
   const pulse = beat(run.song);
   const travel = Math.min(2.05, Math.max(1.38, pulse * 3.45));
+  // Reserve space for the full late window and an independent label per lane.
+  const label = Math.max(10, Math.min(17, column * 0.18, height * 0.035));
+  const line = (height - size * 0.62 - 1.9 * label) / (1 + windowSeconds / travel);
   const yAt = (t: number) => line * (1 - (t - run.time) / travel);
   const center = (lane: number) => (lane + 0.5) * column;
   const pulseTime = run.time - (run.song.id === 'video' ? run.song.first : 0);
@@ -70,17 +72,19 @@ export function draw(canvas: HTMLCanvasElement, run: RhythmRun, motion: boolean)
     c.fillRect(0, y, 6, 2);
     c.fillRect(width - 6, y, 6, 2);
   }
-  const flash = run.feedback;
-  const age = flash ? run.time - flash.time : Infinity;
   c.fillStyle = '#fff2bb';
   c.globalAlpha = 0.38 + kick * 0.4;
   c.fillRect(0, line - 1, width, 2.5);
   c.globalAlpha = 1;
   for (let i = 0; i < 4; i++) {
     const x = center(i);
-    const lit = flash?.lane === i ? alpha(1 - age / 0.24) : 0;
-    const hit = lit && flash?.rating !== 'Miss' && flash?.rating !== 'Offbeat';
-    const color = lit && !hit ? '#ff4662' : colors[i];
+    const lane = i as Lane;
+    const flash = run.flashes.findLast((f) => f.lane === lane);
+    const age = flash ? run.time - flash.time : Infinity;
+    const hold = run.holds.get(lane);
+    const lit = hold?.pressed ? 1 : alpha(1 - age / 0.24);
+    const missed = flash && ['Miss', 'Offbeat', 'Dropped'].includes(flash.rating);
+    const color = missed ? '#ff7585' : colors[i];
     const r = size * 0.62;
     const gradient = c.createLinearGradient(0, line - 2.5 * r, 0, height);
     gradient.addColorStop(0, color + '00');
@@ -102,27 +106,30 @@ export function draw(canvas: HTMLCanvasElement, run: RhythmRun, motion: boolean)
       c.fill();
       c.globalAlpha = 1;
     }
-    glyph(c, x, line, size * 0.9, i, !hit);
+    glyph(c, x, line, size * 0.9, i, true);
+    if (hold) ribbon(c, lane, x, line, yAt(hold.end), size, hold.pressed);
+    const message = hold && (!hold.pressed || age > 0.35) ? (hold.pressed ? 'HOLD' : 'PRESS') : flash?.rating;
+    if (message) {
+      c.save();
+      c.globalAlpha = hold || !motion ? 1 : alpha((0.62 - age) / 0.19);
+      c.font = '900 ' + label + 'px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.fillStyle = missed ? '#ff8f99' : color;
+      c.fillText(message, x, height - label * 0.56, column - 5);
+      c.restore();
+    }
   }
 
-  // Render the past fraction of a beat as well, so a tap dissolves into
-  // the target and late misses drift off the bottom instead of popping out.
-  for (let i = Math.max(0, run.first - 4); i < run.notes.length; i++) {
+  for (let i = run.first; i < run.notes.length; i++) {
     const note = run.notes[i];
-    const { lane, rating, judgedAt } = note;
+    if (note.judgedAt !== undefined) continue;
+    const { lane } = note;
     const x = center(lane);
     const y = yAt(note.time);
     if (y < -size) break;
-    const since = judgedAt === undefined ? 0 : run.time - judgedAt;
-    if (rating && (since < 0 || !motion || since > 0.22)) continue;
-    if (y > height + size) continue;
-    if (rating && rating !== 'Miss') {
-      burst(c, lane, x, line, size, since / 0.22);
-      continue;
-    }
-    const fade = rating ? 1 - since / 0.22 : 1;
-    c.globalAlpha = fade * alpha((y + size / 2) / size);
-    if (motion && y < line) {
+    c.globalAlpha = alpha((y + size / 2) / size);
+    if (note.end !== undefined) ribbon(c, lane, x, y, yAt(note.end), size, false);
+    else if (motion && y < line) {
       const trail = c.createLinearGradient(0, y - size * 1.35, 0, y);
       trail.addColorStop(0, colors[lane] + '00');
       trail.addColorStop(1, colors[lane] + '75');
@@ -132,6 +139,68 @@ export function draw(canvas: HTMLCanvasElement, run: RhythmRun, motion: boolean)
     glyph(c, x, y, size, lane);
     c.globalAlpha = 1;
   }
+
+  // Freeze each hit in song space at contact, including off-center Perfects.
+  // Another key (or a later frame) must never relocate that arrow or its burst.
+  for (const { lane, rating, time, offset, tail } of run.flashes) {
+    const age = run.time - time;
+    if (age > 0.28) continue;
+    const x = center(lane);
+    const miss = rating === 'Miss';
+    const y = line * (1 + ((offset ?? 0) + (miss && motion ? age : 0)) / travel);
+    if (motion && tail !== undefined && (miss || rating === 'Dropped') && age < 0.18) {
+      c.globalAlpha = 1 - age / 0.18;
+      ribbon(c, lane, x, y, Math.min(y, yAt(tail)), size, false);
+      c.globalAlpha = 1;
+    }
+    if (offset !== undefined) {
+      c.globalAlpha = motion ? alpha((0.28 - age) / (miss ? 0.28 : 0.16)) : Number(age < 0.2);
+      glyph(c, x, y, size, lane);
+      c.globalAlpha = 1;
+    }
+    if (motion && !miss && (offset !== undefined || rating === 'Held'))
+      burst(c, lane, x, y, size, age / 0.28);
+  }
+}
+
+function ribbon(
+  c: CanvasRenderingContext2D,
+  lane: Lane,
+  x: number,
+  head: number,
+  tail: number,
+  size: number,
+  held: boolean,
+) {
+  const half = size * 0.22;
+  const top = Math.max(-size, tail);
+  c.save();
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.roundRect(x - half, top - half / 2, half * 2, head - top + half, half / 2);
+  c.strokeStyle = '#120f2d';
+  c.lineWidth = size * 0.12;
+  c.stroke();
+  c.strokeStyle = held ? '#ffffff' : '#fff4dc';
+  c.lineWidth = size * (held ? 0.07 : 0.04);
+  c.stroke();
+  c.fillStyle = held ? colors[lane] : dark[lane];
+  c.fill();
+  c.clip();
+  c.fillStyle = held ? '#ffffff85' : colors[lane];
+  c.fillRect(x - half * 0.76, top, half * 0.3, head - top + half);
+  const gap = size * 0.48;
+  c.strokeStyle = held ? '#ffffffb8' : colors[lane];
+  for (let y = tail + Math.max(1, Math.ceil(-tail / gap)) * gap; y < head; y += gap) {
+    c.beginPath();
+    c.moveTo(x - half, y - half * 0.55);
+    c.lineTo(x, y);
+    c.lineTo(x + half, y - half * 0.55);
+    c.stroke();
+  }
+  c.fillStyle = '#fff8de';
+  c.fillRect(x - half, tail - half / 4, half * 2, half / 2);
+  c.restore();
 }
 
 function burst(c: CanvasRenderingContext2D, lane: Lane, x: number, y: number, size: number, phase: number) {

@@ -3,10 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { chromium, type Locator } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
 import type { Command } from '../packages/contracts/src/index.ts';
 
 const secret = randomUUID();
-const app = await serve({ secret, cwd: tmpdir(), db: ':memory:', port: 0, limit: 1, available: ['demo'] });
+const app = await serve({
+  secret,
+  cwd: tmpdir(),
+  db: ':memory:',
+  port: 0,
+  limit: 1,
+  available: ['demo'],
+  sampleHost: () => syntheticSample(),
+});
 const browser = await chromium
   .launch({ args: ['--disable-gpu'], ignoreDefaultArgs: ['--hide-scrollbars'] })
   .catch(async (error) => {
@@ -166,17 +175,50 @@ try {
     const id = await create('More threads ' + i);
     await command({ kind: 'settle', id, settled: true });
   }
-  assert.equal(await settled.evaluate((el) => el.clientHeight), 5 * height + 4 * rowGap);
+  await nav.getByRole('button', { name: /^Settled 11$/i }).waitFor();
+  assert.equal(await settled.evaluate((el) => el.clientHeight), 11 * height + 10 * rowGap);
   await row(b).scrollIntoViewIfNeeded();
   await drop(a, b, true);
   await settled.locator(`[data-thread-id="${a}"]`).waitFor();
-  assert.ok(
-    await settled.evaluate(
-      (list) =>
-        list.scrollTop > 0 &&
-        list.lastElementChild!.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1,
-    ),
+  const more = nav.getByRole('button', { name: 'Load more' });
+  assert.equal(await more.count(), 0);
+  for (let i = 0; i < 3; i++) {
+    const id = await create('Recent ' + i);
+    await command({ kind: 'settle', id, settled: true });
+  }
+  await nav.getByRole('button', { name: /^Settled 15$/i }).waitFor();
+  assert.equal(await settled.locator('.thread-row').count(), 12);
+  assert.equal(await row(b).count(), 0);
+  await search.fill('Sidebar second');
+  await row(b).waitFor();
+  await search.clear();
+  // Search restores the saved collapse preference from before the drag.
+  await nav.locator('.settled-label button[aria-expanded="false"]').click();
+  await more.waitFor();
+  await page.setViewportSize({ width: 1280, height: 540 });
+  await settled.locator('.thread-row').first().hover();
+  await page.mouse.wheel(0, 800);
+  await page.waitForFunction(() => document.querySelector('nav')!.scrollTop > 0);
+  assert.equal(await nav.evaluate((el) => getComputedStyle(el).scrollbarWidth), 'none');
+  assert.equal(await settled.evaluate((el) => el.scrollHeight - el.clientHeight), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await more.click();
+  await row(a).waitFor();
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .some(
+        (animation) =>
+          animation instanceof CSSAnimation &&
+          animation.animationName === 'thread-reveal' &&
+          Number(animation.currentTime) > 0 &&
+          animation.playState === 'running',
+      ),
   );
+  await more.waitFor({ state: 'detached' });
+  assert.equal(await settled.locator('.thread-row').count(), 15);
+  await row(a).scrollIntoViewIfNeeded();
+  assert.equal(await settled.evaluate((el) => el.scrollTop), 0);
   assert.deepEqual(errors, []);
   console.log('Thread drag checks passed');
 } finally {

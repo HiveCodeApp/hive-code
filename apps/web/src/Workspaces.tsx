@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { ViewTransition, startTransition, useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, Folder, GitFork, Pin, PinOff, RefreshCw, Trash2 } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index.ts';
@@ -96,7 +97,7 @@ function WorkspacePath({ path }: { path: string }) {
   );
 }
 
-export function WorkspaceManager({ threads }: { threads: Thread[] }) {
+export function WorkspaceManager({ threads, readOnly }: { threads: Thread[]; readOnly?: boolean }) {
   const [state, setState] = useState<WorkspaceState>();
   const [preview, setPreview] = useState<{ id: string; updated?: number }>();
   const [busy, setBusy] = useState(false);
@@ -119,17 +120,18 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
     else change();
   }
   function configure(value: Partial<CleanupPolicy>) {
-    if (!state || busy) return;
+    if (!state || busy || readOnly) return;
     const previous = { auto: state.auto, days: state.days };
     void run({ kind: 'retention', previous, value: { ...previous, ...value } });
   }
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   async function run(action: Action, signal?: AbortSignal) {
+    if (readOnly && action.kind !== 'list') return;
     setPreview(undefined);
     setBusy(true);
     setError('');
     try {
-      const result = await fetch('/api/workspaces', {
+      const result = await fetch(apiPath('/api/workspaces'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(action),
@@ -186,7 +188,7 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
                 type="checkbox"
                 role="switch"
                 aria-checked={state.auto}
-                disabled={state.unavailable}
+                disabled={readOnly || state.unavailable}
                 checked={state.auto}
                 onChange={(e) => configure({ auto: e.target.checked })}
               />
@@ -195,7 +197,7 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
             <Dropdown
               aria-label="Inactivity period"
               value={String(state.days)}
-              disabled={busy || state.unavailable}
+              disabled={readOnly || busy || state.unavailable}
               options={retentionDays.map((days) => ({
                 value: String(days),
                 label: 'After ' + days + ' days',
@@ -247,6 +249,7 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
                       <button
                         data-tip={item.pin ? 'Unpin workspace' : 'Pin workspace'}
                         aria-label={item.pin ? 'Unpin workspace' : 'Pin workspace'}
+                        disabled={readOnly}
                         aria-pressed={item.pin}
                         onClick={() => void run({ kind: 'pin', id: item.id, value: !item.pin })}
                       >
@@ -281,13 +284,17 @@ export function WorkspaceManager({ threads }: { threads: Thread[] }) {
                           <button onClick={() => setPreview(undefined)}>Cancel</button>
                           <button
                             className="workspace-delete"
+                            disabled={readOnly}
                             onClick={() => void run({ kind: 'clean', id: item.id })}
                           >
                             <Trash2 size={13} /> Confirm cleanup
                           </button>
                         </>
                       ) : (
-                        <button onClick={() => void run({ kind: 'inspect', id: item.id })}>
+                        <button
+                          disabled={readOnly}
+                          onClick={() => void run({ kind: 'inspect', id: item.id })}
+                        >
                           Preview cleanup
                         </button>
                       )}

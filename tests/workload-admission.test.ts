@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { setImmediate as settle } from 'node:timers/promises';
 import { command, type Command } from '../packages/contracts/src/index.ts';
+import { threadCode } from '../packages/contracts/src/coordination.ts';
 import type { AdapterInput } from '../packages/core/src/demo.ts';
 import { Engine } from '../packages/core/src/engine.ts';
 
@@ -12,7 +13,7 @@ const GiB = 1024 ** 3;
 
 // Synthetic host and held adapters. Aborting a turn requests teardown, but the
 // adapter remains live until the fixture confirms it has actually exited.
-function harness(ctx: TestContext) {
+function harness(ctx: TestContext, coordination = false) {
   const limits = { heavy: 1, total: 8 };
   const turns: { input: AdapterInput; release: () => void }[] = [];
   const engine = new Engine({
@@ -20,6 +21,7 @@ function harness(ctx: TestContext) {
     cwd: tmpdir(),
     available: ['codex', 'claude', 'demo'],
     autoTitles: () => false,
+    coordination: () => coordination,
     parallelShared: () => true,
     permission: () => 'ask',
     workspace: async (id) => join(tmpdir(), id),
@@ -81,6 +83,37 @@ function harness(ctx: TestContext) {
     },
   };
 }
+
+test('a cross-checkout wait continuation still needs its original heavy slot', async (ctx) => {
+  const h = harness(ctx, true);
+  const peer = h.create('Read the docs');
+  const id = h.cmd({
+    kind: 'create',
+    provider: 'codex',
+    model: 'builder',
+    prompt: 'Run the unit tests',
+    isolated: true,
+  });
+  await h.tick();
+  const { input, release } = h.turn(id);
+  const intent = h.thread(id).lastCompute!.intent;
+  assert.equal(h.engine.heavyCount, 1);
+  input.emit({ type: 'text', text: 'HIVE_WAIT: ' + threadCode(peer) });
+  release();
+  await settle();
+  h.limits.heavy = 0;
+  await h.tick();
+  assert.match(h.thread(id).reason!, /heavy/);
+  assert.equal(h.thread(id).waitFor, undefined);
+  assert.deepEqual(h.engine.snapshotThreads().find((t) => t.id === id)!.queue[0].displayIntent, intent);
+  assert.equal(h.turns.length, 2);
+  h.limits.heavy = 1;
+  await h.tick();
+  assert.equal(h.thread(peer).status, 'running');
+  assert.equal(h.thread(id).status, 'running');
+  assert.equal(h.engine.heavyCount, 1);
+  assert.deepEqual(h.thread(id).lastCompute!.intent, intent);
+});
 
 test('build and test slots stay bounded while reasoning still obeys total capacity', async (ctx) => {
   const h = harness(ctx);

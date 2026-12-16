@@ -46,7 +46,21 @@ header .theme-switch {
   padding-top: 68px;
 }
 .desktop-frame {
-  --controls: calc(100vw - env(titlebar-area-width, calc(100vw - 146px)) + 9px);
+  --controls: 144px;
+  --controls-height: 48px;
+}
+#window-caption {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: var(--controls);
+  height: var(--controls-height);
+  z-index: 2147483647;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+:fullscreen #window-caption {
+  display: none;
 }
 .desktop-frame :is(.setup-bar, .brand, header) {
   app-region: drag;
@@ -58,7 +72,7 @@ header .theme-switch {
   -webkit-app-region: no-drag;
 }
 .desktop-frame :is(.setup-bar, header) {
-  padding-right: max(150px, var(--controls));
+  padding-right: calc(var(--controls) + 10px);
   height: 48px;
 }
 .desktop-frame header {
@@ -101,11 +115,6 @@ header .theme-switch {
   }
   .desktop-frame .thread-tools {
     margin-top: 14px;
-  }
-}
-@media (max-width: 680px) {
-  .desktop-frame :is(.setup-bar, header) {
-    padding-right: 8px;
   }
 }
 :root[data-theme='dark'] {
@@ -206,7 +215,10 @@ header .theme-switch {
   color: #e9b954;
 }
 [data-theme='dark'] .provider-icon.codex {
-  color: white;
+  color: #80dfc7;
+}
+[data-theme='dark'] .provider-icon.claude {
+  color: #ccb1ff;
 }
 [data-theme='dark'] .model-row[data-expanded='true'] .pick-account > svg,
 [data-theme='dark'] .model-accounts button > svg {

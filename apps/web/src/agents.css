@@ -235,13 +235,6 @@
 .agent-scroll .timeline {
   padding-bottom: 48px;
 }
-.agent-working {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
 @container (max-width: 780px) {
   .agent-button {
     padding: 5px;

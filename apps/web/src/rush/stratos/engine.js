@@ -1,3 +1,4 @@
+import { releaseAimLock, requestAimLock } from '../pointer';
 import { config, Game, clamp } from './simulation.js';
 import { createRenderer } from './renderer.js';
 import { Synth } from './sound.js';
@@ -44,7 +45,7 @@ export function createEngine(surface, scope, viewport, face) {
       heldPointer = null;
     }
     locked = false;
-    if (hasLock()) document.exitPointerLock?.();
+    if (renderer) releaseAimLock(renderer.game);
   }
   function detach() {
     window.cancelAnimationFrame(raf);
@@ -64,6 +65,7 @@ export function createEngine(surface, scope, viewport, face) {
   function pause(reason) {
     if (!running()) return;
     state = 'paused';
+    renderer.game.style.cursor = 'auto';
     epoch++;
     detach();
     game.down = game.contact = false;
@@ -101,45 +103,19 @@ export function createEngine(surface, scope, viewport, face) {
     if (direct) return setInput('Direct aim');
     setInput('Capturing mouse');
     if (hasLock()) return onLockChange();
-    function failed() {
-      if (request === epoch && !hasLock()) pause('capture');
-    }
-    async function acquire(raw) {
-      let precise = false;
+    const current = () => request === epoch && running() && !replaying && !direct;
+    async function acquire() {
       try {
-        const result = raw
-          ? canvas.requestPointerLock({ unadjustedMovement: true })
-          : canvas.requestPointerLock();
-        if (result?.then) {
-          precise = raw;
-          await result;
-        } else {
-          // Event-only implementations can still grant a request after we pause.
-          await new Promise((resolve) => {
-            const done = () => {
-              document.removeEventListener('pointerlockchange', done);
-              document.removeEventListener('pointerlockerror', done);
-              resolve();
-            };
-            document.addEventListener('pointerlockchange', done);
-            document.addEventListener('pointerlockerror', done);
-          });
-        }
-      } catch (e) {
-        if (request !== epoch) return;
-        if (raw && e?.name !== 'SecurityError') return acquire(false);
-        throw e;
+        const precise = await requestAimLock(canvas, current);
+        if (!current()) return;
+        if (!hasLock()) return pause('capture');
+        locked = true;
+        setInput(precise ? 'Raw mouse input' : 'Pointer lock');
+      } catch {
+        if (current()) pause('capture');
       }
-      if (request !== epoch) {
-        if ((!running() || replaying || direct) && scope.pointerLockElement === canvas)
-          document.exitPointerLock();
-        return;
-      }
-      if (!hasLock()) return failed();
-      locked = true;
-      setInput(precise ? 'Raw mouse input' : 'Pointer lock');
     }
-    acquire(true).catch(failed);
+    void acquire();
   }
   function local(e) {
     const rect = renderer.game.getBoundingClientRect();
@@ -243,7 +219,7 @@ export function createEngine(surface, scope, viewport, face) {
     if (!running() || renderer.loading || game.done) return;
     if (direct) aimAt(p);
     heldPointer = e.pointerId;
-    if (direct)
+    if (direct && e.pointerType !== 'mouse')
       try {
         renderer.game.setPointerCapture(e.pointerId);
       } catch {}
@@ -315,11 +291,15 @@ export function createEngine(surface, scope, viewport, face) {
     const canvas = renderer.game;
     listen(canvas, 'pointerdown', down);
     listen(canvas, 'pointermove', move);
+    listen(canvas, 'pointerleave', up);
     listen(window, 'pointerup', up, true);
     listen(window, 'pointercancel', up, true);
     listen(window, 'mousemove', turn, true);
     listen(surface, 'keydown', key, true);
+    if (!replaying && !game.c.direct) listen(canvas, 'blur', pause);
+    listen(window, 'hive-backgrounding', pause);
     listen(window, 'blur', pause);
+    listen(window, 'pagehide', pause);
     listen(document, 'visibilitychange', () => {
       if (document.hidden) pause();
     });

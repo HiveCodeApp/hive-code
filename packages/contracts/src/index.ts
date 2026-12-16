@@ -1,8 +1,10 @@
 import { changeSchedule, timing, validTiming, type ScheduleTiming } from './scheduling.ts';
 import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.ts';
 import { z } from 'zod';
+import { subscriptionOrder } from './account-drainage.ts';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
+import type { SecretRequest } from './secrets.ts';
 import { profileRef, type Recall, type PersonalPolicy, type ProfileCard } from './personal.ts';
 
 export const threadTitle = z
@@ -96,6 +98,8 @@ export const command = z.discriminatedUnion('kind', [
       model,
       effort,
       accountId: id.optional(),
+      // Only an automatic new chat may ask for the reviewed subscription order.
+      drainOrder: subscriptionOrder.optional(),
       reviewAccountId: id.optional(),
       ...team,
       prompt,
@@ -140,6 +144,7 @@ export const command = z.discriminatedUnion('kind', [
     mode: z.enum(['queue', 'steer']),
   }),
   z.strictObject({ kind: z.literal('steerQueued'), id, item: id, turn: id }),
+  z.strictObject({ kind: z.literal('steerWaiting'), id, item: id, waitFor: id }),
   z.object({ kind: z.literal('decide'), id, approval: id, accept: z.boolean() }),
   z.strictObject({ kind: z.literal('sleepUntilReset'), id, item: id, at: time }),
   z.object({ kind: z.literal('sleep'), id, at: time.optional() }),
@@ -177,6 +182,8 @@ export type AgentActivity = {
 };
 export type Message = {
   verdict?: true;
+  /** On the line about a move: marks of the work the chat arrived with. */
+  took?: string[];
   attachments?: Attachment[];
   agent?: AgentActivity & { turn: string };
   provider?: Provider;
@@ -189,7 +196,9 @@ export type Message = {
 };
 export type PrerequisiteReport = { slot: number; text: string };
 export type Work = {
-  // Snapshot-only prediction for a queued prompt whose display text was masked.
+  // Scoped to this fresh request. Never inherited by a follow-up or checkpoint.
+  drainOrder?: string[];
+  // Snapshot-only prediction for masked prompts and automatic continuations.
   displayIntent?: ComputeAssignment['intent'];
   recall?: Recall;
   // Set only by the scheduler. Never inferred from user or provider text.
@@ -218,6 +227,9 @@ export type Work = {
   // Queued by Hive when the thread this one waited for finished. The chat
   // shows this line. The prompt itself is never displayed as a user message.
   wake?: string;
+  // A user-selected follow-up takes the place of the automatic wake. Resume
+  // the same agent, including on retry, without starting a second team.
+  steerAfterWait?: true;
   // Only a first turn rejected before session creation may retry the same notes.
   quotaRetry?: {
     accountId?: string;
@@ -233,6 +245,8 @@ export type Work = {
     pendingApproval: boolean;
     accountId?: string;
     provider: Provider;
+    /** It began on another computer. No session and no process came along. */
+    moved?: true;
   };
 };
 export type Thread = {
@@ -275,7 +289,15 @@ export type Thread = {
   id: string;
   title: string;
   contextPending?: true;
-  scratchHistory?: { accountId: string; provider: Provider; count: number };
+  scratchHistory?: {
+    accountId?: string;
+    provider: Provider;
+    count: number;
+    /** It came from another computer, with every message. */
+    computer?: true;
+  };
+  // Legacy marker. Earlier accounts’ messages must never be forwarded.
+  drainHistory?: { accountId: string; provider: Provider; count: number };
   provider: Provider;
   model?: string;
   // The reasoning level the owner chose for the lead. Sent to the provider with
@@ -340,6 +362,8 @@ export type Thread = {
   queue: Work[];
   active?: Work & { compacting?: true; startedAt: number; permission?: 'auto' | 'ask' };
   approval?: { id: string; text: string };
+  // Keys an agent asked for, while `status` is `approval`. Names and reasons only.
+  secretRequest?: SecretRequest;
   canSteer?: boolean;
   reason?: string;
   wakeAt?: number;
@@ -437,7 +461,23 @@ export type PoolMachine = {
   capabilities: import('../../worker/src/pairing.ts').Capabilities | null;
   activity: Omit<import('../../worker/src/pairing.ts').MachineActivity, 'sampledAt'> | null;
 };
+// The owner may receive the failed request before the project status event.
+// Show both as one persistent notice until the service restarts.
+export const projectStorageError =
+  'Hive could not save changes. Copy your drafts and check project storage before reopening.';
+
 export interface Snapshot {
+  // A catalog identifies the same project on both the default and named route.
+  hostProjectId?: string;
+  // Paired phones belong to the project that started this service.
+  secondaryProject?: true;
+  // Older hosts don't report these. Count slots until the adapter actually
+  // exits, even if Stop already cleared the turn on the thread.
+  service?: {
+    live: number;
+    writeFailed?: true;
+    update?: 'paired' | 'workspace' | 'hardware' | 'ready';
+  };
   // Changes when the project service is replaced, even on the same port.
   workspaceScope?: string;
   extensions?: import('../../extensions/src/api.ts').ExtensionState;
@@ -471,6 +511,8 @@ export interface Snapshot {
   permission: 'auto' | 'ask';
   autoTitles: boolean;
   autoSettle: AutoSettleSettings;
+  // Account drainage, with eligible verified subscriptions in the displayed order.
+  drainage: { enabled: boolean; order: import('./account-drainage.ts').DrainageOrder };
   accounts: Account[];
   checkingAccounts: boolean;
   installed: Provider[];

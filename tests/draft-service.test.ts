@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { serve } from '../apps/server/src/server.ts';
-import { draftTarget } from '../packages/contracts/src/draft-target.ts';
+import { accountTarget, draftTarget } from '../packages/contracts/src/draft-target.ts';
 import type { Snapshot } from '../packages/contracts/src/index.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 
@@ -200,4 +200,41 @@ test('a restored follow-up cannot silently change team mode before dispatch', as
   const target = draftTarget(next.threads[0], next.permission);
   assert.ok((await http<string>('command', { ...followup, target })) === id);
   assert.equal((await state()).threads[0].queue.length, 2);
+});
+
+test('a change to the queue expires a window’s account choice, while receipt replays still work', async (t) => {
+  const { http, state, scope, recover } = await project(t);
+  const key = randomUUID();
+  const id = await http<string>('command', { key, scope, command: create });
+  await http('command', { key: randomUUID(), scope, command: { kind: 'sleep', id } });
+  const [thread] = (await state()).threads;
+  const resume = {
+    key: randomUUID(),
+    scope,
+    target: accountTarget(thread),
+    command: { kind: 'resume', id },
+  };
+  assert.ok(!resume.target.includes(prompt));
+  for (const change of [
+    { provider: 'claude' as const },
+    { model: 'another' },
+    { accountId: randomUUID() },
+    { effort: 'high' },
+  ]) {
+    await http('command', { ...resume, target: accountTarget({ ...thread, ...change }) }, 409);
+  }
+  await http('command', {
+    key: randomUUID(),
+    scope,
+    command: { kind: 'send', id, mode: 'queue', prompt: 'Arrived after the confirmation opened' },
+  });
+  await http('command', resume, 409);
+  const next = (await state()).threads[0];
+  assert.equal(next.status, 'sleeping');
+  assert.equal(next.queue.length, 2);
+  assert.equal((await recover([resume.key])).receipts[resume.key], null);
+  const reviewed = { ...resume, target: accountTarget(next) };
+  assert.equal(await http('command', reviewed), id);
+  assert.equal(await http('command', reviewed), id);
+  assert.equal((await state()).threads[0].status, 'queued');
 });

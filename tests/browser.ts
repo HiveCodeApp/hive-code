@@ -1,10 +1,12 @@
 import { chooseOption } from './dropdown.ts';
+import { reviewShots } from './review-shot.ts';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { serve } from '../apps/server/src/server.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { updatePage } from '../apps/desktop/src/updateWindow.ts';
+const shot = reviewShots(process.env.HIVE_OWNER_SHOTS);
 const secret = randomUUID(),
   audio = process.env.HIVE_TEST_WAV;
 const app = await serve({
@@ -48,7 +50,7 @@ try {
   await page.getByRole('button', { name: 'Unlock workspace' }).click();
   await page.getByRole('heading', { name: 'Connect your first account' }).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: '/tmp/hive-setup.png' });
+  await shot('hive-setup', page, true);
   await page.getByLabel('Switch to light mode').click();
   await page.reload();
   await page.getByLabel('Switch to dark mode').click();
@@ -80,7 +82,7 @@ try {
     return frames;
   });
   await settings.hover();
-  const settingsTip = page.getByRole('tooltip', { name: 'Settings', exact: true });
+  const settingsTip = page.getByRole('tooltip', { name: /^Settings · (Ctrl|Meta)\+,/ });
   await settingsTip.waitFor();
   await settingsTip.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await page.keyboard.press('Escape');
@@ -127,7 +129,7 @@ try {
   const titles = page.getByRole('group', { name: 'AI thread titles' });
   await titles.getByRole('button', { name: 'On', pressed: true }).waitFor();
   await page.getByText(/about 40 extra tokens/).waitFor();
-  await page.screenshot({ path: '/tmp/hive-title-settings.png', animations: 'disabled' });
+  await shot('hive-title-settings', page);
   await titles.getByRole('button', { name: 'Off' }).click();
   await titles.getByRole('button', { name: 'Off', pressed: true }).waitFor();
   await page.getByText(/No extra tokens/).waitFor();
@@ -157,7 +159,7 @@ try {
   await saveContext.click();
   await page.getByText('Context saved').waitFor();
   await context.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await page.screenshot({ path: '/tmp/hive-context-desktop.png' });
+  await shot('hive-context-desktop', page, true);
   const effects = ['::backdrop', 'opacity', 'transform'];
   assert.deepEqual(await motion.evaluate((m) => m.transitions.splice(0).sort()), effects);
   await page.getByLabel('Close settings').click();
@@ -182,7 +184,7 @@ try {
   await page.getByText('Context saved').waitFor();
   assert.equal(await page.locator('.context-preview').count(), 0);
   assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await page.screenshot({ path: '/tmp/hive-context-phone.png' });
+  await shot('hive-context-phone', page, true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.mouse.click(5, 5);
   await dialog.waitFor({ state: 'detached' });
@@ -199,12 +201,12 @@ try {
   await page.getByRole('region', { name: 'Machines' }).getByText('0 agents').waitFor();
   await page.keyboard.press('Escape');
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: '/tmp/hive-ui-desktop.png' });
+  await shot('hive-ui-desktop', page, true);
   assert.equal(await page.locator('.workspace > header').getByText('Connected', { exact: true }).count(), 0);
   await page.locator('.machine').click();
   await page.getByText('Graphics', { exact: true }).waitFor();
   await page.getByText(/logical processors/).waitFor();
-  await page.screenshot({ path: '/tmp/hive-machine.png', animations: 'disabled' });
+  await shot('hive-machine', page);
   await page.getByLabel('Close machine panel').click();
   await page.getByLabel('Project changes').click();
   await page.getByRole('heading', { name: 'Project changes' }).waitFor();
@@ -268,7 +270,7 @@ try {
       await page.locator('.wide .voice-accept').evaluate((el) => getComputedStyle(el).backgroundColor),
       'rgb(255, 202, 88)',
     );
-    await page.screenshot({ path: '/tmp/hive-voice-inline.png' });
+    await shot('hive-voice-inline', page, true);
     await page.keyboard.press('Escape');
     assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), '');
     await page.getByLabel('Message', { exact: true }).fill('Already typed');
@@ -291,11 +293,14 @@ try {
       );
     });
     await page.waitForTimeout(580);
-    await page.screenshot({ path: '/tmp/hive-voice-mini.png' });
+    await shot('hive-voice-mini', page, true);
     await page.getByLabel('Stop dictation and add the text').click();
     assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Already typed Voice draft');
   }
-  await page.getByText('Try an approval').click();
+  const example = page.getByRole('button', { name: 'Try an approval' });
+  assert.ok(await example.isDisabled(), 'A starter must not replace the dictated draft');
+  await page.getByLabel('Message', { exact: true }).fill('');
+  await example.click();
   await page.getByLabel('Send', { exact: true }).click();
   await page.getByText('Decision needed').waitFor();
   const rename = page.getByRole('button', { name: 'Rename thread' });
@@ -308,7 +313,7 @@ try {
   assert.equal(await rename.textContent(), '/approval');
   await rename.click();
   await name.fill('Review simulated edit');
-  await page.screenshot({ path: '/tmp/hive-thread-rename.png' });
+  await shot('hive-thread-rename', page, true);
   await name.press('Enter');
   await page.locator('nav').getByText('Review simulated edit').waitFor();
   await page.reload();
@@ -341,7 +346,7 @@ try {
   await page.getByLabel('Send', { exact: true }).click();
   const queued = page.locator('.queued-message');
   await queued.filter({ hasText: 'Prioritize the tests' }).waitFor();
-  await page.screenshot({ path: '/tmp/hive-steer.png' });
+  await shot('hive-steer', page, true);
   await queued.last().getByRole('button', { name: 'Steer' }).click();
   await page.getByText('Steer accepted.').waitFor();
   assert.equal(await queued.count(), 1);
@@ -402,7 +407,11 @@ try {
   await page.getByText('Dictating to Review simulated edit').waitFor();
   await settings.click();
   await searchSettings.fill('sign in');
-  await dialog.locator('.account-setting').click();
+  await dialog.getByRole('button', { name: /Add ChatGPT/ }).click();
+  await dialog.getByText(/Install Codex CLI/).waitFor();
+  await page.getByLabel('Close settings').click();
+  await page.getByLabel('Usage', { exact: true }).click();
+  await page.getByRole('button', { name: 'Connect account', exact: true }).click();
   await page.locator('.voice-overlay .voice-accept').waitFor();
   await page.getByText('Back to workspace').click();
   await stopSpeech.click();
@@ -464,8 +473,8 @@ try {
         await new Promise(requestAnimationFrame);
         heights.push(list.getBoundingClientRect().height);
       }
-      if (!list.inert && getComputedStyle(list).overflowY !== 'auto')
-        throw Error('Expanded thread list did not restore scrolling');
+      if (getComputedStyle(list).overflowY === 'auto')
+        throw Error('Only the shared thread navigation should scroll');
       return heights;
     });
   await workingGroup.click();
@@ -600,8 +609,7 @@ try {
     const alarm = page.getByRole('dialog', { name: 'Sleep thread' });
     await alarm.waitFor();
     assert.ok(await alarm.evaluate((el) => el.scrollWidth === el.clientWidth));
-    if (viewport.width === 390)
-      await page.screenshot({ path: '/tmp/hive-sleep.png', animations: 'disabled' });
+    if (viewport.width === 390) await shot('hive-sleep', page);
     assert.equal(await page.locator('.log').evaluate((el) => el.scrollTop), before);
     await page.keyboard.press('Escape');
     await alarm.waitFor({ state: 'hidden' });
@@ -633,10 +641,10 @@ try {
   await page.locator('.thread-controls').getByText('Sleeping', { exact: true }).waitFor();
   await resume.click();
   await sleep.waitFor();
-  await page.screenshot({ path: '/tmp/hive-ui-phone.png' });
+  await shot('hive-ui-phone', page, true);
   await rename.click();
   await name.fill('Review local workspace edits');
-  await page.screenshot({ path: '/tmp/hive-thread-rename-phone.png' });
+  await shot('hive-thread-rename-phone', page, true);
   await page.getByLabel('Save name').click();
   await rename.filter({ hasText: 'Review local workspace edits' }).waitFor();
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
@@ -695,7 +703,7 @@ try {
   assert.equal(await input.inputValue(), 'Voice draft');
   await input.fill('');
   await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
-  await page.screenshot({ path: '/tmp/hive-thread-status.png' });
+  await shot('hive-thread-status', page, true);
   await page.getByRole('button', { name: 'New thread' }).click();
   await page.getByText('See a streamed reply').click();
   await send.click();
@@ -721,7 +729,7 @@ try {
   await queueStatus.getByRole('button', { name: 'Start now' }).click();
   await queueStatus.getByText('Queued with priority').waitFor();
   assert.ok(await queueStatus.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await page.screenshot({ path: '/tmp/hive-queue-phone.png', animations: 'disabled' });
+  await shot('hive-queue-phone', page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await queueStatus.getByRole('button', { name: 'Check again' }).click();
   await page.getByRole('button', { name: /^Machine activity/ }).click();
@@ -734,7 +742,7 @@ try {
   await dialog.getByText(/Threads in the project folder can edit the same files/).waitFor();
   await chooseOption(dialog.getByLabel('Simultaneous turns'), '8');
   await dialog.getByText('Up to 8 simultaneous turns').waitFor();
-  await page.screenshot({ path: '/tmp/hive-concurrency.png', animations: 'disabled' });
+  await shot('hive-concurrency', page);
   await page.keyboard.press('Escape');
   await page.locator('nav .chosen [aria-label="Working"]').waitFor();
   await stop.click();
@@ -1067,7 +1075,7 @@ try {
   await owner.getByRole('button', { name: 'Unlock workspace' }).click();
   await owner.getByRole('button', { name: /ChatGPT/ }).click();
   await owner.getByPlaceholder('Personal or Work').fill('Work');
-  await owner.screenshot({ path: '/tmp/hive-signin.png' });
+  await shot('hive-signin', owner, true);
   // During startup a saved profile initially has no verified identity. Even
   // partial success must not open setup or select the wrong default account.
   checkingAccounts = true;
@@ -1086,7 +1094,7 @@ try {
   await owner.waitForTimeout(350);
   assert.notDeepEqual(await flying.boundingBox(), positionBefore);
   assert.equal(await owner.locator('.account-screen,.app').count(), 0);
-  await owner.screenshot({ path: '/tmp/hive-loading.png' });
+  await shot('hive-loading', owner, true);
   await owner.emulateMedia({ reducedMotion: 'reduce' });
   await flying.waitFor({ state: 'hidden' });
   assert.ok(await loading.locator('svg').isVisible());
@@ -1130,7 +1138,9 @@ try {
   await owner.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
   // The permission changes below broadcast snapshots of the same live reply.
   const live = owner.locator('.assistant[data-streaming]');
-  await live.getByText('Writing…').waitFor();
+  const activityRow = owner.locator('.log .chat-activity');
+  await activityRow.getByText('Working…').waitFor();
+  assert.ok(await live.isHidden(), 'No empty assistant header before the first paragraph');
   const workerRow = owner.locator('.timeline .agent-replies');
   await workerRow.getByText(/Running/).waitFor();
   assert.match(await workerRow.locator('.agent-disclosure').innerText(), /Subagent/);
@@ -1172,12 +1182,13 @@ try {
     .waitFor();
   assert.deepEqual(await replyAtOpen.jsonValue(), [false, false]);
   await inspector.locator('article.assistant strong').getByText('lockfile').waitFor();
+  await inspector.locator('.chat-activity').getByText('Working…').waitFor();
   assert.equal(await owner.locator('dialog[open]').count(), 0);
   assert.ok(await owner.locator('.composer').isHidden());
   await inspector.locator('summary').click();
   await inspector.getByText('Command: pnpm list').waitFor();
   await inspector.getByText('Command exited with 1').waitFor();
-  await owner.screenshot({ path: '/tmp/hive-agent-chat.png', animations: 'disabled' });
+  await shot('hive-agent-chat', owner);
   await switcher.click();
   assert.equal(await roster.locator('[aria-current] strong').innerText(), 'Dependencies');
   await roster.getByRole('button', { name: /Active fixture.*Parent/ }).click();
@@ -1215,7 +1226,7 @@ try {
   }
   assert.ok(await pinnedRow.evaluate((el) => el.isConnected));
   assert.equal(await workerRow.locator('.agent-answer').count(), 3);
-  await owner.screenshot({ path: '/tmp/hive-agent-replies.png', animations: 'disabled' });
+  await shot('hive-agent-replies', owner);
   const panel = workerRow.locator('.agent-feed');
   const initialHeight = await panel.evaluate((el) => el.clientHeight);
   const foldFrames = await panel.evaluateHandle((el) => {
@@ -1254,10 +1265,10 @@ try {
   assert.equal(await owner.locator('.timeline .event').count(), 0);
   const composer = owner.locator('.composer');
   await composer.locator('.end .submit[aria-label="Stop"]').waitFor();
-  await composer.screenshot({ path: '/tmp/hive-composer-stop.png' });
+  await shot('hive-composer-stop', composer, true);
   await composer.getByLabel('Message', { exact: true }).fill('Check the tests too');
   assert.ok(await composer.getByRole('button', { name: 'Send', exact: true }).isEnabled());
-  await composer.screenshot({ path: '/tmp/hive-composer-send.png' });
+  await shot('hive-composer-send', composer, true);
   await composer.getByLabel('Message', { exact: true }).clear();
   await live.locator('strong').waitFor();
   assert.deepEqual(await live.locator('p').allTextContents(), ['First paragraph.']);
@@ -1265,6 +1276,7 @@ try {
   await chooseAsk();
   assert.equal(turnMode, 'ask');
   await live.getByText('Second paragraph.').waitFor();
+  assert.equal(await activityRow.innerText(), 'Working…');
   await owner.waitForFunction(() => {
     const el = document.querySelector('.log')!;
     return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
@@ -1282,6 +1294,7 @@ try {
   testingPermissions = false;
   await chooseAsk();
   await owner.locator('.assistant').getByText('Final fragment').waitFor();
+  await activityRow.waitFor({ state: 'hidden' });
   assert.equal(await owner.locator('.log').evaluate((el) => el.scrollTop), 0);
   testingQuota = true;
   await permission.click();
@@ -1315,7 +1328,7 @@ try {
   const settingsButton = owner.getByRole('button', { name: 'Settings', exact: true });
   const defaultModel = owner.getByLabel('Default model', { exact: true });
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await defaultModel.press('Enter');
   await owner.getByRole('listbox').getByRole('group', { name: 'Work' }).waitFor();
   await owner.getByRole('heading', { name: 'Settings' }).click();
@@ -1326,9 +1339,8 @@ try {
   await owner.getByLabel('Choose model · Astra 6.1 Max', { exact: true }).waitFor();
   assert.match((await choose.getAttribute('data-tip'))!, /Astra 6.1 Max · gpt-6.1-astra/);
   const reasoning = owner.getByRole('slider', { name: /Reasoning for/ });
-  const choiceShots = '/tmp/hive-effort-slider-shots/';
   const pickerShot = async (file: string) => {
-    await owner.screenshot({ path: choiceShots + file + '.png', animations: 'disabled' });
+    await shot('picker-' + file, owner);
   };
   // The fixture keeps reporting the original selection between mocked commands.
   const configure = async (click: () => Promise<void>, expected: object) => {
@@ -1376,6 +1388,9 @@ try {
   await moveTo(2);
   assert.equal(await reasoning.getAttribute('aria-valuetext'), 'High');
   await pickerShot('mid-drag');
+  // A review screenshot can finish the crossfade. With captures off, the
+  // outgoing level may still be visible alongside the new one.
+  await owner.locator('.reasoning-value > [aria-hidden]').waitFor({ state: 'detached' });
   assert.equal(await owner.locator('.reasoning-value').innerText(), 'High');
   await moveTo(1);
   assert.equal(sliderCommands.length, 0);
@@ -1530,7 +1545,7 @@ try {
   // Claude's alias for a family carries no version. The account's model list names it, with the
   // picker closed and nothing remembered on the device.
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await chooseOption(defaultModel, other.id + ':fable');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
@@ -1538,9 +1553,9 @@ try {
   await owner.reload();
   await choose.filter({ hasText: 'Fable 5.2' }).waitFor();
   assert.equal(await owner.locator('.catalog').count(), 0);
-  await owner.screenshot({ path: '/tmp/hive-model-alias.png' });
+  await shot('hive-model-alias', owner, true);
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Accounts & models' }).click();
+  await owner.getByRole('button', { name: 'Models', exact: true }).click();
   await chooseOption(defaultModel, '');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
@@ -1579,7 +1594,7 @@ try {
   await owner.keyboard.press('Escape');
   await chooseOption(owner.getByLabel('Agent 2 model'), 'gpt-6.2-sol');
   assert.equal(await owner.getByLabel('Agent 1 model').getAttribute('value'), 'opus');
-  await owner.screenshot({ path: '/tmp/hive-swarm-accounts.png', animations: 'disabled' });
+  await shot('hive-swarm-accounts', owner);
   await owner.getByRole('button', { name: 'Chat mode · Swarm' }).click();
   await owner.getByRole('button', { name: 'Swarm', exact: true }).click();
   await owner.getByLabel('Settings', { exact: true }).click();
@@ -1588,11 +1603,11 @@ try {
   await owner.getByRole('dialog').getByText('Version 0.2.0', { exact: true }).waitFor();
   await aboutSearch.clear();
   await owner.getByRole('button', { name: 'Machines', exact: true }).click();
-  await owner.screenshot({ path: '/tmp/hive-settings.png', animations: 'disabled' });
+  await shot('hive-settings', owner);
   await owner.getByLabel('Close settings').click();
   await owner.getByLabel('Usage', { exact: true }).click();
   await owner.locator('.token-total').filter({ hasText: '148K' }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-usage.png', animations: 'disabled' });
+  await shot('hive-usage', owner);
   await owner.getByRole('tab', { name: 'Limits' }).click();
   await owner.getByText('57%', { exact: true }).waitFor();
   await owner.getByRole('button', { name: 'Refresh all accounts' }).click();
@@ -1606,10 +1621,10 @@ try {
   await owner.getByLabel('Machine pool').click();
   await owner.getByText('3 agents', { exact: true }).waitFor();
   await owner.getByText('No live data', { exact: true }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-pool.png' });
+  await shot('hive-pool', owner, true);
   await owner.getByRole('button', { name: /Render PC/ }).click();
   await owner.locator('dialog .adapter').filter({ hasText: 'Test GPU' }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-remote.png', animations: 'disabled' });
+  await shot('hive-remote', owner);
   assert.equal(
     await owner.locator('dialog').evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter),
     'blur(7px)',
@@ -1617,7 +1632,7 @@ try {
   await owner.keyboard.press('Escape');
   await choose.click();
   await owner.locator('.catalog').getByText('Astra 6.3', { exact: true }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-models.png' });
+  await shot('hive-models', owner, true);
   const models = owner.locator('.catalog .pick-model');
   await reasoning.waitFor();
   assert.equal(await reasoning.getAttribute('aria-valuemax'), '6');
@@ -1657,7 +1672,7 @@ try {
     await owner.locator('.reasoning').evaluate((el, time) => {
       for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = time;
     }, time);
-    await owner.locator('.model-list').screenshot({ path: choiceShots + 'change-' + time + '.png' });
+    await shot('picker-change-' + time, owner.locator('.model-list'), true);
   }
   await owner
     .locator('.reasoning')
@@ -1701,18 +1716,20 @@ try {
       sidePosition.x + sidePosition.width < 1200,
   );
   assert.deepEqual(await modelList.boundingBox(), position);
-  await owner.screenshot({ path: '/tmp/hive-accounts.png' });
-  const gptMark = await modelList
-    .locator('.provider-icon.codex')
-    .first()
-    .evaluate((el) => getComputedStyle(el, '::before').maskImage);
-  const claudeMark = await modelList
-    .locator('.provider-icon.claude')
-    .first()
-    .evaluate((el) => getComputedStyle(el).backgroundImage);
-  assert.match(gptMark, /data:image\/svg\+xml/);
-  assert.match(claudeMark, /data:image\/svg\+xml/);
-  assert.notEqual(gptMark, claudeMark);
+  await shot('hive-accounts', owner, true);
+  const symbols = [];
+  for (const [provider, label] of [
+    ['codex', 'ChatGPT'],
+    ['claude', 'Claude'],
+  ]) {
+    const icon = modelList.locator('.provider-icon.' + provider).first();
+    assert.equal(await icon.getAttribute('data-tip'), label);
+    assert.equal(await icon.evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
+    const glyph = icon.locator('svg');
+    assert.ok(await glyph.isVisible());
+    symbols.push(await glyph.innerHTML());
+  }
+  assert.notEqual(symbols[0], symbols[1], 'Account types remain distinguishable without color');
   await owner.keyboard.press('Escape');
   await side.waitFor({ state: 'hidden' });
   await badge.waitFor();
@@ -1741,9 +1758,8 @@ try {
   await choose.filter({ hasText: 'Claude Opus 5.5' }).waitFor();
   await choose.click();
   await owner.locator('.catalog').getByText('Fable 5.2', { exact: true }).click();
-  const shots = choiceShots;
   await owner.getByLabel('Choose model · Fable 5.2', { exact: true }).waitFor();
-  await choose.screenshot({ path: shots + 'pending.png', animations: 'disabled' });
+  await shot('picker-pending', choose);
   await choose.evaluate((button) => {
     button.querySelector('.model-effort')!.addEventListener(
       'animationstart',
@@ -1768,14 +1784,14 @@ try {
     await choose.evaluate((button, time) => {
       for (const animation of button.getAnimations({ subtree: true })) animation.currentTime = time;
     }, time);
-    await tools.screenshot({ path: shots + 'entrance-' + time + '.png' });
+    await shot('picker-entrance-' + time, tools, true);
   }
   await choose.evaluate((button) =>
     button.getAnimations({ subtree: true }).forEach((animation) => animation.finish()),
   );
-  await tools.screenshot({ path: shots + 'closed.png' });
+  await shot('picker-closed', tools, true);
   await owner.setViewportSize({ width: 390, height: 844 });
-  await tools.screenshot({ path: shots + 'narrow.png', animations: 'disabled' });
+  await shot('picker-narrow', tools);
   assert.ok(await choose.locator('.model-effort').isHidden());
   assert.ok(await choose.locator('.model-name').evaluate((node) => node.scrollWidth <= node.clientWidth));
   assert.ok(await tools.evaluate((el) => el.getBoundingClientRect().height < 45));
@@ -1788,7 +1804,8 @@ try {
   await owner.locator('.catalog').getByText('Haiku 5.5', { exact: true }).click();
   assert.equal(await (await noLevel).json(), null);
   await owner.getByLabel('Choose model · Haiku 5.5', { exact: true }).waitFor();
-  await tools.screenshot({ path: shots + 'no-level.png', animations: 'disabled' });
+  await shot('picker-no-level', tools);
+  await choose.locator('.model-effort > [aria-hidden]').waitFor({ state: 'detached' });
   assert.equal(await choose.locator('.model-effort').innerText(), '');
   await choose.click();
   assert.equal(await reasoning.count(), 0);
@@ -1848,7 +1865,7 @@ try {
   await owner.getByText('Downloading · 78%').waitFor();
   await owner.waitForTimeout(430);
   assert.ok((await filled())[3] > 2);
-  await owner.screenshot({ path: '/tmp/hive-update-progress.png', clip: updateArea });
+  await shot('hive-update-progress', owner, true, updateArea);
   await owner.emulateMedia({ reducedMotion: 'reduce' });
   await owner.evaluate(() => sessionStorage.setItem('progress', '100'));
   await owner.getByText(/Send or clear unsent drafts/).waitFor();
@@ -1862,7 +1879,7 @@ try {
   );
   await owner.emulateMedia({ reducedMotion: 'no-preference' });
   await owner.waitForTimeout(1600);
-  await owner.screenshot({ path: '/tmp/hive-update-bars.png', clip: updateArea });
+  await shot('hive-update-bars', owner, true, updateArea);
   assert.equal(await owner.locator('.updater.installing').count(), 0);
   const ready = owner.getByRole('button', { name: 'Update ready' });
   assert.ok(await ready.isDisabled());
@@ -1879,12 +1896,12 @@ try {
   await owner.setViewportSize({ width: 390, height: 844 });
   await choose.click();
   await owner.locator('.catalog').getByText('Claude Opus 5.5', { exact: true }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-models-phone.png' });
+  await shot('hive-models-phone', owner, true);
   await owner.getByPlaceholder('Find a model').fill('astra');
   await badge.click();
   await side.waitFor();
   assert.equal(await modelList.isVisible(), false);
-  await owner.screenshot({ path: '/tmp/hive-accounts-phone.png' });
+  await shot('hive-accounts-phone', owner, true);
   await owner.getByLabel('Back to models').click();
   assert.equal(await owner.getByPlaceholder('Find a model').inputValue(), 'astra');
   await badge.click();
@@ -1893,20 +1910,20 @@ try {
     .locator('.model-trigger .account-badge[data-tip*="work@example.invalid"]')
     .waitFor({ state: 'attached' });
   assert.ok(await owner.evaluate(() => document.body.scrollWidth <= innerWidth));
-  await owner.screenshot({ path: '/tmp/hive-permissions-phone.png' });
+  await shot('hive-permissions-phone', owner, true);
   assert.ok(await owner.locator('.tools').evaluate((el) => el.getBoundingClientRect().height < 45));
   await owner.getByLabel('Threads', { exact: true }).click();
   await owner.getByLabel('Usage', { exact: true }).click();
   await owner.getByRole('tab', { name: 'Limits' }).click();
   await owner.getByText('52%', { exact: true }).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-usage-phone.png', animations: 'disabled' });
+  await shot('hive-usage-phone', owner);
   await owner.getByLabel('Close usage').click();
   await owner.getByLabel('Close navigation').click({ position: { x: 370, y: 420 } });
   await owner.getByLabel('Switch to light mode').click();
   await owner.setViewportSize({ width: 1180, height: 750 });
   await choose.click();
   await badge.click();
-  await owner.screenshot({ path: '/tmp/hive-accounts-light.png' });
+  await shot('hive-accounts-light', owner, true);
   await owner.keyboard.press('ArrowLeft');
   await side.waitFor({ state: 'hidden' });
   await owner.keyboard.press('Escape');
@@ -1931,7 +1948,7 @@ try {
   assert.equal(await owner.locator('.timeline .assistant').count(), 2);
   assert.ok(await commands.locator('.tool-events').isHidden());
   await owner.getByLabel('Switch to dark mode').click();
-  await owner.screenshot({ path: '/tmp/hive-tool-activity.png' });
+  await shot('hive-tool-activity', owner, true);
   await summary.press('Enter');
   assert.deepEqual(await commands.locator('.tool-events .tool-model').allInnerTexts(), [
     'Astra 6.3',
@@ -1941,12 +1958,12 @@ try {
   await commands.getByText('Approved once.').waitFor();
   await commands.getByText('Command exited with 1').waitFor();
   await owner.setViewportSize({ width: 390, height: 844 });
-  await owner.screenshot({ path: '/tmp/hive-tool-activity-phone.png' });
+  await shot('hive-tool-activity-phone', owner, true);
   await oldAgent.click();
   await inspector.locator('summary').click();
   await inspector.getByText('Command: git status').waitFor();
   assert.ok(await inspector.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await owner.screenshot({ path: '/tmp/hive-agent-phone.png', animations: 'disabled' });
+  await shot('hive-agent-phone', owner);
   await inspector.getByRole('button', { name: 'Parent thread' }).click();
   await inspector.waitFor({ state: 'hidden' });
   assert.ok(await commands.locator('.tool-events').evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -1972,7 +1989,7 @@ try {
   await dot.waitFor();
   await owner.getByText('0.2.0 → 0.3.0 · Click to update').waitFor();
   await owner.getByText(/save and resume active threads/).waitFor();
-  await owner.screenshot({ path: '/tmp/hive-update-offer.png', clip: updateArea, animations: 'disabled' });
+  await shot('hive-update-offer', owner, false, updateArea);
   const dotExit = await observeExit(dot);
   await available.click();
   await dot.waitFor({ state: 'hidden' });
@@ -2025,7 +2042,7 @@ try {
   await check.waitFor();
   const checkExit = await observeExit(check);
   assert.equal(await owner.locator('.updater.success').count(), 1);
-  await owner.screenshot({ path: '/tmp/hive-update-success.png', clip: updateArea, animations: 'disabled' });
+  await shot('hive-update-success', owner, false, updateArea);
   await owner.getByRole('button', { name: 'Check for updates' }).waitFor({ timeout: 2600 });
   const duration = await owner.evaluate(() => Number(document.documentElement.dataset.successMs));
   assert.ok(duration >= 1600 && duration <= 2600, 'Success badge lasted ' + duration + ' ms');

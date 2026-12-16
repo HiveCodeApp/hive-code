@@ -1,10 +1,15 @@
 # Voice in Hive
 
-The microphone puts text in an editable draft. Finishing a recording never submits a message or answers an approval. By default, transcription runs on the device where you press the microphone. A paired phone has a separate, single-use option to transcribe on the owner’s computer. Neither path uses a paid speech service.
+Dictation defaults to an editable draft. In the workspace you can also choose to send it directly. Speech never answers an approval. By default, transcription runs on the device where you press the microphone. A paired phone has a separate, single-use option to transcribe on the owner’s computer. Neither path uses a paid speech service.
 
 ## Dictate on this device
 
-Press the microphone or tap **Ctrl+Shift+D** (**⌘+Shift+D** on Mac). Press the square Stop button or repeat the shortcut to finish. For push-to-talk, hold the shortcut for at least 400 ms and release D to finish. Releasing a long press before microphone access completes cancels the attempt.
+Press the microphone or tap **Ctrl+Shift+D** (**⌘+Shift+D** on Mac). For push-to-talk, hold the shortcut for at least 400 ms and release the last key to finish. Releasing a long press before microphone access completes cancels the attempt.
+
+- **Review** (square) or the same shortcut stops recording and appends the transcript to the draft. Releasing push-to-talk and automatic stops also leave a draft.
+- **Send** (up arrow) or **Ctrl+Shift+Enter** stops recording and sends the entire message, including existing text and attachments, once the final transcript arrives. In a busy thread it queues a follow-up. If you change threads or edit the draft while transcription finishes, Hive keeps the text for review instead.
+
+Change either shortcut under **Settings → Keyboard shortcuts**. The paired phone keeps its separate review step.
 
 An empty composer shows microphone levels across the draft. If you have already typed, or start from outside the composer, a compact meter appears above it. Rounded bars react to speech. Reduced motion keeps the meter in place. With built-in speech, provisional words appear under the meter. Only final words enter the draft. Whisper returns text after recording stops.
 

@@ -107,6 +107,22 @@
 .chat-notice > [role='status'] button:not(.gold):hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 10%, var(--inset));
 }
+.chat-notice .thread-wait {
+  flex: 1;
+}
+.thread-wait > span {
+  flex: 1 1 152px;
+  min-width: 0;
+}
+.chat-notice .thread-wait > span button:not(.gold) {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+}
 .notice-close {
   position: sticky;
   top: 0;

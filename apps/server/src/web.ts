@@ -2,9 +2,11 @@ import { readFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Thread } from '../../../packages/contracts/src/index.ts';
 import { extensionExport, issueReport } from '../../../packages/extensions/src/api.ts';
 import { extensionBytes } from '../../../packages/extensions/src/manifest.ts';
 import { extensionService, inspectPackage } from './extensions.ts';
+import { rhythmImport } from './rhythm-import.ts';
 
 // Web and desktop share these routes. package:host leaves this entire module
 // and the extension catalog out of the standalone service.
@@ -60,10 +62,19 @@ export function packageLimit(path: string) {
   if (path === '/api/extensions') return extensionBytes + 256;
 }
 
-export function extensionRequest({
+export function ownerRoute(path: string) {
+  return (
+    path === '/api/extensions' ||
+    path.startsWith('/api/extensions/') ||
+    path.startsWith('/api/rhythm-import/')
+  );
+}
+
+export function ownerRequest({
   path,
   method,
   body,
+  threads,
   extensions,
   updating,
   broadcast,
@@ -73,12 +84,15 @@ export function extensionRequest({
   path: string;
   method?: string;
   body: unknown;
+  threads: () => readonly Thread[];
   extensions?: ReturnType<typeof extensionService>;
   updating: boolean;
   broadcast: () => void;
   res: ServerResponse;
   send: Send;
 }) {
+  if (method === 'GET' && path.startsWith('/api/rhythm-import/'))
+    return rhythmImport(path, threads(), res, send);
   if (path === '/api/extensions/inspect' && method === 'POST') {
     const result = inspectPackage(body);
     if (!result)

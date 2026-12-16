@@ -4,6 +4,9 @@ import type { ArcadeFrame } from '../../../packages/extensions/src/popout.ts';
 
 // This window never receives the desktop bridge or an IPC event object.
 contextBridge.exposeInMainWorld('hiveArcade', {
+  ...(process.platform === 'win32'
+    ? { prepareRawMouse: () => ipcRenderer.invoke('arcade:prepare-mouse') }
+    : {}),
   onFrame(listener) {
     const receive = (_event: IpcRendererEvent, frame: ArcadeFrame) => listener(frame);
     ipcRenderer.on('arcade:frame', receive);

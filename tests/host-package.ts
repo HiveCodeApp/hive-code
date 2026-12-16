@@ -12,10 +12,13 @@ await using sandbox = await mkdtempDisposable(join(tmpdir(), 'hive-host-'));
 const cwd = join(sandbox.path, 'package');
 const home = join(sandbox.path, 'state');
 await cp('release/Hive-host', cwd, { recursive: true });
-assert.deepEqual((await readdir(cwd)).sort(), ['components.json', 'host.mjs', 'third-party.txt']);
+assert.deepEqual((await readdir(cwd)).sort(), ['LICENSE', 'components.json', 'host.mjs', 'third-party.txt']);
+assert.deepEqual(await readFile(join(cwd, 'LICENSE')), await readFile('LICENSE'));
 const service = await readFile(join(cwd, 'host.mjs'), 'utf8');
 assert.ok(
-  !/arcade\.html|index\.html|phone\.html|extensions\.sqlite|rooftop-rhythm/.test(service),
+  !/arcade\.html|index\.html|phone\.html|extensions\.sqlite|rooftop-rhythm|rhythm-import|Hive Rhythm/.test(
+    service,
+  ),
   'The host bundle should contain neither the browser documents nor the game catalog',
 );
 const inventory = JSON.parse(await readFile(join(cwd, 'components.json'), 'utf8'));
@@ -61,6 +64,7 @@ try {
   const unlocked = await request('/api/unlock', 200, (await readFile(join(home, 'access'), 'utf8')).trim());
   cookie = unlocked.headers.get('set-cookie')!.split(';')[0];
   await request('/api/extensions', 404);
+  await request('/api/rhythm-import/' + randomUUID() + '/' + randomUUID() + '/map', 404);
   await request('/api/extensions/inspect', 404, {});
   const command = { key: randomUUID(), command: { kind: 'create', provider: 'demo', prompt: '/approval' } };
   const id = await (await request('/api/command', 200, command)).json();

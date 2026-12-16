@@ -71,6 +71,7 @@ try {
   });
   await child.addInitScript(`
     window.hiveArcade = {
+      prepareRawMouse: async () => true,
       onFrame(listener) {
         const receive = event => listener(event.detail);
         addEventListener('arcade-frame', receive);
@@ -116,6 +117,10 @@ try {
     0,
   );
   await button(child, 'Stratos').click();
+  await child.locator('[data-do="settings"]').click();
+  assert.equal(await child.getByLabel('Raw mouse input').isChecked(), true);
+  await child.getByLabel('Sensitivity', { exact: true }).fill('0.32');
+  await child.locator('[data-do="apply"]').click();
   await child.locator('#start').click();
   await child.locator('#game').waitFor();
   await child.keyboard.press('p');
@@ -341,7 +346,7 @@ try {
   assert.ok(await button(owner, 'Start Lock Shift').isEnabled());
   assert.equal(await waiting.evaluate((el) => el.getAnimations().length), 0);
   if (shots) await owner.screenshot({ path: join(shots, 'arcade-goal.png') });
-  // The expanded header adds a fullscreen control. Even on a small phone
+  // Even on a small phone, with the game expanded,
   // the notice must leave the close button on screen.
   await owner.setViewportSize({ width: 320, height: 650 });
   await button(owner, 'Expand game').click();

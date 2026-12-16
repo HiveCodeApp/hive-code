@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import './runtime-check.css';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
 import { useState } from 'react';
@@ -95,7 +96,7 @@ export function RuntimeCheck({
     setPending(true);
     setError('');
     try {
-      const res = await fetch('/api/runtimes', {
+      const res = await fetch(apiPath('/api/runtimes'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(checking ? 'cancel' : project ? 'check-trusted-project' : 'start'),

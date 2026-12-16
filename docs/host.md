@@ -21,7 +21,7 @@ Run the scoped checks with `pnpm exec tsx --test --test-concurrency=2 tests/work
 
 ## API-only package
 
-Use this build for an unattended host running existing schedules or serving a pre-paired native companion. On your development machine, run `pnpm install --frozen-lockfile`, then `pnpm package:host`. Copy only the private `release/Hive-host` directory to the target. It contains the bundled service, third-party notices and a component inventory. No checkout, package install, client assets or desktop runtime are needed there.
+Use this build for an unattended host running existing schedules or serving a pre-paired native companion. On your development machine, run `pnpm install --frozen-lockfile`, then `pnpm package:host`. Copy the entire `release/Hive-host` directory to the target. Keep the service, Hive license, third-party notices and component inventory together. No checkout, package install, client assets or desktop runtime are needed there.
 
 Run `node host.mjs` from that directory with the same [Node version, project and home settings](../README.md) as the regular service. Install any provider tools you use separately. Keep the service on loopback. The owner API still requires the private access key, and companion requests still require pairing. Stop with Ctrl+C.
 

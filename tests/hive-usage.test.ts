@@ -112,7 +112,11 @@ test('unreadable projects make the report partial and can recover without restar
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const broken = join(root, 'c'.repeat(64) + '.sqlite');
   writeFileSync(broken, 'not a database');
-  const report = usageReport(root, join(root, 'active.sqlite'), () => []);
+  const report = usageReport(
+    root,
+    () => [join(root, 'active.sqlite')],
+    () => [],
+  );
   assert.deepEqual(await report(), { partial: true, usage: [] });
   rmSync(broken);
   assert.deepEqual(await report(), { partial: false, usage: [] });

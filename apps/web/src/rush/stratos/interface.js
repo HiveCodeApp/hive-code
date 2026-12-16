@@ -1,3 +1,5 @@
+import { hasRawMouseSetting } from '../pointer';
+import { mouseScale } from '../aim/sensitivity';
 import { cmPerTurn, maxYaw, minYaw, profiles, sensitivityFor, yawFor, yawForDistance } from './mouse.js';
 import { carbonGrid } from './simulation.js';
 
@@ -93,6 +95,8 @@ export function gameUI(host, env) {
   const system = {
     arena: carbonGrid,
     direct: false,
+    rawMouse: true,
+    hiveDpi: '',
     skin: 0,
     cross: 2,
     crossSize: 0.91,
@@ -235,9 +239,17 @@ export function gameUI(host, env) {
         : c.speed / c.size < 0.82
           ? 'Easy'
           : 'Standard';
+  function turnRate({ sens, profile, dpi, hiveDpi }) {
+    const scale = mouseScale({ sensitivity: sens, dpi, hiveDpi });
+    return yawFor(profile, scale.sensitivity);
+  }
   function config(override) {
     const cfg = { ...save.settings, ...(override || modeConfig()) };
-    cfg.yaw = yawFor(cfg.profile, cfg.sens);
+    // Retries and challenges use the current mouse preferences.
+    const { sens, profile, dpi, hiveDpi, rawMouse, direct, invert } = save.settings;
+    Object.assign(cfg, { sens, profile, dpi, hiveDpi, rawMouse, direct, invert });
+    if (hasRawMouseSetting) cfg.direct = rawMouse !== true;
+    cfg.yaw = turnRate(cfg);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
     cfg.goal =
@@ -538,18 +550,24 @@ export function gameUI(host, env) {
       })
       .join('')}</select></label>`;
   }
+  function mouseSettings() {
+    const inputMode = hasRawMouseSetting
+      ? field('rawMouse', 'Raw mouse input', 'checkbox')
+      : field('direct', 'Direct cursor', 'checkbox');
+    return `<div class="opts">${select(
+      'profile',
+      'Sensitivity scale',
+      profiles.map((p) => p[0]),
+    )}${field('sens', 'Sensitivity', 'number', 'step="any" required')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000" required')}<label class="field"><span>cm / 360°</span><input type="number" data-key="distance" min="0.000001" step="any" required></label>${field('hiveDpi', 'Hive DPI', 'number', 'min="50" max="64000" placeholder="Same"')}
+ ${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}<output id="sense" class="small gold"></output>${inputMode}${field('invert', 'Invert vertical axis', 'checkbox')}</div>
+ <p>Enter your mouse’s hardware DPI, then set sensitivity or the distance for one full turn. Changing scales keeps the same turn speed. Distances assume raw mouse input.</p>`;
+  }
   function settings(initial = save.settings) {
     draft = { ...initial };
     dialog(
       'settings',
       'Settings',
-      `<div class="label gold">Mouse & view</div><div class="opts">${select(
-        'profile',
-        'Sensitivity scale',
-        profiles.map((p) => p[0]),
-      )}${field('sens', 'Sensitivity', 'number', 'step="any" required')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000" required')}<label class="field"><span>cm / 360°</span><input type="number" data-key="distance" min="0.000001" step="any" required></label>
- ${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}<output id="sense" class="small gold"></output>${field('direct', 'Direct cursor', 'checkbox')}${field('invert', 'Invert vertical axis', 'checkbox')}</div>
- <p>Enter your mouse’s hardware DPI, then set sensitivity or the distance for one full turn. Changing scales keeps the same turn speed. Distances assume raw mouse input.</p>
+      `<div class="label gold">Mouse & view</div>${mouseSettings()}
  <div class="rule"></div><div class="label gold">Reticle & targets</div><div class="opts">${select('cross', 'Reticle', ['Dot', 'Cross', 'Cross + dot', 'Ring', 'Ring + dot'])}${range('crossSize', 'Reticle size', 0.4, 3)}${field('ink', 'Reticle color', 'color')}${field('color', 'Target color', 'color')}${select('skin', 'Finish', ['Core', 'Solid', 'Gloss'])}<div id="sample" style="background:#313f50;border-radius:calc(.35 * var(--unit));text-align:center"></div></div>
  <div class="rule"></div><div class="label gold">Experience</div><div class="opts">${range('brightness', 'Arena light', 0.15, 1.25)}${range('volume', 'Sound', 0, 100, 1, '')}${select(
    'cap',
@@ -565,7 +583,7 @@ export function gameUI(host, env) {
      [500, '500'],
    ],
  )}${field('fps', 'Show FPS', 'checkbox')}${field('hud', 'Score display', 'checkbox')}${field('fx', 'Impact effects', 'checkbox')}</div>
- <p>Press Escape or P to pause and release the mouse. Direct cursor keeps it unlocked and bypasses sensitivity.</p>
+ <p>${hasRawMouseSetting ? 'Raw mouse input uses your sensitivity during drills. Press P or Esc to release the mouse.' : 'Sensitivity applies to captured mouse movement. Press P to pause.'} Leave Hive DPI blank unless your mouse switches DPI outside the game.</p>
  <div class="spread settings-actions">${soft('Defaults', 'resetSettings', 'rotate-ccw', 'ghost')}<div class="settings-apply" inert>${action('Apply', 'apply', 'check')}</div></div>`,
       'settings',
     );
@@ -573,17 +591,21 @@ export function gameUI(host, env) {
   }
   function sample(changed) {
     $('.settings-apply').inert = Object.keys(draft).every((key) => draft[key] === save.settings[key]);
-    const yaw = yawFor(draft.profile, draft.sens);
+    const yaw = turnRate(draft);
     const sens = $('[data-key="sens"]');
     const distance = $('[data-key="distance"]');
-    sens.min = sensitivityFor(draft.profile, minYaw);
-    sens.max = sensitivityFor(draft.profile, maxYaw);
+    const ratio = draft.hiveDpi && draft.dpi ? draft.hiveDpi / draft.dpi : 1;
+    sens.min = sensitivityFor(draft.profile, minYaw * ratio);
+    sens.max = sensitivityFor(draft.profile, maxYaw * ratio);
     if (!changed || changed === 'distance' || changed === 'profile')
       sens.value = draft.sens > 0 ? Number(draft.sens.toPrecision(10)) : '';
-    const valid = sens.validity.valid && $('[data-key="dpi"]').validity.valid;
-    if (!changed || ['sens', 'dpi', 'profile'].includes(changed))
-      distance.value = valid ? Number(cmPerTurn(draft.dpi, yaw).toPrecision(6)) : '';
-    $('#sense').textContent = valid ? Number(yaw.toPrecision(7)) + '° / count' : '— ° / count';
+    const valid =
+      sens.validity.valid && $('[data-key="dpi"]').validity.valid && $('[data-key="hiveDpi"]').validity.valid;
+    const cm = cmPerTurn(draft.hiveDpi || draft.dpi, yaw);
+    if (!changed || ['sens', 'dpi', 'hiveDpi', 'profile'].includes(changed))
+      distance.value = valid ? Number(cm.toPrecision(6)) : '';
+    const physical = draft.hiveDpi ? cm.toFixed(2) + ' cm / 360° · ' : '';
+    $('#sense').textContent = valid ? physical + Number(yaw.toPrecision(7)) + '° / count' : '— ° / count';
     let cross = draft.cross;
     $('#sample').innerHTML =
       `<svg viewBox="0 0 230 42" width="100%" style="height:calc(2.6 * var(--unit))"><circle cx="70" cy="21" r="14" fill="#${draft.color.toString(16).padStart(6, '0')}"/><g transform="translate(154 21) scale(${draft.crossSize * 0.7})" fill="none" stroke="#${draft.ink.toString(16).padStart(6, '0')}" stroke-width="2">${[0, 2, 4].includes(cross) ? '<circle r="1.5" fill="currentColor"/>' : ''}${cross >= 3 ? '<circle r="9"/>' : ''}${[1, 2].includes(cross) ? '<path d="M-12 0h7M5 0h7M0 -12v7M0 5v7"/>' : ''}</g></svg>`;
@@ -621,7 +643,7 @@ export function gameUI(host, env) {
   }
   function validate() {
     const invalid = $$('input[data-key]').find(
-      (a) => a.type === 'number' && (a.value === '' || !a.validity.valid),
+      (a) => a.type === 'number' && ((a.value === '' && a.dataset.key !== 'hiveDpi') || !a.validity.valid),
     );
     if (invalid) {
       invalid.focus();
@@ -1237,7 +1259,7 @@ export function gameUI(host, env) {
       sample(k);
       return;
     }
-    draft[k] = v;
+    draft[k] = k === 'hiveDpi' && !a.value ? '' : v;
     if (a.type === 'range')
       a.nextElementSibling.textContent = (a.dataset.unit === '%' ? Math.round(100 * v) : v) + a.dataset.unit;
     if (modal === 'settings') sample(k);
@@ -1247,6 +1269,7 @@ export function gameUI(host, env) {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      // The browser can release pointer lock before the same Esc reaches us.
       if (modal === 'pause') return;
       if (modal) close();
       else if (screen !== 'home') render('home');

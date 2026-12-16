@@ -49,6 +49,7 @@ function targetAt(
   source: HTMLElement,
 ): { element: HTMLElement; drop: ThreadDrop } | undefined {
   const hit = event.target as Element;
+  if (hit.closest('.thread-load-more')) return;
   const section = hit.closest<HTMLElement>('[data-thread-group]');
   const group = section?.dataset.threadGroup as ThreadGroupName | undefined;
   if (!section || (group !== 'working' && group !== 'settled')) return;

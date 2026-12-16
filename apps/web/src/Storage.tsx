@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { ProjectStorage } from '../../../packages/contracts/src/workspaces.ts';
@@ -19,7 +20,7 @@ export function useProjectStorage(ids: string[] | undefined, revision: number) {
     const { signal } = controller;
     async function load(key: string) {
       try {
-        const res = await fetch('/api/storage', {
+        const res = await fetch(apiPath('/api/storage'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: key,

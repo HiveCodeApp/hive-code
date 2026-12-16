@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -12,6 +12,7 @@ import { serve } from '../apps/server/src/server.ts';
 import { snoozeLimit, type Command, type Thread } from '../packages/contracts/src/index.ts';
 import { Engine } from '../packages/core/src/engine.ts';
 import { Store } from '../packages/core/src/store.ts';
+import { threadRepositories } from '../packages/core/src/recent-projects.ts';
 import { titlePrompt, titleReply } from '../packages/core/src/thread-title.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 
@@ -178,6 +179,22 @@ function engineAt(cwd: string, db: string, prompts: string[] = []) {
   });
 }
 
+test('an earlier profile cannot rename a conversation after its account changes', async (ctx) => {
+  const cwd = folder(ctx);
+  const file = join(cwd, 'profile.sqlite');
+  const store = new Store(file);
+  const t = chat();
+  store.write([t], 'create');
+  store.close();
+  const engine = engineAt(cwd, file);
+  beforeRemoval(ctx, () => engine.close());
+  const request = engine.titleRequest(t.id);
+  engine.command(randomUUID(), { kind: 'configure', id: t.id, provider: 'codex', accountId: randomUUID() });
+  assert.throws(() => engine.applyTitle(t.id, request, 'Earlier account reply'), /changed/);
+  assert.equal(engine.list[0].title, t.title);
+  assert.throws(() => engine.titleRequest(t.id), /Send a message/);
+});
+
 test('moving a team keeps its history and files, and starts a fresh session there', async (ctx) => {
   const cwd = folder(ctx);
   const [a, b] = ['a.sqlite', 'b.sqlite'].map((name) => join(cwd, name));
@@ -185,6 +202,19 @@ test('moving a team keeps its history and files, and starts a fresh session ther
   const child = chat({ parent: lead.id });
   lead.children = [child.id];
   lead.messages[0].attachments = [note];
+  const verdict = 'Review only. gh repo clone private/reviewer-only';
+  // A reviewer using a second profile of the same provider wrote this reply.
+  assert.notEqual(lead.accountId, child.accountId);
+  lead.messages.push({
+    id: randomUUID(),
+    role: 'assistant',
+    provider: child.provider,
+    text: verdict,
+    verdict: true,
+    at: 3,
+  });
+  assert.doesNotMatch(titlePrompt(lead)!, /reviewer-only/);
+  assert.deepEqual(threadRepositories(lead), []);
   const other = chat();
   const blocked = [
     chat({ queue: [{ id: randomUUID(), prompt: 'next', at: 1, kind: 'chat' }] }),
@@ -222,8 +252,29 @@ test('moving a team keeps its history and files, and starts a fresh session ther
   there.command(randomUUID(), { kind: 'send', id: lead.id, prompt: 'Next', mode: 'queue' });
   there.tick();
   await flush();
+  assert.ok(moved.messages.some((m) => m.verdict && m.text === verdict));
+  assert.doesNotMatch(prompts[0], /reviewer-only/);
   assert.match(prompts[0], /Earlier reply/);
   assert.ok(prompts[0].endsWith('Next'));
+});
+
+test('a partial team journal cannot drop a lead or strand its child on restart', async (ctx) => {
+  const cwd = folder(ctx);
+  const [a, b] = ['a.sqlite', 'b.sqlite'].map((name) => join(cwd, name));
+  const lead = chat({ movingTo: 'b.sqlite' });
+  const child = chat({ parent: lead.id });
+  lead.children = [child.id];
+  const source = new Store(a);
+  source.write([lead, child], 'create');
+  source.close();
+  const destination = new Store(b);
+  destination.write([{ ...lead, movingTo: undefined }], 'create');
+  destination.close();
+  const engine = engineAt(cwd, a);
+  beforeRemoval(ctx, () => engine.close());
+  assert.equal(engine.writeFailed, true);
+  assert.equal(engine.list.length, 2);
+  assert.equal(engine.list.find((t) => t.id === lead.id)?.movingTo, 'b.sqlite');
 });
 
 test('an interrupted move leaves the thread in exactly one project', async (ctx) => {
@@ -329,6 +380,38 @@ test('the service lists closed projects, moves clean threads and renames on requ
   assert.equal((await post('/api/regenerate-title', {})).status, 400);
 
   assert.match((await app.moveThread(edited, there))!, /changes that would stay behind/);
+  // Files hidden by the overlap preview are still changes for a move.
+  const ignored = join(worktree(clean)!, 'cache-tools');
+  mkdirSync(ignored);
+  writeFileSync(join(ignored, 'new.txt'), 'important');
+  assert.match((await app.moveThread(clean, there))!, /changes that would stay behind/);
+  assert.ok(existsSync(join(ignored, 'new.txt')));
+  rmSync(ignored, { recursive: true });
+  // Unavailable Git metadata must not look like permission to use a
+  // different, shared workspace. Keep the original on either failure.
+  const dot = join(there.cwd, '.git');
+  const parked = dot + '.parked';
+  renameSync(dot, parked);
+  try {
+    writeFileSync(dot, 'unusable fixture');
+    assert.ok(await app.moveThread(clean, there));
+    assert.ok(worktree(clean));
+  } finally {
+    rmSync(dot, { force: true });
+    renameSync(parked, dot);
+  }
+  await app.close();
+  const sourceDot = join(here.cwd, '.git');
+  renameSync(sourceDot, sourceDot + '.parked');
+  try {
+    app = await start(here);
+    assert.match((await app.moveThread(clean, there))!, /couldn’t check/);
+    assert.ok(app.threads().some((t) => t.id === clean));
+    await app.close();
+  } finally {
+    renameSync(sourceDot + '.parked', sourceDot);
+  }
+  app = await start(here);
   assert.ok(await app.moveThread(clean, here), 'the open project is not a destination');
   assert.equal(await app.moveThread(clean, there), null);
   assert.equal(worktree(clean), undefined, 'an unchanged worktree is removed');
@@ -358,4 +441,31 @@ test('the service lists closed projects, moves clean threads and renames on requ
     projects.threads(there.cwd).threads.map((t) => t.id),
     [edited],
   );
+});
+
+test('duplicate folder labels remain distinct and stable in the picker and move menu', async (ctx) => {
+  const root = folder(ctx);
+  const home = openHome(join(root, 'state'));
+  const projects = new Projects(home);
+  beforeRemoval(ctx, () => {
+    projects.close();
+    home.close();
+  });
+  const folders = ['one/site', 'two/site', 'three/Scratch'].map((name) => {
+    const folder = join(root, name);
+    mkdirSync(folder, { recursive: true });
+    return home.project(folder);
+  });
+  for (const p of folders) await projects.remember(p);
+  const labels = () => {
+    const list = projects.threads(folders[0].cwd).projects;
+    assert.equal(new Set(list.map((p) => p.name)).size, 4);
+    assert.ok(!JSON.stringify(list).includes(root));
+    const saved = projects.list(folders[0].cwd, []).saved;
+    for (const entry of saved) assert.equal(list.find((p) => p.id === entry.id)?.name, entry.name);
+    return Object.fromEntries(saved.map((p) => [p.id, p.name]));
+  };
+  const before = labels();
+  await projects.remember(folders[0]);
+  assert.deepEqual(labels(), before);
 });

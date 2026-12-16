@@ -1,8 +1,15 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
+import {
+  ariaShortcut,
+  createShortcutMatcher,
+  defaultTerminal,
+  formatShortcut,
+  stroke,
+} from '../../../packages/contracts/src/shortcut-keys.ts';
 
 type ConsoleEvent =
-  | { kind: 'state'; title: string; dark: boolean; login: boolean }
+  | { kind: 'state'; title: string; dark: boolean; login: boolean; shortcut?: string[] }
   | { kind: 'data'; value: string }
   | { kind: 'exit'; success: boolean }
   | { kind: 'focus' };
@@ -100,6 +107,10 @@ async function init() {
   };
   element('end').onclick = () => bridge.action('end');
   element('hide').onclick = () => bridge.action('hide');
+  const matcher = createShortcutMatcher<'terminal'>();
+  let shortcut = defaultTerminal;
+  window.addEventListener('blur', matcher.reset);
+  document.addEventListener('pointerdown', matcher.reset);
   document.addEventListener(
     'keydown',
     (event) => {
@@ -108,10 +119,13 @@ async function init() {
         reviewPaste();
         focus();
       }
-      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'Backquote') {
+      const key = stroke(event);
+      if (!key || event.repeat) return;
+      const match = matcher.match(key, { terminal: shortcut });
+      if (match) {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) bridge.action('hide');
+        if (match === 'terminal') bridge.action('hide');
       }
     },
     true,
@@ -127,6 +141,13 @@ async function init() {
   bridge.listen((event) => {
     switch (event.kind) {
       case 'state': {
+        matcher.reset();
+        shortcut = event.shortcut ?? defaultTerminal;
+        const hide = element('hide');
+        hide.title = 'Hide terminal' + (shortcut.length ? ' (' + formatShortcut(shortcut) + ')' : '');
+        const aria = ariaShortcut(shortcut);
+        if (aria) hide.setAttribute('aria-keyshortcuts', aria);
+        else hide.removeAttribute('aria-keyshortcuts');
         signing = event.login;
         element('title').textContent = event.title;
         document.body.classList.toggle('signing', signing);

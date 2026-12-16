@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openDeviceLink } from '../apps/server/src/device-link.ts';
@@ -1775,6 +1776,87 @@ test('worker completion is already recoverable before the mailbox next polls', a
   assert.equal(worker.prompts.length, 1);
 });
 
+for (const [fault, name] of [
+  ['completed', 'a rolled-back worker completion cannot publish its in-memory answer'],
+  ['receipt', 'an unrelated sender receipt rollback stops the running paired worker'],
+] as const) {
+  test(name, async (t) => {
+    const h = delayedSync(t);
+    const { sender, worker } = h;
+    h.shared.hold = true;
+    await sender.request(await h.arm());
+    await h.heartbeat('03', () => h.relay());
+    await until(() => worker.releases.length === 1, 'the held paired worker');
+    const transfer = sender.engine.list[0].transferId;
+    assert.ok(transfer && worker.engine.list[0].transferId === transfer);
+
+    // Abort after the thread upsert. The completion has already staged a
+    // digest on the worker object, or a separate create has mutated the sender.
+    const failed = fault === 'completed' ? worker : sender;
+    const prior = failed.engine.revision;
+    const key = randomUUID();
+    const db = new DatabaseSync(join(failed.home, 'threads.db'));
+    try {
+      const target = fault === 'completed' ? "events WHEN NEW.kind = 'completed'" : 'receipts';
+      db.exec(`CREATE TRIGGER reject_handoff_write AFTER INSERT ON ${target}
+        BEGIN SELECT RAISE(ABORT, 'simulated project write failure'); END`);
+      if (fault === 'completed') {
+        worker.releases.shift()!();
+        await until(() => worker.engine.writeFailed, 'the failed completion write');
+      } else {
+        assert.throws(() =>
+          sender.engine.command(key, { kind: 'create', provider: 'demo', prompt: 'Unrelated draft' }),
+        );
+        assert.equal(sender.engine.writeFailed, true);
+        assert.equal(sender.engine.commandResult(key), null);
+      }
+      assert.equal(failed.engine.revision, prior);
+    } finally {
+      try {
+        db.exec('DROP TRIGGER IF EXISTS reject_handoff_write');
+      } finally {
+        db.close();
+      }
+    }
+
+    // Deliver stop packets normally, with no advance to the heartbeat timeout.
+    // Check the worker's outgoing reply slot before copying anything across.
+    await until(() => {
+      assert.ok(!readdirSync(worker.flags.folder!).some((file) => file.endsWith('-back-61.packet')));
+      h.relay();
+      return !sender.service.busy() && !worker.service.busy() && !worker.engine.liveCount;
+    }, 'both hosts to stop promptly after a project rollback');
+    assert.equal(h.phase(sender), 'failed');
+    assert.equal(h.phase(worker), 'failed');
+    assert.match(failed.state()?.message ?? '', /storage/i);
+    if (fault === 'receipt') assert.equal(worker.flags.aborted, 1);
+
+    function noDelivery() {
+      assert.deepEqual(h.answers(sender), []);
+      assert.deepEqual(sender.service.receiptOnly(), []);
+      for (const host of [sender, worker]) {
+        assert.equal(host.engine.list.length, 1);
+        const [thread] = host.engine.list;
+        assert.equal(thread.transferId, transfer);
+        assert.equal(thread.status, 'interrupted');
+        assert.equal(thread.handoff, undefined);
+        assert.equal(thread.paired?.digest, undefined);
+        assert.equal(thread.paired?.delivered, undefined);
+        assert.equal(thread.paired?.pendingReceipt, undefined);
+        assert.equal(thread.paired?.recovered, undefined);
+      }
+    }
+    noDelivery();
+    await sender.restart();
+    await worker.restart();
+    noDelivery();
+    assert.equal(sender.engine.commandResult(key), null);
+    await assert.rejects(worker.request({ kind: 'offerReply', transfer }));
+    assert.deepEqual(sender.prompts, []);
+    assert.deepEqual(worker.prompts, [PROMPT]);
+  });
+}
+
 test('failed receipt storage can never be acknowledged from in-memory state', async (t) => {
   const h = delayedSync(t);
   const { sender, worker } = h;
@@ -1788,9 +1870,13 @@ test('failed receipt storage can never be acknowledged from in-memory state', as
   const result = taskResult(sent.paired!.proof, 'gpu', ANSWER);
   const store = (sender.engine as unknown as { store: import('../packages/core/src/store.ts').Store }).store;
   t.mock.method(store, 'write', () => {
-    throw Error('storage failure');
+    throw Error('private database diagnostic');
   });
-  assert.throws(() => sender.engine.recoverHandoff(sent.id, result), /storage failure/);
+  assert.throws(() => sender.engine.recoverHandoff(sent.id, result), {
+    message: 'Hive could not save changes to this project.',
+  });
+  assert.equal(sender.engine.writeFailed, true);
+  assert.equal(sender.engine.list[0].paired?.recovered, undefined);
   assert.equal(sent.paired?.recovered, undefined);
   assert.throws(() => sender.engine.recoverHandoff(sent.id, result), /changed/);
   assert.deepEqual(h.answers(sender), []);

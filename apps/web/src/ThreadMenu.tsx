@@ -1,7 +1,9 @@
+import { projectDesktop } from './api';
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlarmClock,
+  Monitor,
   ChevronLeft,
   CalendarDays,
   Check,
@@ -71,7 +73,11 @@ export function useThreadMenu() {
       },
     };
   }
-  return { target, events, close: () => show(undefined) };
+  function header(id: string, row: HTMLElement, keyboard: boolean) {
+    const rect = row.getBoundingClientRect();
+    show({ id, row, x: rect.left, y: rect.bottom + 5, opened: Date.now(), keyboard });
+  }
+  return { target, events, header, close: () => show(undefined) };
 }
 
 export function returnTime(at: number) {
@@ -333,6 +339,8 @@ export function ThreadMenu({
   target,
   thread,
   projects,
+  destinations,
+  continueOn,
   close,
   send,
   rename,
@@ -346,6 +354,8 @@ export function ThreadMenu({
   target: Target;
   thread: SidebarThread;
   projects: ProjectThreads['projects'];
+  destinations: { id: string; name: string }[];
+  continueOn: (id: string) => void;
   close: () => void;
   send: (command: Command) => void;
   rename: () => void;
@@ -364,7 +374,9 @@ export function ThreadMenu({
     const row = target.row.isConnected
       ? target.row
       : document.querySelector('[data-thread-id="' + CSS.escape(id) + '"]');
-    row?.querySelector<HTMLElement>('.thread-link')?.focus({ preventScroll: true });
+    (row instanceof HTMLButtonElement ? row : row?.querySelector<HTMLElement>('.thread-link'))?.focus({
+      preventScroll: true,
+    });
   }
   useEffect(() => {
     if (closing) return;
@@ -386,7 +398,7 @@ export function ThreadMenu({
   const items: Item[] = [];
   if ('project' in thread) {
     items.push({
-      label: 'Open in ' + projects.find((p) => p.id === thread.project)?.name,
+      label: thread.copy ? 'Open chat' : 'Open in ' + projects.find((p) => p.id === thread.project)?.name,
       icon: Folder,
       run: open,
       disabled,
@@ -414,7 +426,7 @@ export function ThreadMenu({
       ],
     });
     const destinations = projects.filter((p) => !p.current && p.id !== scratchProject);
-    if (window.hiveDesktop?.moveThread && destinations.length)
+    if (projectDesktop?.moveThread && destinations.length)
       items.push({
         label: 'Move to project',
         icon: FolderInput,
@@ -429,6 +441,13 @@ export function ThreadMenu({
     if (busy(thread)) items.push({ label: 'Stop', icon: Square, run: () => send({ kind: 'stop', id }) });
     if (disabled) for (const item of items) item.disabled = true;
   }
+  if (destinations.length && ('project' in thread ? !thread.copy : !thread.parent))
+    items.push({
+      label: 'Continue on…',
+      icon: Monitor,
+      disabled,
+      children: destinations.map((c) => ({ label: c.name, icon: Monitor, run: () => continueOn(c.id) })),
+    });
   return createPortal(
     <Panel
       label="Thread actions"

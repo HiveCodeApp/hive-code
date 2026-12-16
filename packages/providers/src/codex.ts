@@ -1,4 +1,5 @@
 import { codexContext, codexTurnUsage, codexWindows } from './usage.ts';
+import { codexKeyApproval, codexKeyConfig } from './key-tools.ts';
 import { profileEnv, startProcess } from './process.ts';
 import {
   ProviderError,
@@ -72,6 +73,16 @@ function turnError(error: unknown, fallback: string): ProviderError {
   );
 }
 
+function userInput(text: string, parts?: RunProviderInput['parts']) {
+  return (
+    parts?.map((part) =>
+      part.type === 'image'
+        ? { type: 'image', url: 'data:' + part.mime + ';base64,' + part.data }
+        : { ...part, text_elements: [] },
+    ) ?? [{ type: 'text', text }]
+  );
+}
+
 export async function runCodex(
   input: RunProviderInput,
   workspace: Workspace,
@@ -82,6 +93,7 @@ export async function runCodex(
   if (input.effort !== undefined && !effortLevel(input.effort))
     throw new ProviderError('input', 'Invalid reasoning level', 'codex');
 
+  const keys = input.readOnly ? undefined : input.keys;
   const auto = automatic(input);
   // Codex accepts reviewer changes under "untrusted" but still routes every
   // prompt to the user. Use a switchable policy for interactive turns, keeping
@@ -326,7 +338,13 @@ export async function runCodex(
         respond(id, { permissions: {}, scope: 'turn' });
         return;
       case 'mcpServer/elicitation/request':
-        respond(id, { action: 'decline' });
+        // Hive asks the owner for the key itself. No other server may ask through here.
+        respond(
+          id,
+          keys && source === threadId && codexKeyApproval(params)
+            ? { action: 'accept', content: {}, _meta: null }
+            : { action: 'decline' },
+        );
         return;
       case 'item/tool/requestUserInput':
         emit('status', 'Codex asked an interactive question, which this adapter cannot answer');
@@ -685,6 +703,7 @@ export async function runCodex(
           config = { 'windows.sandbox': 'unelevated' };
       }
     }
+    if (keys) config = { ...config, ...codexKeyConfig(keys) };
     const policy: Dict = {
       cwd: workspace.root,
       approvalPolicy,
@@ -748,11 +767,7 @@ export async function runCodex(
     input.confirmHardware?.();
     const started = await request('turn/start', {
       threadId: id,
-      input: input.parts?.map((part) =>
-        part.type === 'image'
-          ? { type: 'image', url: 'data:' + part.mime + ';base64,' + part.data }
-          : { ...part, text_elements: [] },
-      ) ?? [{ type: 'text', text: input.prompt }],
+      input: userInput(input.prompt, input.parts),
       cwd: workspace.root,
       approvalPolicy,
       approvalsReviewer,
@@ -790,7 +805,7 @@ export async function runCodex(
         });
         if (result.status !== 'applied') throw Error('Reviewer change unavailable');
       });
-    input.onSteer(async (message: string) => {
+    input.onSteer(async (message, parts) => {
       await ready;
       if (settled || threadId === undefined || turnId === undefined) {
         throw new ProviderError('failed', 'Codex turn is no longer active', 'codex');
@@ -798,7 +813,7 @@ export async function runCodex(
       await request('turn/steer', {
         threadId,
         expectedTurnId: turnId,
-        input: [{ type: 'text', text: message }],
+        input: userInput(message, parts),
       });
     });
     await Promise.race([ready, finished]);

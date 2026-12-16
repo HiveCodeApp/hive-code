@@ -2,12 +2,14 @@ import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Thread } from '../../contracts/src/index.ts';
 import { mixedSession, threadRepositories } from './recent-projects.ts';
+import { moveFiles } from './move-thread.ts';
 import { Store } from './store.ts';
 
 function movable(t: Thread) {
   return (
     t.provider !== 'demo' &&
     !!t.accountId &&
+    !t.movingTo &&
     !t.transferId &&
     !t.handoff &&
     !t.retired &&
@@ -16,6 +18,7 @@ function movable(t: Thread) {
     !t.queue.length &&
     !t.schedule &&
     !t.approval &&
+    !t.secretRequest &&
     !t.wakeAt &&
     !t.reviewBatch?.length &&
     ['idle', 'stopped', 'failed'].includes(t.status) &&
@@ -27,6 +30,7 @@ function movable(t: Thread) {
 // for SQLite's atomic commit across attached files. Store reopens in WAL mode.
 export function moveProjectChats(scratch: string, destination: string, repo: string) {
   if (!existsSync(scratch) || destination === scratch) return 0;
+  moveFiles(scratch, destination);
   for (const path of [scratch, destination]) {
     const store = new Store(path);
     try {

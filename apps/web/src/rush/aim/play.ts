@@ -1,14 +1,17 @@
+import { hasRawMouseSetting, releaseAimLock, requestAimLock } from '../pointer';
 import type { ArcadeSound } from '../sound';
 import { AimRun, type Mode } from './run';
 import { mouseScale, validMouse, type MouseSettings } from './sensitivity';
 import { center, createStage, look } from './stage';
 
-function read(key: string) {
+function read(key: string, fallback = 0) {
   try {
-    const n = Number(localStorage.getItem('arcade.aim.' + key));
-    return Number.isFinite(n) && n > 0 ? n : 0;
+    const stored = localStorage.getItem('arcade.aim.' + key);
+    if (stored === null) return fallback;
+    const n = Number(stored);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
   } catch {
-    return 0;
+    return fallback;
   }
 }
 
@@ -33,13 +36,16 @@ export class Match {
   best = { relay: read('relay'), click: read('click'), track: read('track') };
   record = false;
   countdown = 0;
+  raw = !hasRawMouseSetting || read('raw', 1) === 1;
   direct = false;
   constructor() {
     if (!validMouse(this.mouse)) this.mouse = { sensitivity: this.mouse.sensitivity, dpi: 1600 };
   }
-  setMouse(settings: MouseSettings) {
+  setMouse(settings: MouseSettings, raw: boolean) {
     if (!validMouse(settings)) return;
     this.mouse = settings;
+    this.raw = raw;
+    if (hasRawMouseSetting) save('raw', Number(raw));
     save('sensitivity', settings.sensitivity);
     save('dpi', settings.dpi);
     save('hiveDpi', settings.hiveDpi ?? 0);
@@ -77,7 +83,7 @@ export function play(
     attempt++;
     locked = false;
     keys.clear();
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    releaseAimLock(canvas);
   };
   function pause() {
     if (!match.active) return;
@@ -89,16 +95,10 @@ export function play(
   async function capture() {
     const id = ++attempt;
     try {
-      try {
-        await canvas.requestPointerLock({ unadjustedMovement: true });
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'NotSupportedError')) throw error;
-        if (id === attempt) await canvas.requestPointerLock();
-      }
-      if (id !== attempt && !match.active && document.pointerLockElement === canvas)
-        document.exitPointerLock();
+      await requestAimLock(canvas, () => id === attempt);
     } catch {
       if (id !== attempt) return;
+      releaseAimLock(canvas);
       match.direct = true;
       aim(0, 0, false);
       Object.assign(view, center());
@@ -109,7 +109,7 @@ export function play(
     'pointerlockchange',
     () => {
       if (document.pointerLockElement === canvas) {
-        if (!match.active) return release();
+        if (!match.active || match.direct) return release();
         locked = true;
       } else if (locked) pause();
     },
@@ -132,7 +132,7 @@ export function play(
     sensitivity = mouseScale(match.mouse).sensitivity;
     match.phase = 'ready';
     match.countdown = resume ? 1 : 2;
-    match.direct = touch || !canvas.requestPointerLock;
+    match.direct = touch || !match.raw || !canvas.requestPointerLock;
     if (match.direct) Object.assign(view, center());
     aim(0, 0, !match.direct);
     canvas.focus({ preventScroll: true });
@@ -265,7 +265,16 @@ export function play(
     options,
   );
   window.addEventListener('keyup', (e) => keys.delete(e.code), options);
+  canvas.addEventListener(
+    'blur',
+    () => {
+      if (!match.direct) pause();
+    },
+    options,
+  );
+  window.addEventListener('hive-backgrounding', pause, options);
   window.addEventListener('blur', pause, options);
+  window.addEventListener('pagehide', pause, options);
   document.addEventListener(
     'visibilitychange',
     () => {

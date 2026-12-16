@@ -5,14 +5,16 @@ import { readClaudeLimits, readCodexLimits } from '../../../packages/providers/s
 import { discoverEffort, discoverModels } from '../../../packages/providers/src/models.ts';
 import type { Provider, ModelOption } from '../../../packages/contracts/src/index.ts';
 const provider = z.enum(['codex', 'claude']);
+const label = z.string().trim().min(1).max(48);
 const action = z.union([
   z.object({
     kind: z.literal('add'),
     provider,
-    label: z.string().trim().min(1).max(48),
+    label,
     // Anthropic Console bills per token. Only an explicit choice selects it.
     billing: z.enum(['subscription', 'api']).optional(),
   }),
+  z.strictObject({ kind: z.literal('rename'), id: z.uuid(), label }),
   z.object({
     kind: z.enum(['verify', 'login', 'confirm', 'instructions', 'remove', 'models', 'limits']),
     id: z.uuid(),
@@ -82,7 +84,7 @@ export class Profiles {
       await this.accounts.refresh(id);
       return this.accounts.env(id, provider);
     } catch {
-      throw Error('Could not confirm the saved account. Check your sign-in in Accounts.');
+      throw Error('Could not confirm the saved account. Check your sign-in in Settings → Providers.');
     } finally {
       this.notify();
     }
@@ -163,6 +165,10 @@ export class Profiles {
       }
       const item = this.list().find((x) => x.id === cmd.id);
       if (!item) throw Error('Unknown profile');
+      if (cmd.kind === 'rename') {
+        a.rename(cmd.id, cmd.label);
+        return true;
+      }
       this.models.delete(cmd.id);
       this.efforts.delete(cmd.id);
       if (cmd.kind === 'remove') {

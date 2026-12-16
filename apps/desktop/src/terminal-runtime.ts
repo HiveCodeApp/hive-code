@@ -4,7 +4,8 @@ import { rm } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
 
-export function projectShell(cwd: string, source: NodeJS.ProcessEnv = process.env): ConsoleCommand {
+/** The owner's environment, without Hive's own settings and ambient tokens. */
+export function shellEnvironment(source: NodeJS.ProcessEnv = process.env) {
   const env = { ...source };
   for (const key of Object.keys(env)) {
     if (
@@ -12,6 +13,10 @@ export function projectShell(cwd: string, source: NodeJS.ProcessEnv = process.en
     )
       delete env[key];
   }
+  return env;
+}
+
+export function projectShell(cwd: string, source: NodeJS.ProcessEnv = process.env): ConsoleCommand {
   return {
     title: 'PowerShell · Project folder',
     command: win32.join(
@@ -23,7 +28,7 @@ export function projectShell(cwd: string, source: NodeJS.ProcessEnv = process.en
     ),
     args: ['-NoLogo', '-NoProfile'],
     cwd,
-    env,
+    env: shellEnvironment(source),
   };
 }
 

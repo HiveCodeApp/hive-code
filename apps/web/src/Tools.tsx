@@ -62,11 +62,13 @@ export function useDialogSurface({ dialog, dismiss }: ModalControls, open = true
     const content = el.querySelector<HTMLElement>('[data-transition-clip]');
     const clip = () => {
       const top = el.offsetTop + (content?.offsetTop ?? 0);
-      const right = window.innerWidth - el.offsetLeft - el.offsetWidth;
-      const bottom = window.innerHeight - el.offsetTop - el.offsetHeight;
+      // Without a root snapshot Chromium can give the transition layer a
+      // zero-sized box. Clip to absolute dialog bounds, independent of that box.
+      const right = `calc(100% - ${el.offsetLeft + el.offsetWidth}px)`;
+      const bottom = `calc(100% - ${el.offsetTop + el.offsetHeight}px)`;
       document.documentElement.style.setProperty(
         '--dialog-clip',
-        `inset(${top}px ${right}px ${bottom}px ${el.offsetLeft}px round 19px)`,
+        `inset(${top}px ${right} ${bottom} ${el.offsetLeft}px round 19px)`,
       );
     };
     const observer = new ResizeObserver(clip);
@@ -109,11 +111,14 @@ export function Modal({
     | 'Projects'
     | 'Create project'
     | 'Open project'
+    | 'Private keys'
     | 'Decision needed'
+    | 'Continue from a copy?'
     | 'Settings'
     | 'Attachment'
     | 'Image preview'
     | 'Usage'
+    | 'Computers'
     | 'Machine activity'
     | 'Task hardware'
     | 'Sleep thread'
@@ -156,7 +161,7 @@ export function Modal({
             <ChartColumn size={19} />
           ) : title === 'Settings' ? (
             <Settings size={19} />
-          ) : title === 'Decision needed' ? (
+          ) : title === 'Private keys' || title === 'Decision needed' ? (
             <ShieldCheck size={19} />
           ) : title === 'Sleep thread' ? (
             <Moon size={19} />
