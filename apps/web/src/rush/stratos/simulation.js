@@ -1,3 +1,6 @@
+import { defaultYaw, minYaw, maxYaw } from './mouse.js';
+
+export const carbonGrid = 4;
 const TAU = Math.PI * 2,
   RAD = Math.PI / 180;
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -23,7 +26,7 @@ function config(input) {
   }
   val('goal', 0, 0, 9999999, true);
   val('mode', 0, 0, 23, true);
-  val('arena', 0, 0, 5, true);
+  val('arena', carbonGrid, 0, 5, true);
   val('seed', 1, 1, 2147483646, true);
   val('count', 3, 1, 12, true);
   val('secs', 60, 10, 600, true);
@@ -35,7 +38,7 @@ function config(input) {
   val('size', 1, 0.4, 2);
   val('speed', 1, 0.4, 2.5);
   val('spread', 1, 0.45, 1.5);
-  val('yaw', 0.03, 0.0003, 2);
+  val('yaw', defaultYaw, minYaw, maxYaw);
   val('fov', 103, 65, 132);
   val('crossSize', 1, 0.4, 3);
   val('brightness', 1, 0.15, 1.25);

@@ -30,6 +30,8 @@ pnpm exec tsx tests/rush-browser.ts --vault
 pnpm exec tsx tests/rush-browser.ts --floe
 pnpm exec tsx tests/rush-browser.ts --rhythm
 pnpm exec tsx tests/rush-browser.ts --stratos
+pnpm exec tsx --test tests/stratos-input.test.ts
+node tests/stratos-performance.mjs
 pnpm exec tsx tests/extensions-browser.ts
 pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
