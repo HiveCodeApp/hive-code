@@ -8,6 +8,8 @@ The simulation advances at input and frame timestamps with small integration ste
 
 In **Playlists**, Match Practice covers six 30-second drills. In a moving drill, open the style next to the category to compare Classic, Match and Evasive on a ten-second sample path. The preview uses the same movement integrator as the game. A fixed seed repeats its underlying choices. Adaptive difficulty and when you clear targets can still change what happens next. With seed zero, restart and Run again roll fresh paths. Same seed repeats the last configuration.
 
+![Juke's movement preview with Evasive selected](./movement-preview.png)
+
 Eleven drills use a per-target random stream and a 5 ms movement clock. Each target changes its timing over several strides. The controller selects turns, carries, short checks and speed changes at decision points. It reserves braking distance at the edges. Airborne steers separately on three axes. Free Fall has variable takeoffs and landing delays. Figure Eight and Orbit keep their smooth paths. Grid Rush now shuffles its standard opening unless Classic is selected.
 
 The tracking report compares contact in the first 250 ms after a lateral reversal with contact during the rest of the run. Overlapping windows count once. Earlier scores count as Classic. Each of the three styles has its own personal best. The simulated pace estimates use the same calibration for each style.
