@@ -615,6 +615,7 @@ export class Engine {
       if (row.focus) row.focus = redact(row.focus);
       if (row.reviewers) row.reviewers = visibleReviewers(thread);
       delete row.scratchHistory;
+      delete row.arrivalBrief;
       delete row.drainHistory;
       delete row.delegatedBrief;
       if (row.paired?.recovered || row.paired?.pendingReceipt) {
@@ -855,6 +856,7 @@ export class Engine {
     }
     t.provider = provider;
     delete t.scratchHistory;
+    delete t.arrivalBrief;
     delete t.session;
     delete t.reportedModel;
     delete t.contextUsage;
@@ -2324,6 +2326,7 @@ export class Engine {
             delete t.compactedAt;
             delete t.reportedEffort;
             delete t.scratchHistory;
+            delete t.arrivalBrief;
             delete t.drainHistory;
             delete t.delegatedBrief;
             t.accountId = c.accountId;
@@ -3516,6 +3519,13 @@ export class Engine {
           JSON.stringify(tail) +
           '\nCurrent request\n';
       }
+      // The owner asked for this when moving the chat, so it doesn't wait for project context.
+      if (t.arrivalBrief && !t.session)
+        context =
+          (context.endsWith(requestMarker) ? context.slice(0, -requestMarker.length) + '\n' : context) +
+          'Handoff from the previous computer\n' +
+          t.arrivalBrief +
+          requestMarker;
       if (job.suggestTitle && this.config.autoTitles?.() !== false) title = titleStream(suggest);
       const history =
         job.continuation && (!job.continuation.moved || shareHistory)
@@ -3723,6 +3733,7 @@ export class Engine {
           }
           if (e.type === 'session') {
             delete t.scratchHistory;
+            delete t.arrivalBrief;
             delete t.drainHistory;
             // A provider that could not resume starts over under a new id.
             if (t.session !== e.text) {
@@ -3812,6 +3823,8 @@ export class Engine {
       const tail = title?.('', true) ?? '';
       append(decision ? decision.visible(tail, true) : tail);
       endReply();
+      // The session that read the brief has it now.
+      delete t.arrivalBrief;
       const changes = [t];
       // Persist a completed reply together with its boundary and digest. A
       // disconnect before the next mailbox poll must not lose a whole turn.

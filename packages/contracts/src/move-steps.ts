@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hostProjectId } from './host-projects.ts';
 import { hostId } from './library.ts';
+import { moveHandoff } from './moves.ts';
 
 // POST /api/move, between the desktop and one host. The desktop asks the two hosts
 // in turn, and each step can be repeated after a lost connection. `docs/computers.md`
@@ -51,6 +52,8 @@ export const moveStep = z.discriminatedUnion('kind', [
     toName: name,
     /** Names of the keys saved for the project on the old computer. Never values. */
     keys: z.array(z.string().max(255)).max(1000).optional(),
+    /** Brief the agent there. See `moveHandoff`. */
+    handoff: moveHandoff.optional(),
   }),
   // The new computer owns the chat and goes on with it. Answers false when what
   // `prepare` made is gone, so it took nothing.

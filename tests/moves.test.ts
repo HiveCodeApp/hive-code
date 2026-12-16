@@ -194,6 +194,63 @@ test('a chat moves in the middle of a turn, with its files, and goes on there', 
   await stop();
 });
 
+test('a finished chat moves with a handoff and goes on there with the brief and the owner’s note', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start({ hold: true }), server.start({ hold: true })]);
+  const [there, here] = [await garden(server), await garden(pc)];
+  const id = await server.chat('Plant the roses', there.id);
+  const first = await until(() => server.runs[0]);
+  first.emit({ type: 'text', text: 'Planted three rows. Watering is next.' });
+  first.finish();
+  await server.idle(id, there.id);
+  const stop = f.sync();
+  const moves = await f.begin();
+  const handoff = { note: 'Use the rain barrel, not the hose.', start: true };
+  assert.deepEqual(await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId, handoff }), {
+    ok: true,
+  });
+  await f.arrived(id);
+
+  // Nothing was queued, and the new computer still starts a turn because the owner asked.
+  const next = await until(() => pc.runs[0]);
+  assert.match(next.prompt, /Handoff from the previous computer/);
+  assert.match(next.prompt, /Hive moved this chat from Studio to This PC\./);
+  assert.match(next.prompt, /Plant the roses/);
+  assert.match(next.prompt, /Watering is next\./);
+  assert.match(next.prompt, /Use the rain barrel, not the hose\./);
+  assert.match(next.prompt, /Continue the work described in the handoff\./);
+  next.finish();
+  await pc.idle(id, here.id);
+  // The brief is only for the first session there, and pages never see it.
+  const moved = (await pc.thread(id, here.id))!;
+  assert.equal('arrivalBrief' in moved, false);
+  await pc.command({ kind: 'send', id, prompt: 'And the tulips', mode: 'queue' }, here.id);
+  const later = await until(() => pc.runs[1]);
+  assert.doesNotMatch(later.prompt, /Handoff from the previous computer/);
+  later.finish();
+  await pc.idle(id, here.id);
+  await stop();
+});
+
+test('a move without a handoff leaves a finished chat waiting for the owner', async (t) => {
+  const f = setup(t);
+  const { pc, server } = f;
+  await Promise.all([pc.start({ hold: true }), server.start({ hold: true })]);
+  const [there, here] = [await garden(server), await garden(pc)];
+  const id = await server.chat('Plant the roses', there.id);
+  (await until(() => server.runs[0])).finish();
+  await server.idle(id, there.id);
+  const stop = f.sync();
+  const moves = await f.begin();
+  await moves.request({ kind: 'move', thread: id, from: serverId, to: pcId });
+  await f.arrived(id);
+  await wait(300);
+  assert.equal(pc.runs.length, 0);
+  assert.notEqual((await pc.thread(id, here.id))!.status, 'running');
+  await stop();
+});
+
 test('lost answers are asked again, and a move that began to cross survives a restart of the app', async (t) => {
   const f = setup(t);
   const { pc, server } = f;

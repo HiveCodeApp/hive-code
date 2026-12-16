@@ -281,6 +281,11 @@ export type Thread = {
   id: string;
   title: string;
   contextPending?: true;
+  /**
+   * What Hive tells the first new session after a move to this computer. It goes
+   * when a session starts. Never shown or copied to another computer.
+   */
+  arrivalBrief?: string;
   scratchHistory?: {
     accountId?: string;
     provider: Provider;
