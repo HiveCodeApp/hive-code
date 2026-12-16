@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { arcadeGames } from './games.ts';
 import type { bundledGame, Manifest } from './manifest.ts';
 
 const base = { api: 1, author: 'Hive', version: '1.0.0' } as const;
@@ -20,36 +21,7 @@ function arcade(
 }
 
 export const bundledExtensions: Manifest[] = [
-  arcade(
-    'rhythm',
-    'rooftop-rhythm',
-    'Rooftop Rhythm',
-    'Hit the arrows in time with three original songs or your own local videos.',
-  ),
-  arcade(
-    'floe',
-    'floe-fox',
-    'Floe Fox',
-    'Plan each hop or glide to reach the lighthouse. Play 24 puzzles each in Classic and Slide.',
-  ),
-  arcade(
-    'vault',
-    'vault-tanks',
-    'Vault Tanks',
-    'Bank shots and collect coins in 20 crypto-themed missions, solo or with a friend.',
-  ),
-  arcade(
-    'roll',
-    'agent-roll',
-    'Agent Roll',
-    'Guide a robot through obstacle courses. Collect tokens and reach the goal.',
-  ),
-  arcade('signal', 'signal-link', 'Signal Link', 'Rotate circuit tiles to reconnect the network.'),
-  arcade('lock', 'lock-shift', 'Lock Shift', 'Time your taps to open the lock.'),
-  arcade('survival', 'swarm-survival', 'Swarm Survival', 'Dodge waves of drones and upgrade your robot.'),
-  arcade('midway', 'midway-magic', 'Midway Magic', 'Aim for a high score across three carnival games.'),
-  arcade('stratos', 'stratos', 'Stratos', 'Play 24 aim drills, build playlists and review your runs in 3D.'),
-  arcade('aim', 'aim-relay', 'Aim Relay', 'Practice quick hits and steady tracking.'),
+  ...arcadeGames.map(({ game, id, name, summary }) => arcade(game, id, name, summary)),
   {
     ...base,
     id: 'hive.pulse-pairs',
@@ -59,8 +31,6 @@ export const bundledExtensions: Manifest[] = [
     permissions: ['activity'],
     game: { template: 'pairs', pairs: 6, palette: 'mint', seed: 21601 },
   },
-  arcade('league', 'rush-league', 'Rush League', 'Dodge defenders, dunk and score touchdowns in Prime Time.'),
-  arcade('tokenwild', 'tokenwild', 'Tokenwild', 'Build a village, recruit bots and raid rival bases.'),
   {
     ...base,
     id: 'hive.parallel',

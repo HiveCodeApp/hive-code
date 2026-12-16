@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright';
+import type { ArcadeCheck } from './check.ts';
 
-export async function checkStratos(page: Page) {
+const check: ArcadeCheck = async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Agent Arcade' });
   const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -64,4 +64,6 @@ export async function checkStratos(page: Page) {
   await button('Stratos').click();
   await dialog.locator('#boards').waitFor();
   await button('Close game').click();
-}
+  return 'Stratos passed its drill library, aiming, pause, dock, results, replay and simulated standings';
+};
+export default check;
