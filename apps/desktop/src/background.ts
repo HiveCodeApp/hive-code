@@ -36,6 +36,7 @@ export function background(root: string, notify: (message: string) => void, now 
   let settings = load(file);
   let previous: Map<string, Attention> | undefined;
   let nextAlert = 0;
+  const counts = new Map<string, number>();
   return {
     settings: () => ({ ...settings }),
     save(value: unknown) {
@@ -62,6 +63,19 @@ export function background(root: string, notify: (message: string) => void, now 
     reset() {
       previous = undefined;
       nextAlert = 0;
+    },
+    /** Threads on another computer that need the owner, when their number goes up. */
+    elsewhere(computer: string, waiting: number, focused: boolean) {
+      const before = counts.get(computer);
+      counts.set(computer, waiting);
+      if (before === undefined || waiting <= before || focused || !settings.notifications) return;
+      if (now() < nextAlert) return;
+      nextAlert = now() + 30_000;
+      try {
+        notify(messages.approval);
+      } catch {
+        // As below, a missing notification service changes nothing.
+      }
     },
     observe(threads: readonly Thread[], focused: boolean) {
       // Store only markers, never a thread or reference to mutable engine data.

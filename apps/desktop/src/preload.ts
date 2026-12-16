@@ -1,4 +1,5 @@
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
+import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 // Only forward a real click, keyboard activation or middle click. Keep the
@@ -51,6 +52,18 @@ if (windows) {
 }
 // No paths, credentials, filesystem operations or general IPC in the renderer.
 contextBridge.exposeInMainWorld('hiveDesktop', {
+  computer: ipcRenderer.sendSync('hive:computer'),
+  computers: {
+    list: () => ipcRenderer.invoke('hive:computers'),
+    act: (request) => ipcRenderer.invoke('hive:computers-act', request),
+    onChange: (listener) => {
+      const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
+      ipcRenderer.on('hive:computers-changed', receive);
+      return () => {
+        ipcRenderer.removeListener('hive:computers-changed', receive);
+      };
+    },
+  },
   arcade: {
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),

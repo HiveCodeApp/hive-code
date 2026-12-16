@@ -12,6 +12,7 @@ import {
   type ComputerRequest,
   type Computers,
 } from '../../../packages/contracts/src/computers.ts';
+import { hostProjectId } from '../../../packages/contracts/src/host-projects.ts';
 import { ask, openGateway, readJson, type Gateway, type Upstream } from './gateway.ts';
 import { openTunnel, readHostKey, SshError, sshRemote, type SshTarget, type Tunnel } from './ssh.ts';
 import type { Remote } from './remote.ts';
@@ -26,7 +27,7 @@ const saved = z.strictObject({
   version: z.literal(1),
   preferred: computerId,
   /** Shown when the app last closed or updated. */
-  last: computerId.optional(),
+  last: z.strictObject({ id: computerId, project: hostProjectId.optional() }).optional(),
   computers: z
     .array(
       z.strictObject({
@@ -358,8 +359,10 @@ export async function openComputers(opts: ComputersOptions) {
     };
   }
   const refuse = (reason: string): ComputerReply => ({ ok: false, reason });
-  /** Everything except `open`, which needs the window. */
-  async function act(request: Exclude<ComputerRequest, { kind: 'open' }>): Promise<ComputerReply> {
+  /** Everything except `open` and `sign-in`, which need the window. */
+  async function act(
+    request: Exclude<ComputerRequest, { kind: 'open' | 'sign-in' }>,
+  ): Promise<ComputerReply> {
     if (closed) return refuse('Hive is closing.');
     if (request.kind === 'check') {
       try {
@@ -431,7 +434,7 @@ export async function openComputers(opts: ComputersOptions) {
       links.delete(entry.id);
       state.computers = state.computers.filter((c) => c !== entry);
       if (state.preferred === entry.id) state.preferred = thisComputer;
-      if (state.last === entry.id) delete state.last;
+      if (state.last?.id === entry.id) delete state.last;
       rmSync(knownHosts(entry.id), { force: true });
       save();
       opts.notify();
@@ -456,15 +459,20 @@ export async function openComputers(opts: ComputersOptions) {
     get current() {
       return current;
     },
-    /** The window now shows this computer. */
-    show(id: string) {
+    /** The window now shows this computer, in this project there. */
+    show(id: string, project?: string) {
+      const moved = current !== id;
       current = id;
-      state.last = id;
-      save();
-      opts.notify();
+      if (state.last?.id !== id || state.last.project !== project) {
+        const known = hostProjectId.safeParse(project);
+        state.last = { id, ...(known.success && { project: known.data }) };
+        save();
+      }
+      if (moved) opts.notify();
     },
-    /** What to show at start. After an update, the computer that was open. */
-    first: (restored: boolean) => (restored && state.last) || state.preferred,
+    /** What to show at start. After an update, the page that was open. */
+    first: (restored: boolean): { id: string; project?: string } =>
+      (restored && state.last) || { id: state.preferred },
     origin: (id: string) => links.get(id)?.gateway.origin,
     /** Which computer a page belongs to. */
     owner: (origin: string) => [...links.values()].find((l) => l.gateway.origin === origin)?.entry.id,

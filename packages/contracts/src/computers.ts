@@ -96,6 +96,8 @@ export const computerRequest = z.discriminatedUnion('kind', [
   // Forgets the connection. Nothing on the other computer changes.
   z.strictObject({ kind: z.literal('remove'), id: computerId }),
   z.strictObject({ kind: z.literal('retry'), id: computerId }),
+  // Opens the provider's sign-in for this account in a terminal on that computer.
+  z.strictObject({ kind: z.literal('sign-in'), id: computerId, account: z.uuid() }),
   // Installs or updates Hive there. Unfinished turns are saved and continue afterwards.
   z.strictObject({ kind: z.literal('install'), id: computerId }),
 ]);

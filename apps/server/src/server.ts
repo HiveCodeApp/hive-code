@@ -930,6 +930,8 @@ export async function serve(
           receipts: Object.fromEntries(parsed.data.keys.map((key) => [key, engine.commandResult(key)])),
         });
       }
+      // For the owner's own terminal on this computer. Pages show names instead.
+      if (req.method === 'GET' && path === '/api/folder') return send(200, { cwd });
       // The reply never repeats the request, which can hold a key.
       if (path === '/api/secrets') {
         const result = secrets.request(req.method, body);

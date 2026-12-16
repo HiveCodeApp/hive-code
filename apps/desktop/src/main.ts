@@ -16,6 +16,19 @@ import { prepareInstall } from './install.ts';
 import { microphonePermission } from './microphone.ts';
 import { Updater } from './updater.ts';
 import { updateProviders } from './providerUpdates.ts';
+import { ask, readJson } from './gateway.ts';
+import { openComputers, type ComputerLinks } from './computers.ts';
+import { sshConsole, word } from './ssh.ts';
+import { inspectServer, installServer } from './server-setup.ts';
+import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
+import { projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
+import { shellEnvironment, projectShell } from './terminal-runtime.ts';
+import { api, build } from '../../server/src/host-info.ts';
+import {
+  computerRequest,
+  thisComputer,
+  type ComputerReply,
+} from '../../../packages/contracts/src/computers.ts';
 import { restoreThread, restoreWindow, updatePage } from './updateWindow.ts';
 import {
   app,
@@ -34,7 +47,7 @@ import {
 } from 'electron';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serve } from '../../server/src/server.ts';
@@ -75,6 +88,17 @@ let win: BrowserWindow | undefined;
 let dock: ReturnType<typeof terminalDock> | undefined;
 let arcade: ReturnType<typeof arcadeWindow> | undefined;
 let preferences: ReturnType<typeof background> | undefined;
+let computers: ComputerLinks | undefined;
+/** The session of this app's own window, for This PC and every gateway. */
+let windowSession = '';
+/** The owner clicked or typed, so Hive no longer changes computers by itself. */
+let touched = false;
+const originOf = (url: string) => url.split('/').slice(0, 3).join('/');
+const isLocal = (url: string) => !!service && originOf(url) === service.origin;
+/** Pages of this app: This PC's service, or a gateway to another computer. */
+const allowed = (url: string) => isLocal(url) || !!computers?.owner(originOf(url));
+/** The window shows another computer, where this PC's project doesn't matter. */
+const away = () => !!computers && computers.current !== thisComputer;
 let tray: Tray | undefined;
 let alert: Notification | undefined;
 const leave = desktopLeave();
@@ -111,7 +135,10 @@ function startTray() {
 }
 function observe() {
   if (!win || !service || !preferences || quitting || switching) return;
-  preferences.observe(service.threads(), win.isVisible() && win.isFocused());
+  const focused = win.isVisible() && win.isFocused();
+  preferences.observe(service.threads(), focused && !away());
+  for (const { id, phase, current, waiting } of computers?.list().computers ?? [])
+    if (id !== thisComputer && phase === 'connected') preferences.elsewhere(id, waiting, focused && current);
 }
 async function disposeDesktop() {
   arcade?.close();
@@ -178,6 +205,7 @@ async function quit(code = 0) {
   await updater?.close();
   try {
     await disposeDesktop();
+    await computers?.close();
     await service?.close();
     projects?.close();
     home?.close();
@@ -203,7 +231,7 @@ function keyProtector() {
     unprotect: (data: Buffer) => safeStorage.decryptString(data),
   };
 }
-async function launch(project: Project, scrollTop?: number, thread?: string) {
+async function launch(project: Project, scrollTop?: number, thread?: string, hidden = false) {
   if (!win) throw Error('Window not ready');
   try {
     projects?.moveChats(project);
@@ -244,13 +272,97 @@ async function launch(project: Project, scrollTop?: number, thread?: string) {
     url: local.origin + '/api/',
     path: '/api',
     name: 'hive',
-    value: local.createSession(),
+    value: (windowSession = local.createSession()),
     httpOnly: true,
     sameSite: 'strict',
   });
   const selected = thread ?? process.env.HIVE_RESTORE_THREAD;
   delete process.env.HIVE_RESTORE_THREAD;
+  if (hidden) return;
   await openPage(win, local.origin + restoreThread(selected, scrollTop));
+  computers?.show(thisComputer);
+}
+/** Loads another computer's page through its gateway. */
+async function visit(id: string, project?: string, thread?: string, scrollTop?: number) {
+  const origin = computers?.origin(id);
+  if (!win || !computers || !origin) throw Error('Unknown computer');
+  dock?.use(id);
+  computers.show(id, project);
+  await openPage(
+    win,
+    origin + '/' + (project ? '?project=' + project : '') + restoreThread(thread, scrollTop).slice(1),
+  );
+  leave.replacedProject();
+}
+async function openComputer(id: string, project?: string, thread?: string): Promise<ComputerReply> {
+  if (!win || !computers || !service || switching || quitting)
+    return { ok: false, reason: 'Wait for the current change to finish.' };
+  if (updater?.busy) return { ok: false, reason: 'Wait for the update to finish before switching.' };
+  if (id !== thisComputer) {
+    const computer = computers.list().computers.find((c) => c.id === id);
+    if (computer?.phase !== 'connected')
+      return { ok: false, reason: computer?.detail ?? 'This computer isn’t connected yet.' };
+    await visit(id, project, thread);
+    return { ok: true };
+  }
+  const here = projects?.threads(current).projects.find((p) => p.current)?.id;
+  const saved = projects?.threads(current).projects.find((p) => p.id.replace(/\.sqlite$/, '') === project);
+  if (project && !saved) return { ok: false, reason: 'This project is no longer on this PC.' };
+  if (saved && saved.id !== here) {
+    const reason = await openProject(
+      saved.id === 'scratch' ? { kind: 'scratch', thread } : { kind: 'saved', id: saved.id, thread },
+    );
+    if (typeof reason === 'string') return { ok: false, reason };
+    if (!reason) dock?.use(thisComputer);
+    return { ok: true };
+  }
+  dock?.use(thisComputer);
+  await openPage(win, service.origin + (restoreThread(thread) || '/'));
+  computers.show(thisComputer);
+  leave.replacedProject();
+  return { ok: true };
+}
+/** A shell in the open project on another computer, over the same confirmed connection. */
+async function remoteShell(): Promise<ConsoleCommand> {
+  const id = computers!.current;
+  const ssh = computers!.ssh(id);
+  const upstream = computers!.upstream(id);
+  const name = computers!.list().computers.find((c) => c.id === id)?.name ?? '';
+  if (!ssh) throw Error('Unknown computer');
+  const project = new URL(win!.webContents.getURL()).searchParams.get('project');
+  let cwd: string | undefined;
+  if (upstream) {
+    const answer = await ask(upstream, 'GET', projectRequestPath(project ?? undefined, '/api/folder'));
+    const body = await readJson(answer).catch(() => undefined);
+    if (body && typeof body === 'object' && 'cwd' in body && typeof body.cwd === 'string') cwd = body.cwd;
+  }
+  // A missing folder still leaves a useful shell in the home folder.
+  const script = (cwd ? 'cd -- ' + word(cwd) + ' 2>/dev/null; ' : '') + 'exec "${SHELL:-/bin/sh}" -l';
+  return {
+    ...sshConsole(ssh, 'sh -c ' + word(script)),
+    title: name + (cwd ? ' · Project folder' : ''),
+    cwd: app.getPath('home'),
+    env: shellEnvironment(),
+  };
+}
+async function remoteSignIn(id: string, account: string): Promise<ComputerReply> {
+  const ssh = computers?.ssh(id);
+  const upstream = computers?.upstream(id);
+  if (!ssh || !upstream || !dock) return { ok: false, reason: 'Connect to this computer first.' };
+  const answer = await ask(upstream, 'POST', '/api/accounts', {
+    body: JSON.stringify({ kind: 'instructions', id: account }),
+  });
+  const command = await readJson(answer).catch(() => undefined);
+  if (answer.status !== 200 || typeof command !== 'string')
+    return { ok: false, reason: 'This account can’t sign in now. Check that nothing is using it.' };
+  // The login shell finds the same claude and codex as the owner's own terminal.
+  await dock.login({
+    ...sshConsole(ssh, 'exec "${SHELL:-/bin/sh}" -lc ' + word(command)),
+    title: 'Sign in on ' + (computers!.list().computers.find((c) => c.id === id)?.name ?? ''),
+    cwd: app.getPath('home'),
+    env: shellEnvironment(),
+  });
+  return { ok: true };
 }
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
@@ -292,7 +404,7 @@ async function openProject(request: ProjectRequest) {
     if (project.cwd === current) return { current: true } as const;
     if (quitting) return;
     arcade?.close();
-    await dock?.close();
+    await dock?.close(thisComputer);
     alert?.close();
     await service?.close();
     service = undefined;
@@ -356,7 +468,6 @@ async function start() {
   );
   await projects.remember(project);
   const isolated = session.fromPartition(smoke ? 'hive-test' : 'persist:hive-desktop');
-  const allowed = (url: string) => !!service && url.split('/').slice(0, 3).join('/') === service.origin;
   isolated.setPermissionCheckHandler(
     (contents, permission, origin, details) =>
       contents === win?.webContents &&
@@ -412,7 +523,7 @@ async function start() {
       item.getURLChain().length !== 1 ||
       !(
         renderDownload(new URL(url).pathname, item.getMimeType()) ||
-        (item.getMimeType() === 'application/json' && extensionExport.test(url.slice(service!.origin.length)))
+        (item.getMimeType() === 'application/json' && extensionExport.test(url.slice(originOf(url).length)))
       )
     )
       e.preventDefault();
@@ -462,7 +573,17 @@ async function start() {
     win.setBackgroundColor(overlay(dark).color);
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('will-navigate', (e) => {
+    // Another computer's page changes projects by loading itself again, like a browser tab.
+    const to = new URL(e.url);
+    const id = computers?.owner(to.origin);
+    if (id && id === computers!.current && to.pathname === '/' && !e.frame?.parent) return;
+    e.preventDefault();
+  });
+  win.webContents.on('did-navigate', (_event, url) => {
+    const id = computers?.owner(originOf(url));
+    if (id) computers!.show(id, new URL(url).searchParams.get('project') ?? undefined);
+  });
   win.webContents.on('will-redirect', (e) => e.preventDefault());
   win.webContents.on('context-menu', (_event, params) => {
     if (
@@ -513,6 +634,7 @@ async function start() {
         quitting = true;
         try {
           await service?.close('update');
+          await computers?.close();
           await disposeDesktop();
           projects?.close();
           home?.close();
@@ -587,6 +709,31 @@ async function start() {
     event.sender === win.webContents &&
     event.senderFrame === win.webContents.mainFrame &&
     allowed(event.senderFrame.url);
+  // This PC's folders and projects. A page of another computer has no business with them.
+  const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
+    trusted(event) && isLocal(event.senderFrame!.url);
+  ipcMain.on('hive:computer', (event) => {
+    event.returnValue =
+      (trusted(event) && computers?.owner(originOf(event.senderFrame!.url))) || thisComputer;
+  });
+  ipcMain.handle('hive:computers', (event) => {
+    if (!trusted(event) || !computers) throw Error('Unavailable');
+    return computers.list();
+  });
+  ipcMain.handle('hive:computers-act', async (event, value): Promise<ComputerReply> => {
+    const request = computerRequest.safeParse(value);
+    if (!trusted(event) || !computers || quitting) return { ok: false, reason: 'Hive is closing.' };
+    if (!request.success) return { ok: false, reason: 'Check the address and try again.' };
+    touched = true;
+    try {
+      if (request.data.kind === 'open')
+        return await openComputer(request.data.id, request.data.project, request.data.thread);
+      if (request.data.kind === 'sign-in') return await remoteSignIn(request.data.id, request.data.account);
+      return await computers.act(request.data);
+    } catch {
+      return { ok: false, reason: 'That didn’t work. Try again.' };
+    }
+  });
   ipcMain.on('hive:drafts-changed', (event, dirty: unknown) => {
     leave.draftsChanged(trusted(event), dirty);
   });
@@ -622,7 +769,7 @@ async function start() {
     ipcMain.on('hive:terminal', (event) => {
       if (trusted(event) && service && !switching) {
         void dock
-          ?.toggle(current, !updater?.busy)
+          ?.toggle(away() ? remoteShell : () => projectShell(current), !updater?.busy)
           .catch(() =>
             dialog.showErrorBox(
               'Terminal unavailable',
@@ -669,14 +816,14 @@ async function start() {
   }
   let finding: AbortController | undefined;
   ipcMain.handle('hive:search-folders', async (event, query) => {
-    if (!trusted(event) || !projects) return [];
+    if (!trustedHere(event) || !projects) return [];
     return (await projects.search.search(query)).slice(0, 10);
   });
   ipcMain.on('hive:cancel-suggestion', (event) => {
     if (trusted(event)) finding?.abort();
   });
   ipcMain.handle('hive:suggest-project', async (event, query, account) => {
-    if (!trusted(event) || !projects || !service || finding || switching) return;
+    if (!trustedHere(event) || !projects || !service || finding || switching) return;
     const local = service;
     const choices = projects.list(current, local.recentRepositories(account));
     const known: ProjectSuggestion[] = [
@@ -700,15 +847,15 @@ async function start() {
     }
   });
   ipcMain.handle('hive:projects', (event, accountId) => {
-    if (!trusted(event) || !service) return;
+    if (!trustedHere(event) || !service) return;
     return projects?.list(current, service.recentRepositories(accountId));
   });
   ipcMain.handle('hive:project-threads', (event) => {
-    if (!trusted(event) || !projects) return { projects: [], threads: [] };
+    if (!trustedHere(event) || !projects) return { projects: [], threads: [] };
     return projects.threads(current);
   });
   ipcMain.handle('hive:move-thread', async (event, thread, destination) => {
-    if (!trusted(event) || !projects || !service || switching || quitting || updater?.busy)
+    if (!trustedHere(event) || !projects || !service || switching || quitting || updater?.busy)
       return 'Wait for the current project change or update to finish.';
     if (typeof thread !== 'string' || typeof destination !== 'string') return 'Choose a project.';
     // Another project can't open or move threads until both databases are closed again.
@@ -724,7 +871,7 @@ async function start() {
     }
   });
   ipcMain.handle('hive:open-project', (event, request) => {
-    if (!trusted(event)) return;
+    if (!trustedHere(event)) return;
     finding?.abort();
     return openProject(request);
   });
@@ -748,7 +895,54 @@ async function start() {
       },
     ]),
   );
-  await launch(project, previous?.scrollTop);
+  if (!smoke) {
+    win.webContents.on('input-event', (_event, input) => {
+      if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown')
+        touched = true;
+    });
+    computers = await openComputers({
+      root: home.root,
+      webRoot: join(folder, 'web'),
+      own: { api, build },
+      allowed: (session) => session === windowSession,
+      inspect: inspectServer,
+      install: installServer,
+      local: () => ({
+        name: hostname(),
+        host: service?.info?.host,
+        ...(service?.counts() ?? { working: 0, waiting: 0 }),
+      }),
+      notify: () => {
+        if (win && !win.isDestroyed() && !quitting)
+          win.webContents.send('hive:computers-changed', computers?.list());
+      },
+    });
+    powerMonitor.on('resume', () => computers?.wake());
+  }
+  const first = computers?.first(!!previous) ?? { id: thisComputer };
+  const restored = process.env.HIVE_RESTORE_THREAD;
+  if (first.id === thisComputer) await launch(project, previous?.scrollTop);
+  else {
+    await launch(project, undefined, undefined, true);
+    // Usually it answers before the window would have appeared. Otherwise start on
+    // this PC, and move over once it answers unless the owner already began something.
+    const ready = async (ms: number) => {
+      for (const end = Date.now() + ms; Date.now() < end && !quitting; await delay(100))
+        if (computers?.phase(first.id) === 'connected') return true;
+      return false;
+    };
+    if (await ready(4000)) await visit(first.id, first.project, restored, previous?.scrollTop);
+    else {
+      await openPage(win, service!.origin + '/');
+      computers!.show(thisComputer);
+      void ready(60000)
+        .then(async (connected) => {
+          if (connected && !touched && !switching && !quitting)
+            await visit(first.id, first.project, restored);
+        })
+        .catch(() => {});
+    }
+  }
   if (smoke) {
     for (let i = 0; i < 80; i++) {
       if (await verify(win)) {

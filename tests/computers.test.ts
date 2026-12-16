@@ -228,7 +228,7 @@ test('a page reaches the server through the gateway and reconnects after a break
   assert.deepEqual(await links.act({ kind: 'rename', id, name: 'Server' }), { ok: true });
   links.show(id);
   assert.equal((await links.act({ kind: 'remove', id })).ok, false);
-  assert.equal(links.first(true), id);
+  assert.equal(links.first(true).id, id);
   links.show('local');
   assert.ok((await links.act({ kind: 'remove', id })).ok);
   assert.equal(links.list().computers.length, 1);
@@ -255,7 +255,7 @@ test('a saved computer connects by itself the next time, at the same address', a
   await second.phase('connected');
   assert.equal(second.links.origin(id), origin);
   assert.equal(second.links.owner(origin!), id);
-  assert.equal(second.links.first(false), id);
+  assert.equal(second.links.first(false).id, id);
 });
 
 test('an unconfirmed fingerprint adds nothing', async (t) => {
