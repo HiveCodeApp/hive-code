@@ -125,10 +125,13 @@ ssh -N -L 127.0.0.1:4317:127.0.0.1:4317 user@your-private-host
 
 Retrieve the access file privately with your usual secure file transfer method. Leave the service on loopback. No web server, firewall, SSH or Tailscale configuration changes are needed. Stop Hive with Ctrl+C. Keep the host running for schedules.
 
+On a Linux server, [install Hive as a service](always-on.md) to keep it running after you log out and bring it back after a reboot.
+
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `HIVE_HOME` | `~/.local/share/hive` | Private directory with mode 0700, one access file and a separate database per canonical project path |
 | `HIVE_PROJECT` | `<HIVE_HOME>/scratch` | One trusted directory. Select a repository root for Git previews |
+| `HIVE_PROJECTS` | `~/projects` | Where a host without the desktop app puts projects it clones or creates. Made on first use |
 | `HIVE_PORT` | 4317 | Loopback HTTP port |
 | `HIVE_LIMIT` | 8 | Optional fixed limit of 1 to 32 simultaneous turns. Overrides the saved machine setting |
 
