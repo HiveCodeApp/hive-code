@@ -24,7 +24,10 @@ export async function windowControls(win: BrowserWindow, folder: string, dark: b
   wc.on('will-navigate', (event) => event.preventDefault());
   wc.on('will-redirect', (event) => event.preventDefault());
   wc.ipc.on('caption:action', (event, action) => {
-    if (!win.isDestroyed() && view.getVisible()) captionAction(win, wc, page, event, action);
+    if (win.isDestroyed() || !view.getVisible()) return;
+    // Return typing to the workspace first, so it has focus after a resize or restore.
+    if (wc.isFocused()) win.webContents.focus();
+    captionAction(win, wc, page, event, action);
   });
   view.setBackgroundColor('#00000000');
   win.contentView.addChildView(view);
@@ -63,6 +66,12 @@ export async function windowControls(win: BrowserWindow, folder: string, dark: b
     if (!wc.isDestroyed()) wc.close();
   });
   wc.on('did-finish-load', sync);
+  wc.on('render-process-gone', () => {
+    // Reload outside the crash event. The window would otherwise lose its buttons.
+    setTimeout(() => {
+      if (!win.isDestroyed() && !wc.isDestroyed()) void wc.loadURL(page).catch(() => {});
+    }, 250);
+  });
   layout();
   await wc.loadURL(page);
   return {
