@@ -1,7 +1,8 @@
 // The real desktop app, the real OpenSSH and the real server package against a Linux
 // server in a temporary folder. Only systemd is a stand-in there.
 // Needs Linux, sshd and Electron: HIVE_ELECTRON=/path/to/electron.
-// Run `pnpm build && node scripts/desktop.mjs` first.
+// Run `pnpm build && node scripts/desktop.mjs` first. With HIVE_OLD_SERVER, the path of an
+// older version's hive.mjs, that one runs on the server first and the app replaces it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,11 +45,12 @@ writeFileSync(
   server.unit,
   renderUnit({
     node: process.execPath,
-    script: join(server.home, 'gone/hive.mjs'),
+    script: process.env.HIVE_OLD_SERVER || join(server.home, 'gone/hive.mjs'),
     path: server.bin,
     settings: { HIVE_PORT: String(port) },
   }),
 );
+if (process.env.HIVE_OLD_SERVER) assert.equal(server.systemctl('start', 'hive.service').status, 0);
 for (const name of ['pc', 'Garden']) mkdirSync(at(name), { mode: 0o700 });
 execFileSync('git', ['-C', at('Garden'), 'init', '--quiet']);
 const sshd = await privateSshd(at('ssh'), server.env);
@@ -142,8 +144,11 @@ try {
   });
   assert.ok(added.ok && added.id, JSON.stringify(added));
   const id = added.id;
-  await phase('setup');
-  await act({ kind: 'install', id });
+  // An older Hive that runs as the service is updated without asking.
+  if (!process.env.HIVE_OLD_SERVER) {
+    await phase('setup');
+    await act({ kind: 'install', id });
+  }
   await phase('connected', 120000);
   const unit = readFileSync(server.unit, 'utf8');
   assert.match(unit, /hive-app\/current\/hive\.mjs/);
