@@ -72,7 +72,7 @@ async function server(root: string, port = 0) {
 
 test('an SSH destination can never become an option or a second argument', () => {
   const check = (address: string) => computerRequest.safeParse({ kind: 'check', address }).success;
-  for (const good of ['user@server', 'my-vps', 'root@192.0.2.4', 'a.b@host.example.ts.net', '[2001:db8::1]'])
+  for (const good of ['user@server', 'my-vps', 'root@192.0.2.4', 'a.b@host.private.example.test', '[2001:db8::1]'])
     assert.ok(check(good), good);
   for (const bad of ['-oProxyCommand=x', 'a b', 'a;b', '$(x)', 'a\nb', '`x`', '', "a'b"])
     assert.ok(!check(bad), bad);
