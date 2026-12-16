@@ -3,6 +3,7 @@ import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.
 import { z } from 'zod';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
+import type { SecretRequest } from './secrets.ts';
 import { profileRef, type Recall, type PersonalPolicy, type ProfileCard } from './personal.ts';
 
 export const threadTitle = z
@@ -340,6 +341,8 @@ export type Thread = {
   queue: Work[];
   active?: Work & { compacting?: true; startedAt: number; permission?: 'auto' | 'ask' };
   approval?: { id: string; text: string };
+  // Keys an agent asked for, while `status` is `approval`. Names and reasons only.
+  secretRequest?: SecretRequest;
   canSteer?: boolean;
   reason?: string;
   wakeAt?: number;
