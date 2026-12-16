@@ -1,3 +1,10 @@
+import { startRequest, type StartRequest } from '../packages/contracts/src/placement.ts';
+import {
+  moveRequest,
+  forgetMoveRequest,
+  type MoveRequest,
+  type MoveStep,
+} from '../packages/contracts/src/moves.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { ownerBrowser, shot } from './owner-browser.ts';
@@ -61,6 +68,13 @@ await ownerBrowser(async (page, origin, unlock) => {
     children: [],
     messages: [{ role: 'assistant', text: 'Checked both themes.', id: randomUUID(), at: Date.now() }],
   });
+  const account = randomUUID();
+  const starts: StartRequest[] = [];
+  const moves: MoveRequest[] = [];
+  await page.exposeFunction('recordStart', (r: unknown) => starts.push(startRequest.parse(r)));
+  await page.exposeFunction('recordMove', (r: unknown) =>
+    moves.push((forgetMoveRequest.safeParse(r).success ? forgetMoveRequest : moveRequest).parse(r)),
+  );
   const requests: ComputerRequest[] = [];
   await page.exposeFunction('recordComputer', (request: unknown) =>
     requests.push(computerRequest.parse(request)),
@@ -94,10 +108,18 @@ await ownerBrowser(async (page, origin, unlock) => {
         recordComputer: (r: ComputerRequest) => Promise<void>;
         phase: (phase: ComputerPhase, detail?: string) => void;
         pcCalls: number;
+        recordStart(r: StartRequest): Promise<void>;
+        recordMove(r: MoveRequest): Promise<void>;
+        step(thread: string, step?: MoveStep, detail?: string): void;
+        release?: () => void;
       };
       mock.phase = (phase, detail = '') => {
         server.phase = phase;
         server.detail = detail;
+        update(structuredClone(list));
+      };
+      mock.step = (thread, step, detail) => {
+        list.moves = step ? [{ thread, step, detail, title: 'Palette', from: id, to: 'local' }] : [];
         update(structuredClone(list));
       };
       mock.pcCalls = 0;
@@ -144,8 +166,26 @@ await ownerBrowser(async (page, origin, unlock) => {
             update = f;
             return () => {};
           },
+          async start(r) {
+            await mock.recordStart(r);
+            if (r.command.kind === 'create' && r.command.prompt === 'Check colours.') {
+              await new Promise<void>((resolve) => (mock.release = resolve));
+              return { ok: false, reason: 'Studio is busy.' };
+            }
+            return r.computer === id && !remote
+              ? { ok: true, here: false, computer: id, thread: row.id, why: 'Chosen' }
+              : { ok: true, here: true, why: 'Available' };
+          },
+          async move(r) {
+            await mock.recordMove(r);
+            if (r.kind === 'forget-move') mock.step(r.thread);
+            else if (r.from === id && r.thread === row.id && !r.fromCopy)
+              return { ok: false, reason: 'Offline', copy: row.copy!.seen };
+            return { ok: true };
+          },
           async act(r) {
             await mock.recordComputer(r);
+            if (r.kind === 'sign-in') return { ok: false, reason: 'Could not open the terminal.' };
             if (r.kind === 'check') return { ok: true, fingerprint };
             if (r.kind === 'add') {
               list.computers.push(server);
@@ -185,6 +225,34 @@ await ownerBrowser(async (page, origin, unlock) => {
       });
     const route = projectRoute(url.pathname);
     if (route) url.pathname = route.path;
+    if (route && url.pathname === '/api/state') {
+      const response = await r.fetch({ url: url.href });
+      const base = await response.json();
+      return r.fulfill({
+        json: {
+          ...base,
+          threads: [
+            ...base.threads,
+            {
+              id: member,
+              parent: thread,
+              title: 'Contrast check',
+              provider: 'demo',
+              status: 'idle',
+              created: 1,
+              updated: 1,
+              children: [],
+              queue: [],
+              messages: [],
+              settled: false,
+            },
+          ],
+          accounts: [
+            { id: account, provider: 'codex', label: 'Demo account', connected: false, verified: false },
+          ],
+        },
+      });
+    }
     if (url.pathname === '/api/library/share') {
       if (r.request().method() === 'POST') shared = r.request().postDataJSON().shared;
       return r.fulfill({ json: { shared } });
@@ -203,6 +271,8 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.goto(origin);
   await unlock();
   const trigger = button('Switch computer · This PC');
+  const runs = page.getByRole('combobox', { name: 'Runs on' });
+  assert.equal(await runs.count(), 0);
   await trigger.focus();
   await page.keyboard.press('Enter');
   await button('Manage computers').waitFor();
@@ -236,18 +306,71 @@ await ownerBrowser(async (page, origin, unlock) => {
   await phase('connected');
   await button('Make preferred').click();
   await page.locator('.computer-entry').filter({ hasText: 'Studio' }).getByText('Preferred').waitFor();
+  const sharingSaved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/library/share') && r.request().method() === 'POST',
+  );
   await page.getByLabel('Keep on this PC').click();
+  await sharingSaved;
   await page.getByLabel('Keep on this PC').and(page.locator(':checked')).waitFor();
   assert.equal(shared, false);
   await button('Remove').click();
   await page.getByText(/Nothing on the server is deleted/).waitFor();
   await button('Cancel').click();
+  await button('Cancel').waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({ state: 'hidden' });
   await trigger.click();
   await page.getByText('2 working · 1 waiting').waitFor();
   await settle();
   await shot(page, 'computers-switch');
   await page.keyboard.press('Escape');
+  await button('Manage computers').waitFor({ state: 'hidden' });
+  const draft = page.getByLabel('Message', { exact: true });
+  await phase('offline', 'Check the connection.');
+  await runs.click();
+  await page.getByText(/Hive picks your preferred/).waitFor();
+  assert.equal(
+    await page.getByRole('option', { name: /Studio.*Check the connection/ }).getAttribute('aria-disabled'),
+    'true',
+  );
+  await settle();
+  await shot(page, 'moves-picker');
+  await page.keyboard.press('Escape');
+  await phase('connected');
+  await runs.click();
+  await page.getByRole('option', { name: /Studio.*Connected/ }).click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('hive.runsOn')), id);
+  await draft.fill('Check colours.');
+  await draft.press('Enter');
+  await button('Starting chat').waitFor();
+  await page.waitForFunction('!!window.release');
+  await draft.press('Enter');
+  assert.equal(starts.length, 1);
+  assert.deepEqual(starts[0].project, { id: local, name: 'Atlas', repo: 'GROUP/Atlas' });
+  assert.equal(starts[0].computer, id);
+  await shot(page, 'moves-starting');
+  await page.evaluate('window.release()');
+  await page.getByText('Studio is busy.').waitFor();
+  assert.equal(await draft.inputValue(), 'Check colours.');
+  await draft.fill('Review contrast.');
+  await draft.press('Enter');
+  await page.waitForFunction(() => document.querySelector('textarea')?.value === '');
+  assert.equal(starts.length, 2);
+  assert.equal(await page.locator('.timeline article').count(), 0);
+  await draft.fill('Read this note.');
+  await page
+    .locator('.composer input[type=file]')
+    .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('Palette') });
+  await button('Send').click();
+  await page.getByText(/Attachments stay/).waitFor();
+  await page.locator('.attachment-chip').waitFor();
+  assert.equal(starts.length, 2);
+  await runs.click();
+  await page.getByRole('option', { name: /^Auto/ }).click();
+  await button('Send').click();
+  await page.locator('.timeline article.assistant').first().waitFor();
+  assert.equal(starts.length, 2);
+  assert.equal(await runs.count(), 0);
   const remote = page.locator('[data-thread-id="' + thread + '"]');
   await remote.getByText('Studio').waitFor();
   await remote.getByRole('button').click();
@@ -255,7 +378,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.deepEqual(requests.at(-1), { kind: 'open', id, project, thread });
   await phase('offline');
   await trigger.click();
-  await page.getByText('Offline', { exact: true }).waitFor();
+  await page.locator('.computer-list').getByText('Offline', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await remote.getByRole('button').click();
   await page.getByText(/amber/).waitFor();
@@ -263,6 +386,26 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.getByText(/Read-only copy · Studio · Saved 5 minutes ago/).waitFor();
   await settle();
   await shot(page, 'computers-copy');
+  await button('Continue here').evaluate((el: HTMLButtonElement) => {
+    el.click();
+    el.click();
+  });
+  const dialog = page.getByRole('dialog', { name: 'Continue from a copy?' });
+  await dialog.getByText(/separate branch/).waitFor();
+  await shot(page, 'moves-midway', true);
+  await shot(page, 'moves-confirm');
+  await dialog.getByRole('button', { name: 'Continue here' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  assert.deepEqual(moves, [
+    { kind: 'move', thread, from: id, to: 'local' },
+    { kind: 'move', thread, from: id, to: 'local', fromCopy: true },
+  ]);
+  await phase('connected');
+  await button('Open on Studio').click();
+  await settle();
+  assert.deepEqual(requests.at(-1), { kind: 'open', id, project, thread });
+  await phase('offline');
   await page.getByLabel('Team member').click();
   await page.getByText('Contrast check', { exact: true }).click();
   await page.getByText('Checked both themes.').waitFor();
@@ -278,9 +421,14 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Retry').click();
   await page.getByText(/amber/).waitFor();
   await button('Switch to light mode').click();
+  await settle();
+  await phase('connected');
+  await button('Open on Studio').waitFor();
+  await settle();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 375, height: 800 });
+  await page.setViewportSize({ width: 390, height: 800 });
   await shot(page, 'computers-copy-narrow');
+  await shot(page, 'moves-copy-narrow');
   await button('Threads').click();
   await trigger.click();
   await button('Manage computers').click();
@@ -292,9 +440,72 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.getByLabel('Folder path, repository or project name').waitFor();
   await page.keyboard.press('Escape');
   const message = page.getByLabel('Message', { exact: true });
+  await runs.waitFor();
+  assert.ok(
+    await runs.evaluate(
+      (el) =>
+        Math.abs(
+          el.getBoundingClientRect().top - document.querySelector('.submit')!.getBoundingClientRect().top,
+        ) < 10,
+    ),
+  );
+  await shot(page, 'moves-narrow');
   await message.fill('Review the colour palette.');
   await message.press('Enter');
   await page.locator('.timeline article.assistant').first().waitFor();
+  assert.equal(starts.at(-1)?.computer, 'auto');
+  assert.equal(starts.at(-1)?.project.id, project);
+  const lead = page.locator('.thread-row:has(.chosen)');
+  const active = (await lead.getAttribute('data-thread-id'))!;
+  const step = (step?: MoveStep, detail?: string) =>
+    page.evaluate(
+      ([id, s, d]) =>
+        (window as unknown as { step: (id: string, s?: string, d?: string) => void }).step(id!, s, d),
+      [active, step, detail],
+    );
+  const destination = async () => {
+    await page.getByRole('menuitem', { name: 'Continue on…' }).click();
+    await page.getByRole('menuitem', { name: 'This PC' }).click();
+    await page.getByRole('menu').first().waitFor({ state: 'hidden' });
+    assert.deepEqual(moves.at(-1), { kind: 'move', thread: active, from: id, to: 'local' });
+  };
+  await button('Thread actions').click();
+  await destination();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.locator('[data-thread-id="' + member + '"]').click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Thread actions' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'Continue on…' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'hidden' });
+  await lead.click({ button: 'right' });
+  await destination();
+  await message.fill('Keep this draft.');
+  for (const [value, label] of [
+    ['stopping', 'Stopping safely'],
+    ['copying', 'Copying the chat and files'],
+    ['starting', 'Starting on This PC'],
+    ['waiting', 'Waiting for This PC'],
+  ] as const) {
+    await step(value, value === 'waiting' ? 'Reconnect to finish.' : undefined);
+    await lead.getByText(label).waitFor();
+    await page.locator('.chat-alerts').getByText(label).waitFor();
+    assert.ok(await button('Send').isDisabled());
+  }
+  await message.press('Enter');
+  assert.equal(await message.inputValue(), 'Keep this draft.');
+  await page.getByText('Reconnect to finish.').waitFor();
+  await shot(page, 'moves-waiting');
+  await step('failed', 'No space left.');
+  await page.getByText(/No space left/).waitFor();
+  assert.ok(await button('Send').isEnabled());
+  await shot(page, 'moves-failed');
+  await button('Try again').click();
+  await button('Dismiss').click();
+  await lead.getByText("Couldn't move").waitFor({ state: 'hidden' });
+  assert.deepEqual(moves.at(-1), { kind: 'forget-move', thread: active });
+  assert.equal(moves.length, 6);
+  await message.fill('');
+  await page.setViewportSize({ width: 390, height: 800 });
   await phase('reconnecting');
   await button('Go to This PC').waitFor();
   assert.ok(await page.locator('.timeline article.assistant').first().isVisible());
@@ -310,4 +521,12 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.ok(paths.includes('/api/p/' + project + '/library/share'));
   assert.equal(await page.evaluate('window.pcCalls'), 0);
   assert.deepEqual(requests.at(-1), { kind: 'open', id: 'local' });
+  await phase('connected');
+  await button('Accounts & models').click();
+  await page.locator('.account-setting').click();
+  await page.getByText('Demo account').click();
+  await button('Sign in').click();
+  await page.getByText('Could not open the terminal.').waitFor();
+  assert.deepEqual(requests.at(-1), { kind: 'sign-in', id, account });
+  await shot(page, 'moves-account');
 });

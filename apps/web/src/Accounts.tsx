@@ -52,6 +52,9 @@ export function Accounts({
     [command, show] = useState(''),
     [remove, check] = useState(false),
     [signing, sign] = useState(false);
+  const desktop = window.hiveDesktop;
+  const remote =
+    desktop?.computers && desktop.computer && desktop.computer !== 'local' ? desktop.computer : undefined;
   const item = state.accounts.find((a) => a.id === selected);
   const connected = state.accounts.filter((a) => a.connected);
   const back = () => {
@@ -77,6 +80,12 @@ export function Accounts({
     }
   };
   const start = async (id: string) => {
+    if (remote) {
+      const result = await desktop!.computers!.act({ kind: 'sign-in', id: remote, account: id });
+      if (!result.ok) throw Error(result.reason);
+      sign(true);
+      return;
+    }
     if (state.desktopLogin) {
       try {
         await accountAction({ kind: 'login', id });
@@ -187,7 +196,9 @@ export function Accounts({
               <p>
                 {signing
                   ? 'Follow the terminal and browser prompts. Hive checks your sign-in automatically.'
-                  : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
+                  : remote
+                    ? 'Open a terminal to sign in on this computer.'
+                    : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
               </p>
             )}
             {!item.connected && (
@@ -203,9 +214,18 @@ export function Accounts({
                     </button>
                   </div>
                 )}
-                {!item.verified && (
+                {remote && !item.verified && (
                   <button
                     className="gold primary"
+                    disabled={busy}
+                    onClick={() => void run(() => start(item.id))}
+                  >
+                    Sign in
+                  </button>
+                )}
+                {!item.verified && (
+                  <button
+                    className={remote ? undefined : 'gold primary'}
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
@@ -217,11 +237,13 @@ export function Accounts({
                     {busy ? 'Checking…' : 'Check sign-in'}
                   </button>
                 )}
-                <button disabled={busy} onClick={() => void run(() => start(item.id))}>
-                  {item.verified ? 'Use another login' : 'Start sign-in again'}
-                  <ExternalLink size={14} />
-                </button>
-                {!command && (
+                {(!remote || item.verified) && (
+                  <button disabled={busy} onClick={() => void run(() => start(item.id))}>
+                    {item.verified ? 'Use another login' : 'Start sign-in again'}
+                    <ExternalLink size={14} />
+                  </button>
+                )}
+                {!remote && !command && (
                   <button
                     disabled={busy}
                     onClick={() =>

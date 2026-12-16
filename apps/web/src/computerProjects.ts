@@ -1,3 +1,4 @@
+import type { ChatMove } from '../../../packages/contracts/src/moves';
 import type { Computers } from '../../../packages/contracts/src/computers';
 import type { ProjectThread, ProjectThreads, SavedProject } from '../../../packages/contracts/src/projects';
 
@@ -48,4 +49,32 @@ export function copyAge(at: number, now: number) {
         ? [Math.floor(minutes / 60), 'hour']
         : [Math.floor(minutes / 1440), 'day'];
   return n + ' ' + unit + (n === 1 ? '' : 's') + ' ago';
+}
+
+export function moveLabel(move: ChatMove, computers: Computers) {
+  const target = computers.computers.find((c) => c.id === move.to);
+  const name = target?.id === 'local' ? 'This PC' : (target?.name ?? 'the other computer');
+  return {
+    stopping: 'Stopping safely',
+    copying: 'Copying the chat and files',
+    starting: 'Starting on ' + name,
+    waiting: 'Waiting for ' + name,
+    failed: "Couldn't move",
+  }[move.step];
+}
+
+export function placementChoice(computers: Computers, saved: string) {
+  return computers.computers.some((c) => c.id === saved) ? saved : 'auto';
+}
+
+export function placementError(computers: Computers, choice: string, here: string, attached: boolean) {
+  if (choice === 'auto' || choice === here) return;
+  if (attached) return 'Attachments stay on this computer. Choose Auto or remove the attachments.';
+  const target = computers.computers.find((c) => c.id === choice);
+  if (target?.phase !== 'connected') return target?.detail || 'Choose a connected computer or Auto.';
+}
+
+// Saved desktop projects use database filenames. Placement uses the shared project ID.
+export function placementProject({ id, name, repo }: SavedProject) {
+  return { id: id.replace(/\.sqlite$/, ''), name, repo };
 }
