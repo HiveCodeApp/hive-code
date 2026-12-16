@@ -33,7 +33,9 @@ function deferred<T>() {
 }
 
 async function until(ready: () => boolean | Promise<boolean>) {
-  for (let i = 0; i < 200; i++) {
+  // Counting attempts would give a faster machine less time.
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
     if (await ready()) return;
     await wait(15);
   }

@@ -19,7 +19,7 @@ For a break or a reinstall, [stop the app](#stop-the-app) and keep its data. For
 ## Stop the app
 
 1. Let any [Windows update](windows.md#update-from-hive) finish. Leave `resources/.hive-stage-…` alone during installation. Rollback after a failed startup check restores the application archive. It cannot recover projects or reverse provider CLI updates.
-2. End terminal sessions. Choose **Quit Hive** in the Windows tray if enabled. In browser mode press Ctrl+C in the service terminal. Closing a tab or hiding the window can leave Hive running. Close your private forwards when finished.
+2. End terminal sessions. Choose **Quit Hive** in the Windows tray if enabled. In browser mode press Ctrl+C in the service terminal. On an [always-on server](always-on.md#uninstall) run `pnpm host:uninstall`. Closing a tab or hiding the window can leave Hive running. Close your private forwards when finished.
 3. With Hive stopped, make and verify an [offline backup](backup.md) per project. Keep each file and manifest privately outside the installation and state folders. For worktrees and profiles, separately back up repositories and the stopped home together. These copies can contain credentials.
 
 ## Remove only what you intend
