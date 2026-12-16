@@ -1,5 +1,5 @@
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
-import { pipeline, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream';
 import { contentPolicy, page } from '../../server/src/web.ts';
 
 /** Where a gateway sends requests while its server is connected. */
@@ -25,7 +25,7 @@ export function ask(
   method: 'GET' | 'POST',
   path: string,
   options: {
-    body?: Buffer | Readable | string;
+    body?: Buffer | AsyncIterable<Uint8Array> | string;
     headers?: Record<string, string>;
     signal?: AbortSignal;
   } = {},

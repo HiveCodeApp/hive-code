@@ -64,6 +64,8 @@ type Link = {
   gateway: Gateway;
   phase: ComputerPhase;
   detail?: string;
+  /** What the owner should still do there after an installation, for this run. */
+  advice?: string;
   working: number;
   waiting: number;
   updateReady?: true;
@@ -90,12 +92,17 @@ export type ComputersOptions = {
   /** Sessions this app gave its own windows. */
   allowed: (session: string) => boolean;
   inspect: (remote: Remote, signal: AbortSignal) => Promise<Inspection>;
-  install: (remote: Remote, progress: (detail: string) => void, signal: AbortSignal) => Promise<void>;
+  /** Resolves to advice the owner should still see, or nothing. */
+  install: (
+    remote: Remote,
+    progress: (detail: string) => void,
+    signal: AbortSignal,
+  ) => Promise<string | void>;
   /** Counts for This PC, which has no connection. */
   local: () => { name: string; host?: string; working: number; waiting: number };
   notify: () => void;
   /** A connection is ready. The signal ends with it. */
-  connected?: (id: string, upstream: Upstream, signal: AbortSignal) => void;
+  connected?: (id: string, host: string, upstream: Upstream, signal: AbortSignal) => void;
   /** Tests replace the SSH program and the pauses. */
   launch?: SshTarget['launch'];
   pauses?: number[];
@@ -230,8 +237,8 @@ export async function openComputers(opts: ComputersOptions) {
           await delay(countEvery, undefined, { signal: stopped }).catch(() => {});
         }
       };
-      show(link, 'connected');
-      opts.connected?.(entry.id, upstream, stopped);
+      show(link, 'connected', link.advice);
+      opts.connected?.(entry.id, info.host, upstream, stopped);
       void count().catch(() => {});
       try {
         throw await tunnel.closed;
@@ -249,11 +256,12 @@ export async function openComputers(opts: ComputersOptions) {
     const stop = (link.installing = new AbortController());
     show(link, 'working', 'Preparing Hive for this computer.');
     try {
-      await opts.install(
-        sshRemote(target(link.entry)),
-        (detail) => show(link, 'working', detail),
-        AbortSignal.any([stop.signal, link.stop.signal]),
-      );
+      link.advice =
+        (await opts.install(
+          sshRemote(target(link.entry)),
+          (detail) => show(link, 'working', detail),
+          AbortSignal.any([stop.signal, link.stop.signal]),
+        )) || undefined;
       return true;
     } catch (error) {
       link.installing = undefined;

@@ -19,7 +19,9 @@ import { updateProviders } from './providerUpdates.ts';
 import { ask, readJson } from './gateway.ts';
 import { openComputers, type ComputerLinks } from './computers.ts';
 import { sshConsole, word } from './ssh.ts';
-import { inspectServer, installServer } from './server-setup.ts';
+import { inspect, installer, tunnelSide } from './server-service.ts';
+import { librarySync } from '../../server/src/library-sync.ts';
+import type { LibrarySide } from '../../server/src/library-side.ts';
 import type { ConsoleCommand } from '../../../packages/contracts/src/console-command.ts';
 import { hostProjectId, projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
 import {
@@ -291,6 +293,15 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   await openPage(win, local.origin + restoreThread(selected, scrollTop));
   computers?.show(thisComputer);
 }
+/** This PC's chats. Opening another project starts a new service, so ask for the current one each time. */
+const ownLibrary: LibrarySide = {
+  request: (...request) =>
+    service?.library
+      ? service.library.side.request(...request)
+      : Promise.reject(Error('No project is open on this PC.')),
+};
+/** Keeps copies current with each connected computer. */
+const syncs = new Map<string, ReturnType<typeof librarySync>>();
 /** Loads another computer's page through its gateway. */
 async function visit(id: string, project?: string, thread?: string, scrollTop?: number) {
   const origin = computers?.origin(id);
@@ -355,7 +366,7 @@ async function capacityOf(id: string): Promise<HostCapacity | undefined> {
     return answer?.status === 200 ? hostCapacity.parse(answer.body) : undefined;
   }
   if (!service || !projects) return;
-  return { ...service.capacity(), projects: projects.shared() };
+  return { ...service.capacity(), projects: projects.shared(service.library?.shared) };
 }
 async function startChat(request: StartRequest): Promise<StartReply> {
   if (!computers || !win || switching || quitting || updater?.busy)
@@ -1018,8 +1029,12 @@ async function start() {
       webRoot: join(folder, 'web'),
       own: { api, build },
       allowed: (session) => session === windowSession,
-      inspect: inspectServer,
-      install: installServer,
+      inspect,
+      install: installer(folder),
+      connected: (id, remoteHost, upstream, signal) => {
+        syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
+        signal.addEventListener('abort', () => syncs.delete(id), { once: true });
+      },
       local: () => ({
         name: hostname(),
         host: service?.info?.host,

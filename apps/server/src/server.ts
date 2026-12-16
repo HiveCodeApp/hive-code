@@ -724,7 +724,12 @@ export async function serve(
       .map(({ id, provider, email }) => ({ id, provider, ...(email && { email }) })),
     projects: (catalog?.list() ?? [])
       .filter((p) => !p.unavailable)
-      .map(({ id, name, repo }) => ({ id, name, ...(repo && { repo }) })),
+      .map(({ id, name, repo }) => ({
+        id,
+        name,
+        ...(repo && { repo }),
+        ...(library && !library.shared(id) && { shared: false as const }),
+      })),
     busy: draining || closed ? 'Update pending' : admission(host, 0, limit),
     running: liveCount(),
     limit,

@@ -5,8 +5,9 @@ import { Resvg } from '@resvg/resvg-js';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { checkArchive, ptyFiles } from './archive-check.ts';
-import { hostDefines } from './api-version.ts';
+import { apiVersion, hostDefines } from './api-version.ts';
 import { createNotices, noticeFile, inventoryFile } from './notices.ts';
+import { bundleServer, writeServerManifest } from './server-files.ts';
 const notices = createNotices(process.cwd());
 async function bundle(options) {
   const result = await build({ ...options, metafile: true });
@@ -92,6 +93,9 @@ for (const file of ptyFiles) {
   mkdirSync(dirname(output), { recursive: true });
   cpSync(pty + file, output);
 }
+// What a Linux server needs besides the web client. The app installs it over SSH.
+const server = dir + '/server';
+for (const path of await bundleServer(process.cwd(), server, buildNumber)) notices.track(path);
 // These are delivered alongside the bundled modules. Electron also supplies
 // the runtime license and Chromium notices in the portable directory.
 for (const name of ['electron', 'node-pty', '@xterm/xterm']) notices.include(name);
@@ -103,6 +107,11 @@ const files = notices.emit({
 });
 writeFileSync(noticesPath, files.text);
 writeFileSync(inventoryPath, files.inventory);
+writeServerManifest(server, dir + '/web', {
+  api: apiVersion(process.cwd()),
+  build: buildNumber,
+  version,
+});
 
 // Use the same three honeycomb cells as the workspace header.
 const cells = [
@@ -175,6 +184,9 @@ if (process.argv.includes('--win')) {
     ...ptyFiles.map((name) => 'console-runtime/node_modules/node-pty/' + name),
     'web/' + inventoryFile,
     'web/' + noticeFile,
+    'server/hive.mjs',
+    'server/service.mjs',
+    'server/manifest.json',
   ]) {
     if (!extractFile(file, join(path), false).equals(readFileSync(join(dir, path))))
       throw Error('Packaged runtime or notices do not match the build.');

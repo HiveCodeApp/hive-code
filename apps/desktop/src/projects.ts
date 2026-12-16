@@ -79,7 +79,7 @@ export class Projects {
     return { projects: all.map(({ id, name, cwd }) => ({ id, name, current: cwd === current })), threads };
   }
   /** For choosing where a chat runs. IDs are the ones other computers see. */
-  shared(): HostCapacity['projects'] {
+  shared(shared: (project: string) => boolean = () => true): HostCapacity['projects'] {
     return [
       ...this.entries()
         .filter((entry) => entry.cwd !== this.home.scratch)
@@ -89,7 +89,7 @@ export class Projects {
           ...(repo && { repo }),
         })),
       { id: scratchProject, name: 'Scratch' },
-    ];
+    ].map((project) => ({ ...project, ...(!shared(project.id) && { shared: false as const }) }));
   }
   moveChats(project: Project) {
     const repo = this.entries().find((e) => e.cwd === project.cwd)?.repo;
