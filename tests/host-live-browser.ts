@@ -1,0 +1,136 @@
+// The browser against a real host with several projects. Nothing is mocked
+// except the agents, GitHub and machine readings.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempDisposable, mkdir, realpath, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { openProjectCatalog } from '../apps/server/src/project-catalog.ts';
+import { browserAccess, openHome } from '../apps/server/src/runtime.ts';
+import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
+import { shot } from './owner-browser.ts';
+
+await using dir = await mkdtempDisposable(join(await realpath(tmpdir()), 'hive-host-live-'));
+const at = (...parts: string[]) => join(dir.path, ...parts);
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+    stdio: 'pipe',
+  });
+await mkdir(at('home'), { mode: 0o700 });
+for (const name of ['Garden', 'Kitchen']) {
+  await mkdir(at(name));
+  git(at(name), 'init', '--quiet');
+  await writeFile(at(name, 'README.md'), name);
+  git(at(name), 'add', '.');
+  git(at(name), 'commit', '--quiet', '-m', 'Start');
+}
+// A local repository stands in for GitHub.
+await mkdir(at('source', 'team'), { recursive: true });
+execFileSync('git', ['clone', '--quiet', '--bare', at('Kitchen'), at('source', 'team', 'Orchard.git')]);
+
+async function start() {
+  const home = openHome(at('home'));
+  const catalog = openProjectCatalog(home, { folder: at('projects'), source: at('source') + '/' });
+  const { project } = await catalog.resolve({ kind: 'folder', path: at('Garden') });
+  const app = await serve({
+    ...project,
+    catalog,
+    port,
+    limit: 4,
+    secret: browserAccess(home.root).secret,
+    available: ['demo'],
+    accountRoot: home.root,
+    sampleHost: () => syntheticSample({ cpuPercent: 12 }),
+    sampleGpu: async () => [],
+    discover: async () => {
+      throw Error('Offline fixture');
+    },
+  });
+  port = Number(new URL(app.origin).port);
+  return {
+    app,
+    secret: browserAccess(home.root).secret,
+    async stop(suspend = false) {
+      await (suspend ? app.suspend() : app.close());
+      catalog.close();
+      home.close();
+    },
+  };
+}
+let port = 0;
+let host = await start();
+const { origin } = host.app;
+const browser = await chromium.launch({ args: ['--disable-gpu'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  page.setDefaultTimeout(15000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const message = page.getByLabel('Message', { exact: true });
+  const project = () => new URL(page.url()).searchParams.get('project');
+  const path = page.getByLabel('Folder path, repository or project name');
+  async function unlock() {
+    await page.getByLabel('Access key').fill(host.secret);
+    await button('Unlock workspace').click();
+  }
+  await page.goto(origin);
+  await unlock();
+  await button('Try the local demo').click();
+  await message.fill('/approval');
+  await message.press('Enter');
+  await page.getByText('Allow a simulated edit in the demo workspace?').first().waitFor();
+
+  // Open a second project by path, while the first one waits for a decision.
+  await button('Projects').click();
+  await path.fill(at('missing'));
+  await button('Open').click();
+  await page.getByText(/cannot find or read that folder/).waitFor();
+  await path.fill(at('Kitchen'));
+  await button('Open').click();
+  await page.waitForURL(/project=[a-f0-9]{64}/);
+  const kitchen = project();
+  await message.waitFor();
+  await page.getByText(/1 waiting elsewhere/).waitFor();
+  await button('Projects').click();
+  await page.getByText('Running · 1 working · 1 waiting').waitFor();
+  await shot(page, 'live-projects');
+
+  // Clone, which opens the new project once it is ready.
+  await path.fill('team/Orchard');
+  await button('Clone').click();
+  await page.waitForURL((url) => ![null, kitchen].includes(url.searchParams.get('project')));
+  const orchard = project();
+  execFileSync('git', ['-C', at('projects', 'Orchard'), 'rev-parse', 'HEAD']);
+
+  // Back to the first project through its waiting thread, and answer it there.
+  await page.locator('.threads, aside').getByText('/approval').first().click();
+  await page.waitForURL((url) => ![kitchen, orchard].includes(url.searchParams.get('project')));
+  await page.getByText('Allow a simulated edit in the demo workspace?').first().waitFor();
+  await shot(page, 'live-waiting');
+
+  // A planned restart brings every project back. The tab needs the key again.
+  await host.stop(true);
+  host = await start();
+  await page.getByLabel('Access key').waitFor({ timeout: 30000 });
+  await unlock();
+  await page.getByText('Allow a simulated edit in the demo workspace?').first().waitFor();
+  await button('Projects').click();
+  for (const name of ['Garden', 'Kitchen', 'team/Orchard'])
+    await page
+      .locator('.host-row', { hasText: name })
+      .getByText(/Current|Running/)
+      .waitFor();
+  assert.deepEqual(errors, []);
+} catch (error) {
+  for (const context of browser.contexts())
+    for (const page of context.pages())
+      await page.screenshot({ path: '/tmp/hive-ui-review/live-failure.png' });
+  throw error;
+} finally {
+  await browser.close();
+  await host.stop();
+}
+console.log('Live host browser check passed');
