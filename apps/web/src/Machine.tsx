@@ -1,7 +1,7 @@
 import { Dropdown } from './Dropdown';
 import { WakeButton } from './Wake';
 import { RuntimeLabel, RuntimeText } from './RuntimeCheck';
-import { machineReading, resourceMessage } from './workspaceHealth';
+import { machineReading, resourceMessage } from './healthReport';
 import { PairedTask } from './PairedTask';
 import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { RenderTrial } from './RenderTrial';

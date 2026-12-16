@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { healthReport, machineReading, type HealthInput } from '../apps/web/src/workspaceHealth.ts';
+import { healthReport, machineReading, type HealthInput } from '../apps/web/src/healthReport.ts';
 import type { Snapshot, Thread } from '../packages/contracts/src/index.ts';
 import { defaultLimits } from '../packages/contracts/src/machine-limits.ts';
 import { DEFAULT_ADMISSION_POLICY as policy } from '../packages/worker/src/admission.ts';
