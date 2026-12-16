@@ -280,16 +280,23 @@ test('attachments follow their chat and are only shown as pictures', async (t) =
       { marker: '[File 1]', name: 'page.html', data: Buffer.from('<script>1</script>').toString('base64') },
     ],
   });
+  await server.idle(id);
   const host = await server.host();
-  // The line drops while the second file is on its way, once.
-  let drops = 1;
+  const requests: string[] = [];
   const remote: LibrarySide = {
     async request(method, path, body, signal) {
-      if (method === 'GET' && path.includes('/attachment/') && drops-- === 0) throw Error('reset');
+      if (method === 'GET' && path.includes('/attachment/')) {
+        requests.push(path);
+        if (requests.length === 2) {
+          // On reconnect the receiver wants both a newer copy and its missing file.
+          await server.command({ kind: 'rename', id, title: 'Updated during transfer' });
+          throw Error('reset');
+        }
+      }
       return server.http.request(method, path, body, signal);
     },
   };
-  sync(undefined, remote);
+  const job = sync(undefined, remote);
   const files = await until(async () => {
     const copy = await held(pc, host, id).catch(() => undefined);
     return copy?.family?.[0].messages[0]?.attachments;
@@ -299,7 +306,10 @@ test('attachments follow their chat and are only shown as pictures', async (t) =
     const replies = await Promise.all(files.map((file) => read(file.id)));
     return replies.every((reply) => reply.status === 200) && replies;
   });
-  assert.equal(drops, -2);
+  await until(() => !job.sync.problem);
+  assert.equal((await held(pc, host, id)).family[0].title, 'Updated during transfer');
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2], requests[1]);
   assert.equal(image.headers.get('content-type'), 'image/png');
   assert.deepEqual(image.bytes, png);
   assert.equal(page.headers.get('content-type'), 'application/octet-stream');

@@ -174,6 +174,7 @@ export function librarySync(options: {
         // It accepts the new owner's copy from here, so that is offered again at once.
         (way === up ? down : up).next = 0;
       });
+    const refreshed = new Set<string>();
     for (const id of wants.copies) {
       const entry = offered.get(id);
       if (!entry) continue;
@@ -187,11 +188,14 @@ export function librarySync(options: {
         onChange?.();
         for (const file of data.attachments) if (file.thread === id) await sendFile(way, host, id, file.id);
       });
-      // Its checkpoint can follow now.
-      if (arrived && entry.checkpoint) way.next = 0;
+      if (!arrived) continue;
+      refreshed.add(id);
+      if (entry.checkpoint) way.next = 0;
     }
-    // Also of a chat that isn't offered any more, because it was taken over before its files arrived.
-    for (const { thread, id } of wants.attachments) await sendFile(way, host, thread, id);
+    // A stored copy already supplied the current list of missing files. The offer's
+    // older list still applies to unchanged chats, failed copies and takeovers.
+    for (const { thread, id } of wants.attachments)
+      if (!refreshed.has(thread)) await sendFile(way, host, thread, id);
     return wants.checkpoints.filter((item) => offered.has(item.id));
   }
 
