@@ -11,7 +11,7 @@ An always-on server does most of the work. The desktop app shows it, shows this 
 - **Owner**: the one host that may run a chat. Every other host has a copy that can only be read.
 - **Epoch**: a number on each chat that goes up when it moves. The highest epoch owns the chat.
 
-Paired computers in **Settings → Machines** are a separate feature. They take single tasks and never own a chat.
+Paired computers in **Settings → Machines** are a separate, older feature that exchanges single tasks through a sync folder. They never own a chat. [Agents on another computer](#agents-on-another-computer) do the same over the connection below, without a sync folder.
 
 ## Connection
 
@@ -80,11 +80,34 @@ Before **Release** a failed move leaves the chat on its original computer. The d
 
 **Conversation.** Provider sessions stay behind. If project context is enabled, the same provider and account can receive up to 60,000 characters of recent conversation from their session. Earlier accounts’ messages and private project notes stay out. Transferred work uses Ask. A waiting team still waits, and a paused queue needs the same review it needed before the move. Resolve any pending subscription choice on the original computer first.
 
+**Handoff.** Choosing a computer asks for an optional note for the agent there, and whether it should start working right away. The new computer builds a handoff from the chat's copy: the last request, the end of the last reply, files and keys that stayed behind, how many messages wait, and the note. The first new session there reads it, whatever the project context setting, because the owner asked for it. It goes only to the account the chat already uses, and it is used once: after that turn, or when the chat switches account or provider, it's gone. With **Start working right away** and nothing queued, the chat starts a turn that continues from the handoff. That turn uses Ask like all transferred work. A team that waits keeps waiting. Without a handoff, a finished chat arrives and waits for the owner.
+
 **Offline copies.** Confirm the saved copy to continue while the original computer is away. If the copy or the computers change before the move, open the current copy and review it again.
 
 **Files.** A chat with its own worktree gets a new one from the checkpoint. A chat in the project folder also gets a worktree, so files the owner has open there don't change.
 
 **What can't move.** Chats that use a saved specialist, worked with a paired machine or have separate team worktrees stay where they are. The message says why.
+
+## Agents on another computer
+
+A slot in a team's roster can name a computer under **Runs on**. When the lead hands work to that slot, the agent runs there instead of next to the lead. The lead's roster marks such slots, so it knows only a report comes back.
+
+1. The lead's host lists the agent's work at `/api/agents/out`, with a checkpoint of the lead's files taken when it first lists it.
+2. The desktop carries the lead's copy and that checkpoint to the other computer, like a move does, and asks it to run the agent through `/api/agents/visit`. That computer opens the same project, cloning it from GitHub if needed, and runs the agent as a chat of its own in a worktree made from the checkpoint. Its chat ID comes from the lead's host and the agent's ID, so a repeated request never starts a second one.
+3. The desktop asks how it's doing and tells the lead's host through `/api/agents/update`. When the agent's turn ends, its last reply becomes the agent's report, and the lead goes on as it does for an agent that ran beside it.
+
+The rules:
+
+- It works while the desktop app is open and both computers are connected. Until then the agent waits, and so does the lead.
+- Only the report comes back. The agent's edits stay in its worktree on that computer, where its chat shows them.
+- An agent on another computer can't wait for another agent's report, and no agent can wait for its report.
+- The agent uses the same account if that computer has it, or else a plan account for the same provider there. It never falls back to API billing that the lead didn't use.
+- Work that a server sends to this PC always asks before each action, because a server must not be able to act on this PC on its own. On a server, the agent keeps the lead's permission.
+- This PC runs an agent only in the project that is open in the app, so the window never changes by itself. Otherwise the agent fails with a line that says which project to open.
+- Stopping the lead stops the agent on the other computer too.
+- A chat can't move while one of its agents works on another computer.
+
+The routes and limits are in [remote-agents.ts](../packages/contracts/src/remote-agents.ts).
 
 If a host disappears, the owner can continue a chat from its last copy and checkpoint. The epoch goes up. When the missing host comes back, it sees the higher epoch and stops its own version. If that version has newer messages, queued messages or schedules, it becomes a separate chat named "… (from here)" with its own worktree. What was queued only there stays queued, and a schedule is paused, until the owner resumes them. Otherwise it goes, but not before the new owner has every attachment. Nothing is thrown away and nothing is merged without the owner.
 
