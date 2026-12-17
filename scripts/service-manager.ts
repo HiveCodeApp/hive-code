@@ -186,7 +186,8 @@ export function checkRecovery(data: string) {
 export function lockInstalls(home: string) {
   const root = programFolder(home);
   if (!existsSync(root)) return;
-  const lock = new DatabaseSync(join(root, 'lock.sqlite'));
+  // Two simultaneous readers upgrading to exclusive can both lose without a busy wait.
+  const lock = new DatabaseSync(join(root, 'lock.sqlite'), { timeout: 250 });
   try {
     lock.exec('BEGIN EXCLUSIVE');
   } catch {

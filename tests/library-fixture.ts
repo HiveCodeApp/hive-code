@@ -32,7 +32,7 @@ export async function until<T>(
 }
 
 export function git(cwd: string, ...args: string[]) {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
+  return execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
     cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
