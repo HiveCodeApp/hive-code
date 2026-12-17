@@ -272,13 +272,9 @@ test('optional games and the limited hardware sample follow their own grants', a
     template: 'bundled',
     game: 'league',
   });
-  assert.deepEqual(initial.games.find((game) => game.id === 'hive.tokenwild')?.game, {
+  assert.deepEqual(initial.games.find((game) => game.id === 'hive.aim-relay')?.game, {
     template: 'bundled',
-    game: 'tokenwild',
-  });
-  assert.deepEqual(initial.games.find((game) => game.id === 'hive.stratos')?.game, {
-    template: 'bundled',
-    game: 'stratos',
+    game: 'aim',
   });
   assert.deepEqual(initial.games.find((game) => game.id === 'hive.rooftop-rhythm')?.game, {
     template: 'bundled',

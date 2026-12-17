@@ -102,7 +102,7 @@ export function createNotices(root: string) {
     if (earlier && earlier.notice !== notice) throw Error('Conflicting attribution for ' + name);
     packages.set(item.purl, { item, notice });
   }
-  function includeStratosIcons() {
+  function includeAimRelayIcons() {
     // These SVG paths are embedded in the source, outside the installed dependency graph.
     add('lucide', '0.468.0', 'ISC', read(join(root, 'third-party', 'lucide', 'LICENSE'), lucideLicense));
   }
@@ -171,5 +171,5 @@ export function createNotices(root: string) {
     }
     return { text, inventory: JSON.stringify(catalog, null, 2) + '\n' };
   }
-  return { include, includeStratosIcons, track, emit };
+  return { include, includeAimRelayIcons, track, emit };
 }

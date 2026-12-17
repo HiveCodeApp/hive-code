@@ -116,7 +116,7 @@ try {
     await child.getByRole('button', { name: /Manage extensions|Pop out Arcade|Dock activity/ }).count(),
     0,
   );
-  await button(child, 'Stratos').click();
+  await button(child, 'Aim Relay').click();
   await child.locator('[data-do="settings"]').click();
   assert.equal(await child.getByLabel('Raw mouse input').isChecked(), true);
   await child.getByLabel('Sensitivity', { exact: true }).fill('0.32');
@@ -126,7 +126,7 @@ try {
   await child.keyboard.press('p');
   await button(child, 'Resume').waitFor();
   await button(child, 'All games').click();
-  await button(child, 'Stratos').click();
+  await button(child, 'Aim Relay').click();
   await button(child, 'Resume').waitFor();
   await button(child, 'All games').click();
   await button(child, 'Rooftop Rhythm').click();

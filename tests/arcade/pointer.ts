@@ -37,21 +37,12 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   const free = () => page.waitForFunction(() => !document.pointerLockElement);
   const locked = () => page.waitForFunction(() => !!document.pointerLockElement);
   const raw = dialog.getByLabel('Raw mouse input');
-  const mouse = dialog.getByRole('button', { name: /Valorant sens/ });
   const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
 
   await button('Aim Relay').click();
-  await mouse.click();
-  assert.ok(await raw.isChecked());
-  await button('Close sensitivity settings').click();
-  await free();
-  await button('Start drill').click();
+  await dialog.locator('#start').click();
   await locked();
-  await back.focus();
-  await free();
-  await button('Resume').click();
-  await locked();
-  await page.evaluate(() => window.dispatchEvent(new Event('hive-backgrounding')));
+  await page.keyboard.press('p');
   await free();
 
   // Finish a pending capture after pausing. Even the same canvas must let go.
@@ -65,18 +56,7 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
     await p.grant!();
   });
   await free();
-  await mouse.click();
-  await raw.uncheck();
-  await button('Apply settings').click();
-  await button('Resume').click();
-  const range = dialog.locator('.aim[data-phase="live"] canvas');
-  await range.click();
-  await page.waitForFunction(() => Number(document.querySelector('.aim-top span')?.textContent) > 0);
-  await button('Pause').click();
-  await button('Resume').click();
-  await back.click();
-
-  await button('Stratos').click();
+  await button('Leave run').click();
   await action('settings').click();
   assert.ok(await raw.isChecked());
   assert.equal(await dialog.getByLabel('Direct cursor').count(), 0);
@@ -84,7 +64,7 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await free();
   await dialog.locator('#start').click();
   await locked();
-  // Stratos owns its lock in a shadow root. Both leaving the field and
+  // Aim Relay owns its lock in a shadow root. Both leaving the field and
   // hiding the desktop window must release it without recapturing on focus.
   await back.focus();
   await free();
@@ -100,47 +80,22 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await page.keyboard.press('Escape');
   await button('Leave run').click();
   await free();
-  assert.deepEqual(await probe.evaluate((p) => p.requests.splice(0)), Array(6).fill(true));
+  assert.deepEqual(await probe.evaluate((p) => p.requests.splice(0)), Array(5).fill(true));
   await action('settings').click();
   await raw.uncheck();
   await action('apply').click();
   await dialog.locator('#start').click();
   const field = dialog.locator('#game');
-  await field.hover();
+  await locked();
   await page.mouse.down();
-  await back.hover();
-  assert.ok(await back.evaluate((el) => el.matches(':hover')));
+  await page.mouse.move(0, 0);
+  await page.mouse.move(1279, 799);
   await page.mouse.up();
-  await back.click();
-  assert.deepEqual(await probe.evaluate((p) => p.requests), []);
-
-  await button('Aim Relay').click();
-  await mouse.click();
-  assert.equal(await raw.isChecked(), false);
-  await raw.check();
-  await dialog.getByLabel('In-game sensitivity').fill('0.42');
-  await dialog.getByLabel('Valorant DPI').fill('1600');
-  await dialog.getByLabel('Different DPI in Hive').check();
-  await dialog.getByLabel('Hive mouse DPI').fill('800');
-  await dialog.getByText('672 eDPI · 19.44 cm/360°').waitFor();
-  await button('Apply settings').click();
-  await button('Resume').click();
   await locked();
   await page.keyboard.press('p');
   await free();
-  await mouse.click();
-  assert.ok(await raw.isChecked());
-  assert.equal(await dialog.getByLabel('In-game sensitivity').inputValue(), '0.42');
-  await button('Close sensitivity settings').click();
-  await probe.evaluate((p) => (p.deny = true));
-  await button('Resume').click();
-  await button('Direct aim').waitFor();
-  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true]);
-  await probe.evaluate((p) => (p.deny = false));
-  await back.click();
-
-  await button('Stratos').click();
   await button('Leave run').click();
+  assert.deepEqual(await probe.evaluate((p) => p.requests.splice(0)), [false]);
   await action('settings').click();
   assert.equal(await raw.isChecked(), false);
   await raw.check();
@@ -152,7 +107,12 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await action('apply').click();
   await action('duration').click();
   await action('seconds-10').click();
+  await probe.evaluate((p) => (p.deny = true));
   await dialog.locator('#start').click();
+  await dialog.getByText(/Could not capture the mouse/).waitFor();
+  await free();
+  await probe.evaluate((p) => (p.deny = false));
+  await button('Resume').click();
   await locked();
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await free();
@@ -183,7 +143,7 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await button('Sequences').click();
   await button('Start Lock Shift').click();
   await dialog.getByText('Too late!').waitFor();
-  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true, true, true]);
+  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true, true]);
 
   // Simulate a late grant after switching games, bypassing the desktop denial.
   await probe.evaluate((p) => p.lock.call(document.querySelector('.lock-surface')!));

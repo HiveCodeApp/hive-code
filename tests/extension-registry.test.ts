@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
+import { bundledExtensions } from '../packages/extensions/src/bundled.ts';
 import { parseManifest, type Manifest } from '../packages/extensions/src/manifest.ts';
 import { openRegistry, type ExtensionBook } from '../packages/extensions/src/registry.ts';
 import { signManifest } from '../packages/extensions/src/verification.ts';
@@ -236,6 +237,36 @@ test('bundled defaults apply once, catalog changes invalidate older hosts, and g
     [optional.id, id],
   );
   assert.equal(removed.entries[0].enabled, true);
+});
+
+test('upgrading a saved Arcade catalog retires old games without losing grants or custom games', (ctx) => {
+  const { open, inspect } = disk(ctx);
+  const aim = bundledExtensions.find((m) => m.id === 'hive.aim-relay')!;
+  const registry = open([aim]);
+  registry.apply({ kind: 'disable', revision: 0, id: aim.id });
+  const book = registry.apply({ kind: 'install', revision: 1, manifest: pairs() });
+  registry.close();
+  const retired = Object.entries({
+    stratos: 'hive.stratos',
+    midway: 'hive.midway-magic',
+    tokenwild: 'hive.tokenwild',
+    survival: 'hive.swarm-survival',
+  }).map(([game, id]) => ({
+    manifest: { ...book.entries[0].manifest, id, game: { template: 'bundled', game } },
+    enabled: true,
+    grants: ['activity'],
+    bundled: true,
+  }));
+  const body = JSON.stringify({ revision: 2, entries: [...retired, ...book.entries] });
+  inspect((db) =>
+    db
+      .prepare('UPDATE extension_registry SET body=?, digest=?')
+      .run(body, createHash('sha256').update(body).digest('hex')),
+  );
+  const upgraded = open([aim]).read();
+  assert.deepEqual(upgraded, { ...book, revision: 3 });
+  assert.deepEqual(open([aim]).read(), upgraded);
+  for (const entry of retired) assert.throws(() => parseManifest(entry.manifest));
 });
 
 test('only custom installations count toward the limit, and uninstall frees one slot', (ctx) => {

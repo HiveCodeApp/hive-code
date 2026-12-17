@@ -4,7 +4,7 @@ The [notice builder](../scripts/notices.ts) normally reads the installed package
 
 | Shipped package | Attribution source |
 | --- | --- |
-| `lucide@0.468.0` | The [Stratos icon paths](../apps/web/src/rush/stratos/icons.json) were copied from this version of Lucide. Its [upstream license](https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE) has a different copyright notice from the installed `lucide-react` package. Both ship in the web and desktop catalogs. |
+| `lucide@0.468.0` | The [Aim Relay icon paths](../apps/web/src/rush/aim/icons.json) were copied from this version of Lucide. Its [upstream license](https://github.com/lucide-icons/lucide/blob/0.468.0/LICENSE) has a different copyright notice from the installed `lucide-react` package. Both ship in the web and desktop catalogs. |
 | `onnxruntime-common@1.21.0` | Microsoft ONNX Runtime [v1.21.0 license](https://github.com/microsoft/onnxruntime/blob/e0b66cad282043d4377cea5269083f17771b6dfc/LICENSE), identical to the file below |
 | `onnxruntime-web@1.22.0-dev.20250409-89f8206ba4` | Microsoft ONNX Runtime [license](https://github.com/microsoft/onnxruntime/blob/89f8206ba4f1c22c39e0297fb55272e8ce8cd7d0/LICENSE) and [third-party notices](https://github.com/microsoft/onnxruntime/blob/89f8206ba4f1c22c39e0297fb55272e8ce8cd7d0/ThirdPartyNotices.txt) at the build revision. The common library at this revision uses the same license. |
 

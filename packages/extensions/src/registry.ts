@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, closeSync, lstatSync, openSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { parseManifest, type Capability, type Manifest } from './manifest.ts';
+import { gameManifest, parseManifest, type Capability, type Manifest } from './manifest.ts';
 import { verifyManifest } from './verification.ts';
 
 export type ExtensionEntry = {
@@ -33,12 +33,29 @@ const action = z.discriminatedUnion('kind', [
 ]);
 export type ExtensionAction = z.output<typeof action>;
 
+// Older snapshots include the full bundled catalog. Recognize retired players
+// only when reading that catalog, never as installable or launchable games.
+const retiredIds = {
+  stratos: 'hive.stratos',
+  midway: 'hive.midway-magic',
+  tokenwild: 'hive.tokenwild',
+  survival: 'hive.swarm-survival',
+} as const;
+const retiredGame = gameManifest
+  .extend({
+    game: z.strictObject({
+      template: z.literal('bundled'),
+      game: z.enum(Object.keys(retiredIds) as (keyof typeof retiredIds)[]),
+    }),
+  })
+  .refine((m) => m.id === retiredIds[m.game.game]);
+
 const document = z.strictObject({
   revision,
   entries: z
     .array(
       z.strictObject({
-        manifest,
+        manifest: z.union([retiredGame, manifest]),
         enabled: z.boolean(),
         grants,
         bundled: z.boolean(),
@@ -47,6 +64,11 @@ const document = z.strictObject({
     )
     .max(maxCustom + maxBundled),
 });
+
+function isCurrentEntry(item: z.infer<typeof document>['entries'][number]): item is ExtensionEntry {
+  const m = item.manifest;
+  return m.kind !== 'game' || m.game.template !== 'bundled' || !Object.hasOwn(retiredIds, m.game.game);
+}
 
 class RegistryError extends Error {}
 const stale = 'Extensions changed. Reload before saving.';
@@ -149,7 +171,7 @@ const schema = `CREATE TABLE extension_registry (
 ) STRICT`;
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
-function load(db: DatabaseSync): ExtensionBook {
+function load(db: DatabaseSync) {
   const objects = db.prepare('SELECT sql = ? AS known FROM sqlite_schema LIMIT 2').all(schema);
   if (
     objects.length !== 1 ||
@@ -172,21 +194,23 @@ function load(db: DatabaseSync): ExtensionBook {
   if (book.revision !== row.revision || JSON.stringify(book) !== row.body)
     throw new RegistryError(unavailable);
   const ids = new Set<string>();
+  const entries: ExtensionEntry[] = [];
   let custom = 0;
   for (const item of book.entries) {
     const { manifest, bundled, enabled, previous } = item;
     if (
       ids.has(manifest.id) ||
       bundled !== manifest.id.startsWith('hive.') ||
-      (previous && (bundled || !isUpdate(previous, manifest))) ||
+      (previous && (bundled || !isCurrentEntry(item) || !isUpdate(previous, item.manifest))) ||
       JSON.stringify(item.grants) !== JSON.stringify(enabled ? manifest.permissions : [])
     )
       throw new RegistryError(unavailable);
     ids.add(manifest.id);
     if (!bundled) custom++;
+    if (isCurrentEntry(item)) entries.push(item);
   }
   if (custom > maxCustom || ids.size - custom > maxBundled) throw new RegistryError(unavailable);
-  return book;
+  return { revision: book.revision, entries, retired: entries.length !== book.entries.length };
 }
 
 function save(db: DatabaseSync, book: ExtensionBook, initial = false) {
@@ -235,7 +259,8 @@ export function openRegistry(file: string, builtins: Manifest[], disabledByDefau
   }
 
   function current(): ExtensionBook {
-    const book = load(db);
+    const { retired, ...book } = load(db);
+    if (retired) throw new RegistryError(stale);
     const catalog = book.entries.filter((item) => item.bundled).map((item) => item.manifest);
     if (JSON.stringify(catalog) !== JSON.stringify(trusted)) throw new RegistryError(stale);
     return book;
@@ -260,14 +285,14 @@ export function openRegistry(file: string, builtins: Manifest[], disabledByDefau
         db.prepare('PRAGMA schema_version').get()?.schema_version === 0 &&
         !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get();
       if (initial) db.exec(`${schema}; PRAGMA user_version=1`);
-      const book: ExtensionBook = initial ? { revision: 0, entries: [] } : load(db);
+      const book = initial ? { revision: 0, entries: [], retired: false } : load(db);
       const old = new Map(book.entries.map((item) => [item.manifest.id, item]));
       const bundled = trusted.map((m) => {
         const prior = old.get(m.id);
         return entry(m, true, prior ? retainsConsent(prior, m) : !disabledByDefault.includes(m.id));
       });
       const entries = [...bundled, ...book.entries.filter((item) => !item.bundled)];
-      if (initial || JSON.stringify(entries) !== JSON.stringify(book.entries))
+      if (initial || book.retired || JSON.stringify(entries) !== JSON.stringify(book.entries))
         save(db, { revision: book.revision, entries }, initial);
     });
   } catch (error) {
