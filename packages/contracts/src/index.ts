@@ -486,7 +486,7 @@ export interface Snapshot {
   drainage: { enabled: boolean; order: import('./account-drainage.ts').DrainageOrder };
   accounts: Account[];
   checkingAccounts: boolean;
-  /** The host's latest plan limits by account id, read on start and every ten minutes. */
+  /** The host's latest plan limits by account id, read on start and every five minutes. */
   limits?: Record<string, UsageWindow[]>;
   installed: Provider[];
   desktopLogin: boolean;

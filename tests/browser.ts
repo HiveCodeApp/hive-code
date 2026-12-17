@@ -1579,6 +1579,7 @@ try {
   await shot('hive-settings', owner);
   await owner.getByLabel('Close settings').click();
   await owner.getByLabel('Usage', { exact: true }).click();
+  await owner.getByRole('tab', { name: 'Tokens' }).click();
   await owner.locator('.token-total').filter({ hasText: '148K' }).waitFor();
   await shot('hive-usage', owner);
   await owner.getByRole('tab', { name: 'Limits' }).click();

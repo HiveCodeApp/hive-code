@@ -33,8 +33,11 @@ function change(update: () => void) {
   });
 }
 
+// Claude's extra usage is billed separately and is not a plan limit.
+const paid = /(?:^|[ ._-])(?:overage|paid|credits?)(?:$|[ ._-])/i;
+
 function currentWindows(rows: UsageWindow[], now: number) {
-  const sorted = [...rows].sort((a, b) => b.updatedAt - a.updatedAt);
+  const sorted = rows.filter((w) => !paid.test(w.label)).sort((a, b) => b.updatedAt - a.updatedAt);
   return sorted
     .filter(
       (w, i) =>
@@ -287,7 +290,7 @@ export function UsageButton({
   const [id, select] = useState('');
   const [scope, setScope] = useState('all');
   const [range, setRange] = useState(7);
-  const [tab, setTab] = useState('Tokens');
+  const [tab, setTab] = useState('Limits');
   const modal = useModal(() => show(false));
   const { data, reports, refresh, refreshing, failed, stale } = useHiveUsage(open, usage, accounts);
   const primary = chosen ?? accounts[0];
@@ -343,7 +346,7 @@ export function UsageButton({
           select('');
           setScope('all');
           setRange(7);
-          setTab('Tokens');
+          setTab('Limits');
           show(true);
         }}
       >
@@ -370,7 +373,7 @@ export function UsageButton({
                     chooseTab(limits ? 'Tokens' : 'Limits');
                   }}
                 >
-                  {['Tokens', 'Limits'].map((name) => (
+                  {['Limits', 'Tokens'].map((name) => (
                     <button
                       key={name}
                       role="tab"

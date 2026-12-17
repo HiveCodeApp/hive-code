@@ -33,8 +33,8 @@ const fresh = 300000;
 // A sign-in finishes in a terminal or browser that Hive can't see, so the host keeps checking.
 const signInCheck = 4000;
 const signInWindow = 20 * 60000;
-// Turns only report Claude's quota status, so read every plan's limits on start and then on this cadence.
-const limitsEvery = 10 * 60000;
+// Turns only report Claude's quota status, so read every plan's limits on start and then every five minutes.
+const limitsEvery = 5 * 60000;
 const readers = { claude: readClaudeLimits, codex: readCodexLimits };
 
 export class Profiles {
@@ -89,7 +89,7 @@ export class Profiles {
     }
     void this.pollLimits();
   }
-  /** Read every plan account's limits now, then again every ten minutes. */
+  /** Read every plan account's limits now, then again every five minutes. */
   async pollLimits() {
     clearTimeout(this.limitsTimer);
     this.limitsTimer = undefined;
