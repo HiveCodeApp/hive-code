@@ -317,19 +317,17 @@ function AddServer() {
             </label>
           </>
         ) : (
-          <label>
-            SSH destination
-            <input
-              required
-              value={address}
-              maxLength={255}
-              placeholder="user@server or SSH config name"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={pending}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </label>
+          <input
+            aria-label="SSH destination"
+            required
+            value={address}
+            maxLength={255}
+            placeholder="user@server or SSH config name"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={pending}
+            onChange={(e) => setAddress(e.target.value)}
+          />
         )}
         {error && <div role="alert">{error}</div>}
         <div className="computer-actions">
@@ -474,7 +472,7 @@ export function ComputerSettings({ list, open }: { list: Computers; open?: Compu
         <ComputerRow key={c.id} computer={c} preferred={list.preferred === c.id} open={open} />
       ))}
       <ViewTransition default="thread-move">
-        <div className="computer-entry">
+        <div className="computer-entry computer-add">
           <b className="computer-heading">
             <Plus size={16} />
             Add a server
