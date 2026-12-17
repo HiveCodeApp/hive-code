@@ -15,7 +15,11 @@
   width: 24px;
   height: 22px;
   transform: translateY(1px);
-  filter: saturate(14%);
+}
+.chat-activity [data-icon] {
+  grid-area: 1 / 1;
+  justify-self: center;
+  line-height: 0;
 }
 .chat-activity span {
   grid-area: 1 / 2;
@@ -29,7 +33,7 @@
       opacity 160ms ease-out,
       display 180ms allow-discrete;
   }
-  .chat-activity span {
+  .chat-activity :is([data-icon], span) {
     transition:
       opacity 160ms ease-out,
       display 160ms allow-discrete;
@@ -38,7 +42,7 @@
     height: 0;
     opacity: 0;
   }
-  .chat-activity span[hidden] {
+  .chat-activity :is([data-icon], span)[hidden] {
     opacity: 0;
   }
   @starting-style {
@@ -46,7 +50,7 @@
       height: 0;
       opacity: 0;
     }
-    .chat-activity span {
+    .chat-activity :is([data-icon], span) {
       opacity: 0;
     }
   }

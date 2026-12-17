@@ -29,6 +29,10 @@ try {
         emit({ type: 'status', text: 'Preparing isolated workspace.' });
         await once(progress, 'read', { signal });
         emit({ type: 'status', text: 'Tool: Read example.md' });
+        await once(progress, 'command', { signal });
+        emit({ type: 'status', text: 'Command: echo example' });
+        await once(progress, 'hive', { signal });
+        emit({ type: 'status', text: 'MCP tool: hive/read_thread' });
         await once(progress, 'finish', { signal });
         emit({ type: 'text', text: 'Finished reading.' });
       },
@@ -86,7 +90,8 @@ try {
     const activity = page.locator('.timeline .chat-activity');
     const thinking = activity.getByText('Thinking…');
     await thinking.waitFor();
-    await activity.locator('.mark').waitFor();
+    const icon = (name: string) => activity.locator('[data-icon="' + name + '"]:not([hidden])');
+    await icon('thinking').waitFor();
     await activity.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const height = (await activity.boundingBox())!.height;
     assert.equal(await page.getByText('Preparing isolated workspace.').count(), 0);
@@ -106,6 +111,31 @@ try {
     await activity.getByText('Working…').waitFor();
     await thinking.waitFor({ state: 'hidden' });
     await page.getByText('1 file read').waitFor();
+    await icon('model').waitFor();
+    const crossfade = await activity.evaluateHandle((el) => {
+      const frames: number[][] = [];
+      el.addEventListener('transitionrun', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement) || target.dataset.icon !== 'command') return;
+        const icons = Array.from(el.querySelectorAll('[data-icon]'));
+        for (const item of icons) for (const animation of item.getAnimations()) animation.currentTime = 80;
+        frames.push(icons.map((item) => Number(getComputedStyle(item).opacity)));
+      });
+      return frames;
+    });
+    progress.emit('command');
+    await icon('command').waitFor();
+    await activity.locator('[data-icon="model"]').waitFor({ state: 'hidden' });
+    assert.ok(
+      (await crossfade.jsonValue()).some((frame) => frame.filter((v) => v > 0 && v < 1).length === 2),
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    progress.emit('hive');
+    const mark = icon('hive').locator('.mark');
+    await mark.waitFor();
+    assert.equal(await mark.evaluate((el) => getComputedStyle(el).filter), 'none');
+    assert.equal(await activity.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     progress.emit('finish');
     await page.locator('nav .chosen [aria-label="Done"]').waitFor();
     await activity.waitFor({ state: 'hidden' });

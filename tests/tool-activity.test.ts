@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentConversation, groupAgentSpawns, groupToolActivity } from '../apps/web/src/groupToolActivity.ts';
+import {
+  agentConversation,
+  groupAgentSpawns,
+  groupToolActivity,
+  turnActivity,
+} from '../apps/web/src/groupToolActivity.ts';
 import type { Message } from '../packages/contracts/src/index.ts';
 
 let id = 0;
@@ -259,4 +264,15 @@ test('distinguishes agent calls, their nested activity and mixed provider tools'
       ['claude', 'agent', true, 1, 0],
     ],
   );
+});
+
+test('activity icons follow provider events and ignore tool-like conversation text', () => {
+  for (const text of ['Command: pwd', 'Tool: Bash pwd', 'Tool: PowerShell ls', '[sub-agent] Command: ls'])
+    assert.equal(turnActivity(message(text)), 'Command');
+  for (const text of ['MCP tool: hive/read_thread', 'Tool: mcp__hive__read_thread'])
+    assert.equal(turnActivity(message(text)), 'Hive');
+  assert.equal(turnActivity(message('MCP tool: other/read_thread')), 'Working');
+  assert.equal(turnActivity(message('Command exited with 0')), 'Working');
+  assert.equal(turnActivity(message('Command: ls', 'assistant')), 'Working');
+  assert.equal(turnActivity(message('Command: ls', 'user')), 'Thinking');
 });
