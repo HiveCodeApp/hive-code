@@ -1712,3 +1712,36 @@ meter {
     animation: mode-enter 180ms ease-out;
   }
 }
+.sidebar-resize {
+  display: none;
+}
+@media (width > 800px) {
+  aside.collapsed {
+    opacity: 0;
+  }
+  .sidebar-resize {
+    display: block;
+    flex: none;
+    width: 10px;
+    margin-inline: -5px;
+    z-index: 2;
+    touch-action: none;
+    cursor: col-resize;
+    user-select: none;
+    background: linear-gradient(var(--amber), var(--amber)) center / 2px 100% no-repeat;
+    opacity: 0;
+  }
+  .sidebar-resize:not([inert]):is(:hover, :active, :focus-visible) {
+    opacity: 1;
+  }
+}
+@media (width > 800px) and (prefers-reduced-motion: no-preference) {
+  aside {
+    transition:
+      margin-left 200ms ease,
+      opacity 160ms ease;
+  }
+  .sidebar-resize {
+    transition: opacity 140ms ease;
+  }
+}

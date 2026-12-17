@@ -48,6 +48,7 @@ import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, useThreadMenu } from './ThreadMenu';
 import { readPreference, savePreference } from './browserPreference';
 import { useSidebarProjects } from './sidebarProjects';
+import { Sidebar, useSidebarLayout } from './Sidebar';
 import { Dropdown } from './Dropdown';
 import { scratchProject, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
 import { RenameThread, ThreadTitle } from './ThreadTitle';
@@ -119,7 +120,6 @@ import {
   GitBranch,
   GitFork,
   Hourglass,
-  Menu,
   Mic,
   Monitor,
   Ellipsis,
@@ -537,6 +537,7 @@ function DraftNotice({ reason, done, team }: { reason?: DraftReview; done: () =>
 function App() {
   const shortcuts = useShortcuts();
   const searchField = useRef<HTMLInputElement>(null);
+  const { menu, showMenu, collapsed, toggle: sidebarToggle, reveal } = useSidebarLayout();
   // A model list that loads can give an alias its version: draw every model name again.
   const modelRevision = useSyncExternalStore(subscribeModelNames, modelNamesVersion);
   const [keepHere, setKeepHere] = useState(false);
@@ -598,7 +599,6 @@ function App() {
   const [defaultModel, setDefaultModel] = useState(readDefaultModel),
     [override, setOverride] = useState<DraftModel>(),
     [drafts, setDrafts] = useState<Record<string, string>>({}),
-    [menu, showMenu] = useState(false),
     [details, showDetails] = useState('');
   const [panelThread, setPanelThread] = useState('');
   const panel = panelThread === selected;
@@ -1290,7 +1290,7 @@ function App() {
       newThread: () => newThread(),
       settings: () => showSettings(true),
       search: () => {
-        if (matchMedia('(max-width: 800px)').matches) showMenu(true);
+        reveal();
         requestAnimationFrame(() => searchField.current?.select());
       },
     }),
@@ -2606,7 +2606,7 @@ function App() {
         />
       )}
       {menu && <button className="shade" aria-label="Close navigation" onClick={() => showMenu(false)} />}
-      <aside className={menu ? 'open' : ''} inert={state.checkingAccounts}>
+      <Sidebar menu={menu} collapsed={collapsed} inert={state.checkingAccounts}>
         <div className="brand">
           <Mark />
           Hive
@@ -2791,7 +2791,7 @@ function App() {
             <Settings size={17} />
           </button>
         </div>
-      </aside>
+      </Sidebar>
       <ChatWorkspace
         reader={
           copyRow && (
@@ -2835,7 +2835,7 @@ function App() {
                   </div>
                 )
               }
-              menu={() => showMenu(true)}
+              menu={sidebarToggle}
               close={() => viewCopy()}
               theme={theme}
               notice={
@@ -2866,9 +2866,7 @@ function App() {
         }
       >
         <header inert={state.checkingAccounts}>
-          <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
-            <Menu size={19} />
-          </button>
+          {sidebarToggle}
           {canSwitch ? (
             <button
               className="project-picker"
