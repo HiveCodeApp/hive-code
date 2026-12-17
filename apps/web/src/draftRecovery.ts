@@ -31,6 +31,7 @@ export type DraftProfile = ProfileRef & {
   effort?: string;
 };
 export type DraftOptions = {
+  permission?: Snapshot['permission'];
   model?: DraftModel;
   profile?: DraftProfile;
   context?: 'notes' | 'none';

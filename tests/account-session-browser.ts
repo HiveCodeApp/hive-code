@@ -391,7 +391,7 @@ try {
       await page.locator('[data-thread-id="' + queued + '"] .thread-link').click();
       await file.waitFor();
       await button('Settings').click();
-      await button('Models').click();
+      await button('Threads').click();
     };
     const sendWork = async (model: string, label = model) => {
       await button('New thread').click();

@@ -108,7 +108,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   });
   await page.goto(origin + '/?project=' + atlas);
   await unlock();
-  await page.getByRole('button', { name: /Snoozed/ }).click();
+  assert.equal(await page.getByRole('button', { name: /Snoozed/ }).count(), 0);
   for (const { id } of compact)
     await page.locator(`[data-thread-id="${id}"]`).getByRole('img', { name: 'Needs approval' }).waitFor();
   assert.equal(await page.locator('[data-remote]').getByRole('img', { name: 'Needs approval' }).count(), 2);

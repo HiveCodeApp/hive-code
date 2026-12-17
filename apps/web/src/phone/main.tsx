@@ -1,3 +1,4 @@
+import { permissionLabels } from '../permissionLabels';
 import { DraftTextarea } from '../DraftField';
 import {
   createContext,
@@ -810,7 +811,7 @@ function NewThread({
         disabled={!live || !stamp || !available}
         team={swarm ? 'Swarm' : undefined}
         delivery={delivery}
-        permission={snapshot.permission === 'ask' ? 'Ask' : 'Auto'}
+        permission={permissionLabels[snapshot.permission]}
         submit={(text) =>
           account && stamp && available
             ? send({
@@ -918,8 +919,7 @@ function Conversation({
   }, [following]);
   const messages = t.messages.filter((message) => !workspacePreparation(message));
   const canRead = t.workspace === 'isolated' || t.workspace === 'project';
-  const mode = t.restricted === 'read-only' ? 'Read-only' : t.permission === 'ask' ? 'Ask' : 'Auto';
-  const assigned = t.restricted ? mode : snapshot.permission === 'ask' ? 'Ask' : 'Auto';
+  const mode = t.restricted === 'read-only' ? 'Read-only' : permissionLabels[t.permission];
   return (
     <>
       <ViewTransition default="move">
@@ -1073,13 +1073,7 @@ function Conversation({
               team={teamLabel(t)}
               disabled={!live}
               delivery={delivery}
-              permission={
-                t.steer && mode !== assigned
-                  ? 'Live ' + mode + ' · Queue ' + assigned
-                  : t.steer
-                    ? mode
-                    : assigned
-              }
+              permission={mode}
               steer={!!t.steer && !!t.queue}
               onlySteer={!t.queue}
               submit={(prompt, mode) => {

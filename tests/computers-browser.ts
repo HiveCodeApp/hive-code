@@ -412,6 +412,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.keyboard.press('Escape');
   await button('Manage computers').waitFor({ state: 'hidden' });
   const draft = page.getByLabel('Message', { exact: true });
+  await runs.waitFor();
+  await settle();
+  await shot(page, 'new-thread');
   await phase('offline', 'Check the connection.');
   await runs.click();
   await page.getByText(/Hive picks your preferred/).waitFor();
@@ -482,7 +485,19 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.equal(starts.length, 5);
   await runs.click();
   await page.getByRole('option', { name: /^Auto/ }).click();
+  const collapse = page.waitForFunction(() => {
+    const row = document.querySelector('.new-thread-options')!;
+    const opacity = Number(getComputedStyle(row).opacity);
+    return (
+      row.hasAttribute('hidden') &&
+      row.clientHeight > 0 &&
+      row.clientHeight < 40 &&
+      opacity > 0 &&
+      opacity < 1
+    );
+  });
   await button('Send').click();
+  await collapse;
   await page.locator('.timeline article.assistant').first().waitFor();
   assert.equal(starts.length, 5);
   assert.equal(await runs.count(), 0);
@@ -591,9 +606,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.ok(
     await runs.evaluate(
       (el) =>
-        Math.abs(
-          el.getBoundingClientRect().top - document.querySelector('.submit')!.getBoundingClientRect().top,
-        ) < 10,
+        el.getBoundingClientRect().top >= document.querySelector('.composer')!.getBoundingClientRect().bottom,
     ),
   );
   await shot(page, 'moves-narrow');

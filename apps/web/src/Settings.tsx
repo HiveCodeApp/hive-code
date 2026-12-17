@@ -1,3 +1,4 @@
+import { PermissionPicker } from './PermissionPicker';
 import { ComputerSettings, ProjectSharing } from './Computers';
 import type { Computers } from '../../../packages/contracts/src/computers';
 import { SavedKeys } from './Secrets';
@@ -44,12 +45,10 @@ import {
   Palette,
   Puzzle,
   Search,
-  ShieldCheck,
   Server,
   SlidersHorizontal,
   Sun,
   UsersRound,
-  Zap,
 } from 'lucide-react';
 import type { CoordinationSettings } from '../../../packages/contracts/src/coordination.ts';
 import {
@@ -78,7 +77,7 @@ const categories = {
   Theme: Palette,
   'Keyboard shortcuts': Keyboard,
   Providers: UsersRound,
-  Models: Boxes,
+  Threads: Boxes,
   'Project context': BookOpenText,
   'Isolated workspaces': GitFork,
   Storage: HardDrive,
@@ -309,7 +308,6 @@ export function SettingsModal({
   theme,
   chatText,
   setChatText,
-  turnMode,
   permission,
   autoTitles,
   saveAutoSettle,
@@ -344,20 +342,16 @@ export function SettingsModal({
   scratch?: boolean;
   machines: ReactNode;
   health: ReactNode;
-  turnMode?: Snapshot['permission'];
   permission: (mode: Snapshot['permission']) => Promise<unknown>;
   autoTitles: (enabled: boolean) => Promise<unknown>;
   saveDrainage: (value: DrainageChange) => Promise<unknown>;
   saveAutoSettle: (value: AutoSettleSettings) => Promise<unknown>;
   saveDefaults: (values: CoordinationSettings) => Promise<unknown>;
 }) {
-  const currentMode = turnMode ?? state.permission;
-  const machineMode = state.permission === 'auto' ? 'Auto' : 'Ask';
   const [saving, save] = useState(false),
     [error, fail] = useState('');
   const change = async (mode: Snapshot['permission'] | boolean) => {
-    if (!online || saving || mode === state.autoTitles || (mode === currentMode && mode === state.permission))
-      return;
+    if (!online || saving || mode === state.autoTitles || mode === state.permission) return;
     save(true);
     fail('');
     try {
@@ -491,55 +485,31 @@ export function SettingsModal({
       ],
     },
     {
-      category: 'General',
-      title: 'Threads',
+      category: 'Threads',
+      title: 'New threads',
       items: [
         {
-          keywords: 'permissions ask auto approvals review sandbox commands project edits',
+          keywords:
+            'default mode permissions ask supervised auto approvals review sandbox commands project edits auto-accept full access',
           control: (
             <div className="setting">
               <div className="setting-line">
-                <b>Permissions</b>
-                <div
-                  className="segments"
-                  role="group"
-                  aria-label={
-                    turnMode ? 'Permissions for this turn and future turns' : 'Permissions for future turns'
-                  }
-                >
-                  <button
-                    disabled={!online || saving}
-                    aria-pressed={currentMode === 'auto'}
-                    onClick={() => void change('auto')}
-                  >
-                    <Zap size={14} />
-                    Auto
-                  </button>
-                  <button
-                    disabled={!online || saving}
-                    aria-pressed={currentMode === 'ask'}
-                    onClick={() => void change('ask')}
-                  >
-                    <ShieldCheck size={14} />
-                    Ask
-                  </button>
-                </div>
-              </div>
-              <p>
-                {currentMode === 'auto'
-                  ? 'Auto allows project edits and commands, with Codex reviewing eligible requests and Claude using your full access when no sandbox is available.'
-                  : 'Review permission requests before Hive proceeds.'}
-              </p>
-              <small>
-                <RuntimeText
-                  text={
-                    turnMode
-                      ? `Changes apply to this turn (${turnMode === 'auto' ? 'Auto' : 'Ask'}) and new turns (${machineMode}) on this machine.`
-                      : 'Applies to new turns on this machine only.'
-                  }
+                <b>Default mode</b>
+                <PermissionPicker
+                  label="Default mode"
+                  value={state.permission}
+                  change={change}
+                  disabled={!online || saving}
                 />
-              </small>
+              </div>
+              <p>Applies to new threads on this machine.</p>
             </div>
+          ),
+        },
+        {
+          keywords: 'new threads models default model automatic account provider ChatGPT Codex Claude',
+          control: (
+            <DefaultModelSetting accounts={state.accounts} value={defaultModel} change={setDefaultModel} />
           ),
         },
         {
@@ -670,24 +640,12 @@ export function SettingsModal({
       ],
     },
     {
-      category: 'Models',
-      title: 'New threads',
-      items: [
-        {
-          keywords: 'default model automatic account provider ChatGPT Codex Claude',
-          control: (
-            <DefaultModelSetting accounts={state.accounts} value={defaultModel} change={setDefaultModel} />
-          ),
-        },
-      ],
-    },
-    {
-      category: 'Models',
+      category: 'Threads',
       title: 'Task preferences',
       items: [
         {
           keywords:
-            'automatic suggestions choose model by task classifier keywords rules writing research coding tests',
+            'models automatic suggestions choose model by task classifier keywords rules writing research coding tests',
           control: !state.scratchWorkspace && <TaskPreferencesSetting key={state.project} state={state} />,
         },
       ],

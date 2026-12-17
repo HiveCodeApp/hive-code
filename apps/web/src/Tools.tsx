@@ -1,15 +1,5 @@
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
-import {
-  FolderOpen,
-  ChartColumn,
-  GitCompare,
-  Clock3,
-  Monitor,
-  Moon,
-  Settings,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { FolderOpen, ChartColumn, GitCompare, Clock3, Monitor, Settings, ShieldCheck, X } from 'lucide-react';
 
 // A document transition paints above even a native modal. Retire the previous
 // layer when switching surfaces, including a queued task leaving on its own.
@@ -122,8 +112,6 @@ export function Modal({
     | 'Computers'
     | 'Machine activity'
     | 'Task hardware'
-    | 'Sleep thread'
-    | 'Snooze until'
     | 'Schedule message'
     | 'Scheduled task'
     | 'Project changes'
@@ -164,9 +152,7 @@ export function Modal({
             <Settings size={19} />
           ) : title === 'Private keys' || title === 'Decision needed' ? (
             <ShieldCheck size={19} />
-          ) : title === 'Sleep thread' ? (
-            <Moon size={19} />
-          ) : title === 'Snooze until' || title === 'Schedule message' || title === 'Scheduled task' ? (
+          ) : title === 'Schedule message' || title === 'Scheduled task' ? (
             <Clock3 size={19} />
           ) : (
             <Monitor size={19} />

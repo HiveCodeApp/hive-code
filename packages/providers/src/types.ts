@@ -1,8 +1,8 @@
-import type { AgentActivity, Thread } from '../../contracts/src/index.ts';
+import type { AgentActivity, PermissionMode, Thread } from '../../contracts/src/index.ts';
 import type { KeyAccess } from './key-tools.ts';
 
 export type ProviderName = 'codex' | 'claude';
-export type Permission = 'auto' | 'ask';
+export type Permission = PermissionMode;
 
 // Counters are cumulative within this Hive run. Cached reads are included in input.
 // Windows are independent account readings keyed by label. Reset times are epoch ms.
@@ -68,9 +68,15 @@ export interface RunProviderInput {
   onSteer: (callback: Steer) => void;
 }
 
+/** The mode in force now. A read-only or cancelled run never approves anything by itself. */
+export function modeNow(input: RunProviderInput): Permission {
+  if (input.readOnly || input.signal.aborted) return 'ask';
+  return input.currentPermission?.() ?? input.permission ?? 'ask';
+}
+/** The provider approves routine actions: Auto, or Full access. */
 export function automatic(input: RunProviderInput) {
-  const mode = input.currentPermission?.() ?? input.permission;
-  return mode === 'auto' && !input.readOnly && !input.signal.aborted;
+  const mode = modeNow(input);
+  return mode === 'auto' || mode === 'full';
 }
 
 export type ProviderErrorKind = 'quota' | 'auth' | 'cancelled' | 'policy' | 'protocol' | 'input' | 'failed';

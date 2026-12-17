@@ -1,6 +1,7 @@
 import { CalendarClock, Pause, Pencil, Play, SkipForward, Trash2 } from 'lucide-react';
 import { startTransition, useState, ViewTransition } from 'react';
-import type { Thread } from '../../../packages/contracts/src/index.ts';
+import { permissionLabels } from './permissionLabels';
+import type { Thread, PermissionMode } from '../../../packages/contracts/src/index.ts';
 import {
   followingRun,
   type ScheduleTiming,
@@ -12,6 +13,7 @@ export type ScheduleManager = {
   current: NonNullable<Thread['schedule']>;
   ready: boolean;
   target: string;
+  permission: PermissionMode;
   change: (action: 'pause' | 'resume' | 'cancel' | 'run') => void;
 };
 
@@ -86,7 +88,7 @@ export function SchedulePanel({
         </b>
         <strong>{invalid ? 'Choose a new time zone' : nextLabel(s)}</strong>
         <span>
-          {target} · {s.requireAsk ? 'Ask' : 'Machine permissions'}
+          {target} · {permissionLabels[s.requireAsk ? 'ask' : manager.permission]}
         </span>
       </div>
       <p>

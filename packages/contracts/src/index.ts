@@ -29,9 +29,18 @@ export const autoSettleSettings = z.strictObject({
 });
 export type AutoSettleSettings = z.infer<typeof autoSettleSettings>;
 const id = z.uuid();
-const permissionMode = z.enum(['auto', 'ask']);
+/**
+ * How a thread runs. `ask` asks before edits and commands. `edits` makes file edits without
+ * asking and asks before other actions. `auto` lets the provider approve routine actions.
+ * `full` allows commands and edits without prompts and without a sandbox.
+ */
+export const permissionModes = ['ask', 'edits', 'auto', 'full'] as const;
+export const permissionMode = z.enum(permissionModes);
+export type PermissionMode = z.infer<typeof permissionMode>;
+/** The default for new threads, one thread from now on, or one thread and its running turn. */
 export const permissionChange = z.union([
   permissionMode,
+  z.strictObject({ mode: permissionMode, thread: id }),
   z.strictObject({ mode: permissionMode, thread: id, turn: id }),
 ]);
 const compute = z.enum(['auto', 'cpu', 'gpu']);
@@ -107,6 +116,8 @@ export const command = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('create'),
       profile: profileRef.optional(),
+      // Omit for the default in Settings → Threads.
+      permission: permissionMode.optional(),
       attachments: uploads,
       compute: compute.optional(),
       // Omit to inherit the project defaults. These choices can only remove context.
@@ -244,7 +255,7 @@ export type Work = {
     from: number;
     // First dispatch, including time across updates. Absent in older checkpoints.
     startedAt?: number;
-    permission?: 'auto' | 'ask';
+    permission?: PermissionMode;
     pendingApproval: boolean;
     accountId?: string;
     provider: Provider;
@@ -353,7 +364,9 @@ export type Thread = {
     | 'interrupted';
   messages: Message[];
   queue: Work[];
-  active?: Work & { compacting?: true; startedAt: number; permission?: 'auto' | 'ask' };
+  active?: Work & { compacting?: true; startedAt: number; permission?: PermissionMode };
+  /** How this thread runs, chosen when it started. Older threads follow the default. */
+  permission?: PermissionMode;
   approval?: { id: string; text: string };
   // Keys an agent asked for, while `status` is `approval`. Names and reasons only.
   secretRequest?: SecretRequest;
@@ -479,7 +492,8 @@ export interface Snapshot {
   scratchWorkspace?: boolean;
   hardware?: HardwareState;
   usage: AccountUsage[];
-  permission: 'auto' | 'ask';
+  /** The mode new threads start in. */
+  permission: PermissionMode;
   autoTitles: boolean;
   autoSettle: AutoSettleSettings;
   // Account drainage, with eligible verified subscriptions in the displayed order.

@@ -200,7 +200,7 @@ try {
       .filter({ hasText: /already in use/ })
       .waitFor();
     await page.setViewportSize({ width: 360, height: 740 });
-    await chooseOption(page.getByLabel('Settings category'), 'Models');
+    await chooseOption(page.getByLabel('Settings category'), 'Threads');
     await chooseOption(page.getByLabel('Settings category'), 'Providers');
     await row('Personal').waitFor();
     await shot('hive-providers-mobile', page);

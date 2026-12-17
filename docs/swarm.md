@@ -1,6 +1,6 @@
 # Chat modes
 
-The speech bubble beside the model opens four optional modes. Click the × beside the selected mode in the composer or menu to return to Normal. Double-clicking the active mode in the composer also clears it. The sidebar icon follows the selection. Sending saves the mode with the thread, including for follow-ups and scheduled runs. Switch modes between jobs after clearing pending schedules. The moon in the thread header opens Sleep.
+The speech bubble beside the model opens four optional modes. Click the × beside the selected mode in the composer or menu to return to Normal. Double-clicking the active mode in the composer also clears it. The sidebar icon follows the selection. Sending saves the mode with the thread, including for follow-ups and scheduled runs. Switch modes between jobs after clearing pending schedules.
 
 | Mode | How it works |
 | --- | --- |

@@ -340,6 +340,11 @@ export class Engine {
   }
   // Direct messages and team broadcasts share the active worker's restriction.
   // An older worker's chat does not inherit Ask from a later round.
+  /** The mode a thread runs in: its own, its lead's for an agent, or the default for older threads. */
+  private modeOf(t: Thread): Permission | undefined {
+    const own = t.permission ?? (t.parent ? this.threads.get(t.parent)?.permission : undefined);
+    return own ?? this.config.permission?.();
+  }
   private workerAsk(t: Thread): true | undefined {
     if (restrictedAccess(t.personal)) return true;
     if (!t.swarmWorker || !t.parent) return;
@@ -1642,6 +1647,9 @@ export class Engine {
       t.model = c.model;
       if (c.provider !== 'demo') t.effort = c.effort;
       t.accountId = c.accountId;
+      // Fixed when the thread starts, so a later change to the default never widens it.
+      const permission = c.permission ?? this.config.permission?.();
+      if (permission && c.provider !== 'demo') t.permission = permission;
       if (c.profile) {
         check(
           !c.at && !c.peer && !c.reviewAccountId && c.contextChoice === undefined,
@@ -1680,7 +1688,7 @@ export class Engine {
           prompt: c.prompt,
           ...scheduleTiming({ ...c, at: c.at }),
           revision: this.uid(),
-          requireAsk: this.config.permission?.() === 'ask' || undefined,
+          requireAsk: this.modeOf(t) === 'ask' || undefined,
         };
         this.note(t, 'Scheduled: ' + c.prompt, 'system', attachments);
       } else {
@@ -2018,7 +2026,7 @@ export class Engine {
                 ...s,
                 ...scheduleTiming({ ...c, at: c.at }),
                 revision: this.uid(),
-                requireAsk: s.requireAsk || this.config.permission?.() === 'ask' || undefined,
+                requireAsk: s.requireAsk || this.modeOf(t) === 'ask' || undefined,
               };
               break;
             case 'pause':
@@ -2043,7 +2051,7 @@ export class Engine {
           t.status = 'sleeping';
           t.wakeAt = c.at;
           t.resetItem = c.item;
-          if (this.config.permission?.() === 'ask') t.queue[0].requireAsk = true;
+          if (this.modeOf(t) === 'ask') t.queue[0].requireAsk = true;
           delete t.reason;
           break;
         }
@@ -2219,6 +2227,19 @@ export class Engine {
     effect?.();
     return result;
   }
+  /** How one thread runs from now on. Its running turn changes separately, with `setTurnPermission`. */
+  setThreadPermission(id: string, mode: Permission) {
+    const t = this.find(id);
+    check(!this.closed, 'Hive is closing.');
+    check(!t.parent || !!t.swarmWorker, 'Agents run in their lead’s mode.');
+    check(
+      mode === 'ask' || !restrictedAccess(t.personal),
+      'This specialist requires restricted tool access.',
+    );
+    if (t.permission === mode) return;
+    t.permission = mode;
+    this.save('permissions', [t]);
+  }
   async setTurnPermission(id: string, turn: string, mode: Permission) {
     const t = this.find(id);
     const job = t.active;
@@ -2234,11 +2255,17 @@ export class Engine {
       'This turn does not support permission changes.',
     );
     check(
-      mode !== 'auto' || !restrictedAccess(t.personal),
+      mode === 'ask' || !restrictedAccess(t.personal),
       'This specialist requires restricted tool access.',
     );
     check(!l.changingPermission, 'A permission change is already in progress.');
-    if (job.permission === mode) return;
+    if (job.permission === mode) {
+      if (t.permission !== mode) {
+        t.permission = mode;
+        this.save('permissions', [t]);
+      }
+      return;
+    }
     l.changingPermission = true;
     try {
       // Codex must confirm its reviewer changed. Claude checks the live mode
@@ -2254,10 +2281,12 @@ export class Engine {
       'The turn ended before the change was confirmed.',
     );
     job.permission = mode;
+    t.permission = mode;
     if (t.delegate || t.swarmWorker) job.requireAsk = mode === 'ask' || undefined;
     // Recheck paths and sandbox eligibility at decision time. Never infer
     // eligibility from approval text or approve a pending escalation.
-    const approved = mode === 'auto' ? l.decisions.filter((d) => d.eligibleForAuto?.()) : [];
+    const approved =
+      mode === 'auto' || mode === 'full' ? l.decisions.filter((d) => d.eligibleForAuto?.()) : [];
     if (approved.length) {
       this.showDecision(
         t,
@@ -2756,7 +2785,7 @@ export class Engine {
       attachments: s.attachments,
       compute: s.compute,
       suggestTitle: s.suggestTitle,
-      requireAsk: s.requireAsk || this.config.permission?.() === 'ask' || undefined,
+      requireAsk: s.requireAsk || this.modeOf(t) === 'ask' || undefined,
     });
     if (next === undefined) delete t.schedule;
     else {
@@ -2947,7 +2976,7 @@ export class Engine {
       }
       if (!this.resetAllowed(t, this.now())) continue;
       // Previously queued follow-ups may predate the saved Ask restriction.
-      const permission = this.workerAsk(t) ? 'ask' : this.config.permission?.();
+      const permission = this.workerAsk(t) ? 'ask' : this.modeOf(t);
       // Older builds recorded the history boundary immediately after the dispatch
       // message. Its timestamp excludes time spent waiting in the initial queue.
       const originalStart = resume && (resume.startedAt ?? t.messages[resume.from - 1]?.at);

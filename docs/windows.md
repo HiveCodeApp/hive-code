@@ -112,11 +112,20 @@ Open **Settings → Providers** to see all saved accounts on this computer. Sele
 
 Upgrading from the first build keeps your projects and threads. For a previous live thread, use **Select account** before continuing. Existing scheduled and queued work waits for a binding. Disconnecting removes the Hive link but leaves the CLI profile on disk. Keep the state folder private.
 
-Switch between **Auto** and **Ask** in **Settings → General → Permissions**. In **Ask** mode, you can also click **Ask** beside the model picker to return to **Auto**. Both controls change the current chat’s running turn and the default for future turns across projects on this machine. Other running chats keep their mode. Reviews stay read-only. The demo approval exercise always asks.
+Each thread runs in one of four modes:
 
-Turning on **Auto** rechecks pending workspace edits and eligible Claude commands. Codex uses the new reviewer for subsequent steps. A command it already sent to you still needs your decision. Changing modes keeps the turn’s original sandbox. Codex turns started in **Ask** use a read-only sandbox so writes require review. Turns started in **Auto** retain workspace write access if you switch to **Ask**.
+| Mode | What it does |
+| --- | --- |
+| **Supervised** | Asks before commands and file changes. |
+| **Auto-accept edits** | Approves file edits in the project and asks before anything else. |
+| **Auto** | Supported providers approve routine actions. Others still ask. |
+| **Full access** | Allows commands and edits without prompts. Claude runs commands without its sandbox. Codex runs the turn with no sandbox and no approvals. File tools still stay inside the project folder. |
 
-**Auto** is the default. It allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Ask** routes provider approval requests to you.
+Choose the mode new threads start in under **Settings → Threads → Default mode**. A new chat also shows the mode below the message box, next to **Runs on**, so you can pick one for that chat before sending. Once the chat starts it keeps its mode, even if you change the default later. To change a running chat, use the mode beside the model picker. That changes the chat from now on and, where the provider allows, its current turn. Other chats keep their mode. Reviews stay read-only. The demo approval exercise always asks.
+
+Moving to a mode that approves more rechecks pending workspace edits and eligible Claude commands. Codex uses the new reviewer for subsequent steps. A command it already sent to you still needs your decision. Changing modes keeps the turn’s original sandbox. Codex turns started in **Supervised** use a read-only sandbox so writes require review. Turns started in **Auto-accept edits** or **Auto** keep workspace write access if you switch to **Supervised**. A Codex turn started in **Full access** can't get a sandbox back, so a stricter mode starts with the next turn.
+
+**Auto** is the default for new threads. It allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Supervised** routes provider approval requests to you.
 
 Replies appear a paragraph at a time. Long passages and code arrive in smaller batches. Scroll up to pause automatic scrolling, then choose **Scroll to end** to follow the reply again.
 
@@ -170,7 +179,7 @@ If the first request is rejected before a session opens, retrying can include th
 
 ## Run a Swarm
 
-Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work in one checkout, Review for an independent check after work, or Persistent for repeated attempts. Expand the agent row to check accounts, models and focus before sharing a task. The moon in the thread header opens Sleep.
+Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work in one checkout, Review for an independent check after work, or Persistent for repeated attempts. Expand the agent row to check accounts, models and focus before sharing a task.
 
 ## Work on independent changes
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
@@ -112,8 +113,12 @@ try {
   await send.click();
   await button('Retry').waitFor();
   const id = service.threads()[0].id;
-  await button('Sleep').click();
-  await button('Sleep indefinitely').click();
+  // Seed a legacy sleeping thread through the service. Chat no longer offers Sleep.
+  const sleeping = await page.request.post(service.origin + '/api/command', {
+    headers: { origin: service.origin },
+    data: { key: randomUUID(), command: { kind: 'sleep', id } },
+  });
+  assert.equal(sleeping.status(), 200);
   const followUp = 'Check the next change only after review';
   await button('Wake to review').waitFor();
   await message.fill(followUp);
@@ -247,7 +252,9 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.getByText('Disconnected · commands paused').waitFor();
   await open();
-  assert.ok(await settings.getByRole('button', { name: 'Ask', exact: true }).isDisabled());
+  await button('Threads').click();
+  assert.ok(await settings.getByRole('combobox', { name: 'Default mode' }).isDisabled());
+  await button('General').click();
   await draftList.getByRole('button', { name: 'New thread', exact: true }).click();
   const text = settings.getByLabel('Copy unsent text');
   await text.waitFor();

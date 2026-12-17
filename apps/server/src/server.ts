@@ -61,6 +61,8 @@ import {
   autoSettleSettings,
   concurrencySettings,
   permissionChange,
+  permissionMode,
+  type PermissionMode,
   projectStorageError as writeError,
   request,
   type Provider,
@@ -203,10 +205,12 @@ export async function serve(
     }
   }
   const preference = opts.accountRoot && join(opts.accountRoot, 'permission');
-  let permission: 'auto' | 'ask' = 'auto';
+  let permission: PermissionMode = 'auto';
   if (preference) {
     try {
-      permission = readFileSync(preference, 'utf8') === 'auto' ? 'auto' : 'ask';
+      // Anything else, such as a damaged file, falls back to the strictest mode.
+      const saved = permissionMode.safeParse(readFileSync(preference, 'utf8').trim());
+      permission = saved.success ? saved.data : 'ask';
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') permission = 'ask';
     }
@@ -1217,10 +1221,15 @@ export async function serve(
         const parsed = permissionChange.safeParse(body);
         if (!parsed.success) return send(400, 'Choose a permission mode.');
         const next = parsed.data;
-        if (typeof next !== 'string') await engine.setTurnPermission(next.thread, next.turn, next.mode);
-        const mode = typeof next === 'string' ? next : next.mode;
-        if (preference) writeFileSync(preference, mode, { mode: 0o600 });
-        permission = mode;
+        // One thread's mode never changes the default for new threads.
+        if (typeof next !== 'string') {
+          if ('turn' in next) await engine.setTurnPermission(next.thread, next.turn, next.mode);
+          else engine.setThreadPermission(next.thread, next.mode);
+          broadcast();
+          return send(200, true);
+        }
+        if (preference) writeFileSync(preference, next, { mode: 0o600 });
+        permission = next;
         broadcast();
         return send(200, true);
       }

@@ -2,13 +2,10 @@ import { projectDesktop } from './api';
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlarmClock,
   Monitor,
   ChevronLeft,
-  CalendarDays,
   Check,
   ChevronRight,
-  Clock3,
   Folder,
   FolderInput,
   Pencil,
@@ -80,41 +77,14 @@ export function useThreadMenu() {
   return { target, events, header, close: () => show(undefined) };
 }
 
-export function returnTime(at: number) {
-  return new Date(at).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 type Item = {
   label: string;
   icon: LucideIcon;
-  hint?: string;
   divide?: boolean;
   disabled?: boolean;
   children?: Item[];
   run?: () => void;
 };
-
-function presets(now: number, choose: (at: number) => void): Item[] {
-  function morning(days: number, hour = 9) {
-    const d = new Date(now);
-    d.setDate(d.getDate() + days);
-    return d.setHours(hour, 0, 0, 0);
-  }
-  const options: [string, number][] = [
-    ['1 hour', now + 3600000],
-    ['This evening', morning(0, 18)],
-    ['Tomorrow morning', morning(1)],
-    ['Next week', morning(7)],
-  ];
-  return options
-    .filter(([, at]) => at > now)
-    .map(([label, at]) => ({ label, hint: returnTime(at), icon: Clock3, run: () => choose(at) }));
-}
 
 type Mode = 'hover' | 'pointer' | 'keyboard';
 type Child = { index: number; button: HTMLElement; mode: Mode; leaving?: boolean };
@@ -272,7 +242,7 @@ function Panel({
             Back
           </button>
         )}
-        {items.map(({ label, icon: Icon, divide, disabled, children, run, hint }, index) => (
+        {items.map(({ label, icon: Icon, divide, disabled, children, run }, index) => (
           <div key={label + index}>
             {divide && <div role="separator" />}
             <button
@@ -304,7 +274,6 @@ function Panel({
             >
               <Icon size={15} />
               <span>{label}</span>
-              {hint && <small>{hint}</small>}
               {children && <ChevronRight size={14} />}
             </button>
           </div>
@@ -346,7 +315,6 @@ export function ThreadMenu({
   rename,
   generate,
   generating,
-  pick,
   move,
   open,
   disabled,
@@ -361,7 +329,6 @@ export function ThreadMenu({
   rename: () => void;
   generate: () => void;
   generating: boolean;
-  pick: () => void;
   move: (project: string) => void;
   open: () => void;
   disabled: boolean;
@@ -404,7 +371,6 @@ export function ThreadMenu({
       disabled,
     });
   } else {
-    const snooze = (until: number | null) => send({ kind: 'snooze', id, until });
     items.push(
       {
         label: thread.pinned ? 'Unpin' : 'Pin',
@@ -414,17 +380,6 @@ export function ThreadMenu({
       { label: 'Rename', icon: Pencil, run: rename },
       { label: 'Write a new title', icon: Sparkles, run: generate, disabled: generating },
     );
-    if (thread.snoozedUntil)
-      items.push({ label: 'Wake now', icon: AlarmClock, divide: true, run: () => snooze(null) });
-    items.push({
-      label: thread.snoozedUntil ? 'Change time' : 'Snooze',
-      icon: Clock3,
-      divide: !thread.snoozedUntil,
-      children: [
-        ...presets(target.opened, snooze),
-        { label: 'Pick a time…', icon: CalendarDays, divide: true, run: pick },
-      ],
-    });
     const destinations = projects.filter((p) => !p.current && p.id !== scratchProject);
     if (projectDesktop?.moveThread && destinations.length)
       items.push({

@@ -149,7 +149,7 @@
 .copy-header > span {
   flex: 1;
 }
-.tools .runs-on {
+.new-thread-options .runs-on {
   max-width: 190px;
   font-size: 12px;
   gap: 5px;
@@ -164,8 +164,8 @@
 .runs-on > svg:first-of-type {
   display: none;
 }
-@media (width < 1050px) {
-  .tools .runs-on {
+@container composer (width < 400px) {
+  .new-thread-options .runs-on {
     max-width: 120px;
   }
   .runs-label {
@@ -234,15 +234,6 @@
 @keyframes chat-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@container composer (width < 435px) {
-  .runs-on .dropdown-value,
-  .runs-on > svg:last-child {
-    display: none;
-  }
-  .tools .runs-on {
-    padding-inline: 7px;
   }
 }
 .chat-notice .move-status strong {

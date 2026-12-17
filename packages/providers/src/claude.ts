@@ -8,14 +8,15 @@ import { profileEnv, startProcess } from './process.ts';
 import {
   ProviderError,
   assertIdentifier,
-  automatic,
   clip,
   dict,
   effortLevel,
   list,
+  modeNow,
   redact,
   str,
   type Dict,
+  type Permission,
   type ProviderEvent,
   type RunProviderInput,
 } from './types.ts';
@@ -70,6 +71,20 @@ function describeTool(tool: string, toolInput: Dict): string {
  */
 export type ClaudeSandbox = 'active' | 'missing' | 'unconfirmed';
 
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+
+/**
+ * Whether a mode approves this call without asking. Called only after the workspace boundary
+ * and read-only checks, which hold in every mode. Full access allows every gated tool,
+ * commands outside the sandbox included.
+ */
+export function approvedInMode(mode: Permission, tool: string, input: Dict, sandbox: ClaudeSandbox) {
+  if (mode === 'full') return GATED_TOOLS.includes(tool);
+  if (mode === 'auto') return automaticClaudeTool(tool, input, sandbox);
+  if (mode === 'edits') return EDIT_TOOLS.includes(tool) && PATH_KEYS.some((key) => !!str(input[key]));
+  return false;
+}
+
 // Called only after the workspace boundary and read-only checks above.
 export function automaticClaudeTool(tool: string, input: Dict, sandbox: ClaudeSandbox) {
   if (tool === 'Bash') {
@@ -79,7 +94,7 @@ export function automaticClaudeTool(tool: string, input: Dict, sandbox: ClaudeSa
     // runs with their access. A sandbox that was requested and never confirmed keeps asking.
     return sandbox === 'active' ? !input.dangerouslyDisableSandbox : sandbox === 'missing';
   }
-  return ['Edit', 'Write', 'NotebookEdit'].includes(tool) && PATH_KEYS.some((key) => !!str(input[key]));
+  return EDIT_TOOLS.includes(tool) && PATH_KEYS.some((key) => !!str(input[key]));
 }
 
 export async function runClaude(
@@ -94,6 +109,8 @@ export async function runClaude(
   if (input.effort !== undefined && !effortLevel(input.effort))
     throw new ProviderError('input', 'Invalid reasoning level', 'claude');
 
+  // Full access runs commands with the owner's own access, so it asks for no sandbox.
+  if (modeNow(input) === 'full') sandboxAvailable = false;
   const settings = {
     permissions: { ask: GATED_TOOLS },
     disableAllHooks: true,
@@ -266,7 +283,12 @@ export async function runClaude(
       emit('status', `Denied ${tool} outside the workspace: ${clip(outside.join(', '), 400)}`);
       return { behavior: 'deny', message: 'Paths outside the approved workspace are not available.' };
     }
-    if (tool === 'Bash' && toolInput['dangerouslyDisableSandbox'] === true && sandboxAvailable) {
+    if (
+      tool === 'Bash' &&
+      toolInput['dangerouslyDisableSandbox'] === true &&
+      sandboxAvailable &&
+      modeNow(input) !== 'full'
+    ) {
       emit('status', 'Denied a command that asked to leave the sandbox');
       return { behavior: 'deny', message: 'Running outside the sandbox is not available.' };
     }
@@ -278,9 +300,9 @@ export async function runClaude(
       !cancelled.aborted &&
       !input.signal.aborted &&
       !input.readOnly &&
-      automaticClaudeTool(tool, toolInput, sandbox) &&
+      approvedInMode(modeNow(input), tool, toolInput, sandbox) &&
       targets.every((path) => workspace.contains(path));
-    if (!allowed && automatic(input)) allowed = eligibleForAuto();
+    if (!allowed && modeNow(input) !== 'ask') allowed = eligibleForAuto();
     if (
       !allowed &&
       (request.agent_id || request.parent_tool_use_id || (toolUseId && nestedTools.has(toolUseId)))

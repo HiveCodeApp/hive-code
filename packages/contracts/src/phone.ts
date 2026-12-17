@@ -83,7 +83,7 @@ export type PhoneDetail = PhoneThread & {
   stop?: string;
   schedule: boolean;
   workspace: 'isolated' | 'project' | 'scratch';
-  permission: 'ask' | 'auto';
+  permission: import('./index.ts').PermissionMode;
   reason?: string;
   account?: string;
 };
@@ -92,7 +92,7 @@ export type PhoneSnapshot = {
   voice?: string;
   cursor: string;
   alerts: { enabled: boolean; subscribed: boolean };
-  permission: 'ask' | 'auto';
+  permission: import('./index.ts').PermissionMode;
   draining: boolean;
   writeFailed?: true;
   accounts: PhoneAccount[];

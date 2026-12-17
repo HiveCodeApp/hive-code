@@ -170,7 +170,7 @@ Rotate a tile a quarter turn by clicking or tapping it, or focus it and press En
 
 The arcade shows the active count and work mode, preferring the selected running thread. The robot and powered circuit reflect the provider, with mint for Codex, coral for Claude and gold for the demo. Active agents add lights to the skyline.
 
-When a turn finishes during play, **Thread finished** appears in the header. **Waiting for you** takes priority when a thread needs approval or a persistent goal needs input. Keep playing or click the notice to open the thread. Clicking never answers a request. The dock and desktop pop-out show the same notices. Snoozed threads stay quiet until they wake.
+When a turn finishes during play, **Thread finished** appears in the header. **Waiting for you** takes priority when a thread needs approval or a persistent goal needs input. Keep playing or click the notice to open the thread. Clicking never answers a request. The dock and desktop pop-out show the same notices.
 
 For multiple approvals, Hive shows the selected thread first, followed by its group and then the oldest other request. You can answer in Hive or from a paired device. If the desktop pop-out brings you back to an open editor, Hive waits for you to close it before switching chats. You can still review an approval above the editor.
 
