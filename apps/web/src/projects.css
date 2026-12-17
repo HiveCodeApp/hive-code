@@ -324,3 +324,13 @@
   opacity: 1;
   background: transparent;
 }
+.project-scratch small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.project-scratch small[data-waiting='true'] {
+  color: var(--accent-text);
+}
+.project-scratch small + svg:last-child {
+  margin-left: 0;
+}

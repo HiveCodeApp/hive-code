@@ -1,11 +1,11 @@
 import { useState, ViewTransition } from 'react';
-import { Folder, GitFork, Monitor, X } from 'lucide-react';
+import { ArrowRight, Folder, GitFork, MessageSquare, Monitor, X } from 'lucide-react';
 import type {
   HostProject,
   HostProjects,
   HostProjectRequest,
 } from '../../../packages/contracts/src/host-projects';
-import { githubRepository, folderName } from '../../../packages/contracts/src/projects';
+import { githubRepository, folderName, scratchProject } from '../../../packages/contracts/src/projects';
 import { visitProject } from './api';
 import { Modal, useModal } from './Tools';
 import { openComputer } from './Computers';
@@ -80,6 +80,9 @@ export function HostPicker({
   const name = computers?.computers.find((c) => c.current)?.name ?? host.label ?? host.machine;
   const elsewhere = alsoElsewhere(others);
   const here = new Set(host.projects.flatMap((p) => repoKey(p.repo) ?? []));
+  // Scratch holds the chats without a project folder. It has a button of its own, as on the desktop.
+  const saved = host.projects.filter((p) => p.id !== scratchProject);
+  const scratch = host.projects.find((p) => p.id === scratchProject);
   const matches = (text: string) => !term || text.toLowerCase().includes((repo || term).toLowerCase());
   const matchesProject = (p: HostProject) =>
     [p.name, p.repo].some((text) => text !== undefined && matches(text));
@@ -193,11 +196,8 @@ export function HostPicker({
           {hint}
         </small>
         <div className="project-results">
-          <SavedHeading
-            name={others.length ? name : undefined}
-            hidden={!host.projects.some(matchesProject)}
-          />
-          {host.projects.map((p) => (
+          <SavedHeading name={others.length ? name : undefined} hidden={!saved.some(matchesProject)} />
+          {saved.map((p) => (
             <ViewTransition key={p.id} default="thread-move">
               <div className="project-match" hidden={!matchesProject(p)}>
                 <div className="host-row">
@@ -238,6 +238,23 @@ export function HostPicker({
             choose={(list, p) => void chooseElsewhere(list, p)}
           />
         </div>
+        {scratch && (
+          <button
+            className="project-scratch"
+            hidden={scratch.current && !startHere}
+            disabled={!!busy || (scratch.current && !startHere)}
+            onClick={() => run({ kind: 'open', id: scratchProject })}
+          >
+            <MessageSquare size={15} />
+            {startHere ? 'Start in scratch' : 'Return to scratch'}
+            {(scratch.working > 0 || scratch.waiting > 0) && (
+              <small data-waiting={!!scratch.waiting}>
+                {scratch.working} working · {scratch.waiting} waiting
+              </small>
+            )}
+            <ArrowRight size={15} />
+          </button>
+        )}
       </div>
     </Modal>
   );

@@ -123,6 +123,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.ok(await button('team/web on Tower').isEnabled());
   assert.ok(await button('notes on Tower').isDisabled());
   await page.getByText('Only on Tower').waitFor();
+  // Scratch has its own button below the list, as in the desktop picker.
+  await button('Start in scratch').waitFor();
+  assert.equal(await page.locator('.host-row b').getByText('Scratch', { exact: true }).count(), 0);
   await shot(page, 'projects');
   waiting = 3;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
