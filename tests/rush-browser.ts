@@ -39,7 +39,7 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 async function testArcade() {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
-    hasTouch: !process.argv.includes('--aim') && !process.argv.includes('--pointer'),
+    hasTouch: !['--aim', '--pointer', '--gallery'].some((flag) => process.argv.includes(flag)),
   });
   const issues: string[] = [];
   page.on('pageerror', (e) => issues.push(e.message));

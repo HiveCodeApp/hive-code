@@ -167,7 +167,8 @@ header .rush-launch {
       transform 180ms;
   }
   .rush-grid button:hover {
-    transform: translateY(-3px);
+    /* Keep the original hit area under the pointer throughout the hover. */
+    transform: scale(1.015);
   }
   ::view-transition-group(.arcade-tile) {
     animation-duration: 220ms;

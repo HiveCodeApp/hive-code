@@ -28,6 +28,7 @@ pnpm exec tsx tests/thread-drag-browser.ts
 pnpm exec tsx tests/thread-settle-browser.ts
 pnpm exec tsx tests/thread-menu-browser.ts
 pnpm exec tsx tests/rush-browser.ts
+pnpm exec tsx tests/rush-browser.ts --gallery
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
 pnpm exec tsx tests/rush-browser.ts --vault
@@ -296,6 +297,7 @@ pnpm exec tsx tests/extensions-browser.ts
 pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
 pnpm exec tsx tests/rush-browser.ts
+pnpm exec tsx tests/rush-browser.ts --gallery
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
 pnpm exec tsx tests/rush-browser.ts --vault
