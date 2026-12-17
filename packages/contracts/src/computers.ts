@@ -63,6 +63,8 @@ export type Computers = {
   computers: Computer[];
   /** Where Hive opens and where new chats start. */
   preferred: string;
+  /** Servers the app installed follow each app update by themselves. Absent in older apps. */
+  autoUpdate?: boolean;
   /** Chats on their way between two of them, and moves that failed. Absent when there are none. */
   moves?: import('./moves.ts').ChatMove[];
 };
@@ -84,6 +86,8 @@ export const computerRequest = z.discriminatedUnion('kind', [
     thread: z.uuid().optional(),
   }),
   z.strictObject({ kind: z.literal('prefer'), id: computerId }),
+  // Whether servers the app installed follow each app update by themselves.
+  z.strictObject({ kind: z.literal('auto-update'), on: z.boolean() }),
   // Looks the server up and returns its key fingerprint for the owner to confirm. Saves nothing.
   z.strictObject({ kind: z.literal('check'), address }),
   z.strictObject({

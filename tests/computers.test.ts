@@ -444,10 +444,20 @@ test('after an app update, an older managed server follows once, when Hive may u
   });
   await add();
   assert.equal((await phase('connected')).updateReady, true);
+  assert.equal(links.list().autoUpdate, true);
   // A chat is moving there, so it waits and stays usable.
   await wait(400);
   assert.equal(installs, 0);
+  // The owner turned it off. The choice survives a restart.
+  assert.deepEqual(await links.act({ kind: 'auto-update', on: false }), { ok: true });
   allowed = true;
+  await wait(3500);
+  assert.equal(installs, 0);
+  assert.equal(
+    JSON.parse(readFileSync(join(f.root, 'pc', 'computer-updates.json'), 'utf8')).autoUpdate,
+    false,
+  );
+  assert.deepEqual(await links.act({ kind: 'auto-update', on: true }), { ok: true });
   await until(() => installs === 1);
   await phase('connected');
   // Once per run, even though the stand-in server is still the older build.

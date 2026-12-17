@@ -106,7 +106,11 @@ await ownerBrowser(async (page, origin, unlock) => {
         current: remote,
         detail: '',
       };
-      const list: Computers = { computers: remote ? [pc, server] : [pc], preferred: 'local' };
+      const list: Computers = {
+        computers: remote ? [pc, server] : [pc],
+        preferred: 'local',
+        autoUpdate: true,
+      };
       let update: (value: Computers) => void;
       const mock = window as unknown as {
         recordComputer: (r: ComputerRequest) => Promise<void>;
@@ -232,6 +236,7 @@ await ownerBrowser(async (page, origin, unlock) => {
             }
             if (r.kind === 'install') mock.phase('working', 'Installing Hive…');
             if (r.kind === 'prefer') list.preferred = r.id;
+            if (r.kind === 'auto-update') list.autoUpdate = r.on;
             if (r.kind === 'rename') server.name = r.name;
             if (r.kind === 'remove') list.computers = [pc];
             update(structuredClone(list));
@@ -347,6 +352,14 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Add server').click();
   await button('Install Hive').waitFor();
   assert.deepEqual(requests.at(-1), { kind: 'add', name: 'Studio', address: 'studio', fingerprint });
+  // On by default. The owner can keep servers on their version.
+  const follow = (checked: boolean) =>
+    page.getByRole('switch', { name: 'Update servers with this app', checked });
+  await follow(true).click();
+  await follow(false).waitFor();
+  assert.deepEqual(requests.at(-1), { kind: 'auto-update', on: false });
+  await follow(false).click();
+  await follow(true).waitFor();
   await settle();
   await button('Install Hive').click();
   await page.getByText('Installing Hive…').waitFor();

@@ -439,7 +439,7 @@ export function SettingsModal({
       title: 'Where chats run',
       items: [
         {
-          keywords: 'SSH add server preferred rename install update retry remove',
+          keywords: 'SSH add server preferred rename install update automatic updates retry remove',
           control: computers && <ComputerSettings list={computers} />,
         },
       ],

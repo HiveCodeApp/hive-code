@@ -155,6 +155,16 @@ export async function openComputers(opts: ComputersOptions) {
     Object.assign(entry, change);
     return true;
   }
+  // Its own file, so an older app still reads computers.json. On unless the owner turned it off.
+  const updatesFile = join(opts.root, 'computer-updates.json');
+  let autoUpdate = true;
+  try {
+    autoUpdate = z
+      .object({ autoUpdate: z.boolean() })
+      .parse(JSON.parse(readFileSync(updatesFile, 'utf8'))).autoUpdate;
+  } catch {
+    // Missing or unreadable: the default.
+  }
   const links = new Map<string, Link>();
   const checked = new Map<string, { line: string; fingerprint: string }>();
   let current: string = thisComputer;
@@ -301,6 +311,7 @@ export async function openComputers(opts: ComputersOptions) {
             // nothing is running there, because the switch restarts Hive.
             if (
               link.updateReady &&
+              autoUpdate &&
               !link.updated &&
               !link.installing &&
               working === 0 &&
@@ -427,6 +438,7 @@ export async function openComputers(opts: ComputersOptions) {
     const own = opts.local();
     return {
       preferred: state.preferred,
+      autoUpdate,
       computers: [
         {
           id: thisComputer,
@@ -528,6 +540,16 @@ export async function openComputers(opts: ComputersOptions) {
       begin(pending);
       opts.notify();
       return { ok: true, id };
+    }
+    if (request.kind === 'auto-update') {
+      try {
+        savePrivateJson(updatesFile, { autoUpdate: request.on });
+      } catch {
+        return refuse('Hive couldn’t save this setting. Check free space and write access.');
+      }
+      autoUpdate = request.on;
+      opts.notify();
+      return { ok: true };
     }
     if (request.kind === 'prefer') {
       if (request.id !== thisComputer && !state.computers.some((c) => c.id === request.id))

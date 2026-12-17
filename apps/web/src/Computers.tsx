@@ -469,6 +469,7 @@ export function ComputerSettings({ list, open }: { list: Computers; open?: Compu
   return (
     <div className="computer-settings">
       <p>Hive opens on your preferred computer. New chats run there.</p>
+      {list.autoUpdate !== undefined && <AutoUpdate on={list.autoUpdate} />}
       {list.computers.map((c) => (
         <ComputerRow key={c.id} computer={c} preferred={list.preferred === c.id} open={open} />
       ))}
@@ -481,6 +482,35 @@ export function ComputerSettings({ list, open }: { list: Computers; open?: Compu
           <AddServer />
         </div>
       </ViewTransition>
+    </div>
+  );
+}
+
+function AutoUpdate({ on }: { on: boolean }) {
+  const [pending, setPending] = useState(false);
+  const [error, fail] = useState('');
+  async function save(value: boolean) {
+    setPending(true);
+    try {
+      await act({ kind: 'auto-update', on: value });
+      change(() => fail(''));
+    } catch (e) {
+      change(() => fail((e as Error).message));
+    } finally {
+      change(() => setPending(false));
+    }
+  }
+  return (
+    <div className="computer-form computer-auto-update">
+      <label>
+        <input type="checkbox" role="switch" disabled={pending} checked={on} onChange={() => save(!on)} />{' '}
+        Update servers with this app
+      </label>
+      <span>
+        After this app updates, each connected server it installed gets the same version once nothing is
+        running there.
+      </span>
+      {error && <div role="alert">{error}</div>}
     </div>
   );
 }
