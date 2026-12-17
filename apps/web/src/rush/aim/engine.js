@@ -87,13 +87,7 @@ export function createEngine(surface, scope, viewport, face) {
   }
   function onLockChange() {
     if (!running() || replaying || touchOnly) return;
-    if (hasLock()) {
-      locked = true;
-      if (input !== 'Raw mouse input') setInput(direct ? 'Direct aim' : 'Pointer lock');
-    } else if (locked) {
-      locked = false;
-      pause();
-    }
+    if (locked && !hasLock()) pause();
   }
   function lockMouse() {
     const canvas = renderer.game,
@@ -103,7 +97,6 @@ export function createEngine(surface, scope, viewport, face) {
     direct = game.c.direct || touchOnly;
     if (touchOnly) return setInput('Direct aim');
     setInput('Capturing mouse');
-    if (hasLock()) return onLockChange();
     const current = () => request === epoch && running() && !replaying && !touchOnly;
     async function acquire() {
       try {
@@ -132,6 +125,9 @@ export function createEngine(surface, scope, viewport, face) {
       renderer.w / 2,
       renderer.h / 2,
     );
+    // A flick beyond the field can land on the pause control at the top left.
+    // Keep that shot in the game until the player aims back inside the field.
+    p.atEdge = p.x <= inset || p.y <= inset || p.x >= renderer.w - inset || p.y >= renderer.h - inset;
     p.x = clamp(p.x, inset, renderer.w - inset);
     p.y = clamp(p.y, inset, renderer.h - inset);
     lastPointer = p;
@@ -145,7 +141,7 @@ export function createEngine(surface, scope, viewport, face) {
     if (!running()) return;
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     lastTime = Math.max(now, lastTime);
-    if (renderer.loading || (!replaying && !touchOnly && !hasLock())) return;
+    if (renderer.loading || (!replaying && !touchOnly && (!locked || !hasLock()))) return;
     if (elapsed > 0.75) {
       if (!countdown) pause();
       return;
@@ -219,8 +215,8 @@ export function createEngine(surface, scope, viewport, face) {
       }
       return;
     }
-    if (!touchOnly && !hasLock()) return;
-    if (direct && renderer.pauseHit(p.x, p.y)) {
+    if (!touchOnly && (!locked || !hasLock())) return;
+    if (direct && !p.atEdge && renderer.pauseHit(p.x, p.y)) {
       pause();
       return;
     }
@@ -251,7 +247,7 @@ export function createEngine(surface, scope, viewport, face) {
     if (running()) aimAt(local(e));
   }
   function turn(e) {
-    if (!running() || replaying || touchOnly || !hasLock()) return;
+    if (!running() || replaying || touchOnly || !locked || !hasLock()) return;
     const x = e.movementX,
       y = e.movementY;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(x || y)) return;

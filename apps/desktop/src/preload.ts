@@ -1,3 +1,4 @@
+import { arcadeMouse } from './arcade-mouse-preload.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
 import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
@@ -74,9 +75,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
     },
   },
   arcade: {
-    ...(process.platform === 'win32'
-      ? { prepareRawMouse: () => ipcRenderer.invoke('arcade:prepare-mouse') }
-      : {}),
+    ...arcadeMouse(),
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
     close: () => ipcRenderer.send('hive:arcade-close'),

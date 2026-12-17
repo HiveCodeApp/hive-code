@@ -995,7 +995,7 @@ async function start() {
     win.setBackgroundColor(backgroundColor(dark));
   });
   pages = workspaces(win, workspacePreferences, (page) => {
-    locks.set(page, arcadePointerLock(page, allowed));
+    locks.set(page, arcadePointerLock(win!, page, allowed));
     page.on('input-event', (_event, input) => {
       if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown')
         touched = true;
