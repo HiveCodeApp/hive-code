@@ -37,6 +37,8 @@ const fixed = [
   'server/hive.mjs',
   'server/manifest.json',
   'server/service.mjs',
+  'terminal/link-panel-preload.cjs',
+  'terminal/link-panel.html',
   'terminal/mono.woff2',
   'terminal/preload.cjs',
   'terminal/terminal.css',

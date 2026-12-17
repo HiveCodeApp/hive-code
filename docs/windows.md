@@ -47,6 +47,8 @@ Drag an empty part of the top bar to move the window, or double-click it to maxi
 
 Click the terminal icon in the top bar or press **Ctrl + backtick**. The bottom panel runs Windows PowerShell in the **project folder**. Switching threads keeps that same session, even if the thread works in a separate Git worktree. In scratch, the shell starts in the shared scratch folder. Check the prompt before editing. Commands you type run with your Windows permissions, independently of agent Auto or Ask settings.
 
+Click an HTTP or HTTPS address in the terminal to choose **Open in Hive** or **Default browser**. **Ctrl + click** opens it in a panel on the right. **Ctrl + Shift + click** opens it in your default browser. Close the browser panel with its **×** or hide the terminal. For remote shells, `localhost` refers to the computer running Hive Desktop.
+
 Use the down arrow or the shortcut to hide the panel without ending the session. A dot on the icon means a hidden session is still running. Use the trash button or type `exit` to end it. The panel asks before pasting text containing line breaks or control characters. Hive keeps up to 3,000 lines of scrollback in memory. PowerShell and tools you run can maintain their own history.
 
 ChatGPT, Claude and GitHub sign-in use a separate terminal in this panel. Finish or end the current sign-in before starting another one. A successful login closes its panel automatically. Reopen the project terminal with the same shortcut. Browser authentication can still open a browser tab. Chat, the local web client and paired phones have no terminal input or output API.

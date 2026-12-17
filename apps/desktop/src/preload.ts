@@ -39,10 +39,11 @@ if (process.platform === 'win32') {
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
   ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
-  ipcRenderer.on('hive:terminal-layout', (_event, { height, busy, visible }) => {
+  ipcRenderer.on('hive:terminal-layout', (_event, { height, side, busy, visible }) => {
     const root = document.documentElement;
     if (!root) return;
     root.style.setProperty('--terminal-height', height + 'px');
+    root.style.setProperty('--terminal-side', side + 'px');
     root.toggleAttribute('data-terminal-visible', visible);
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));

@@ -77,7 +77,7 @@ await bundle({
 // inside it, including its worker and native modules, for every patch.
 const terminal = dir + '/terminal';
 mkdirSync(terminal);
-for (const file of ['terminal.css', 'terminal.html'])
+for (const file of ['terminal.css', 'terminal.html', 'link-panel.html'])
   cpSync('apps/desktop/src/' + file, terminal + '/' + file);
 cpSync(
   'node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2',
@@ -94,6 +94,12 @@ await bundle({
   format: 'cjs',
   entryPoints: ['apps/desktop/src/terminal-preload.ts'],
   outfile: terminal + '/preload.cjs',
+});
+await bundle({
+  ...options,
+  format: 'cjs',
+  entryPoints: ['apps/desktop/src/link-panel-preload.ts'],
+  outfile: terminal + '/link-panel-preload.cjs',
 });
 const runtime = dir + '/console-runtime';
 await bundle({

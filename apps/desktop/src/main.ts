@@ -1,5 +1,5 @@
 import { arcadePointerLock } from './arcade-input.ts';
-import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
+import { openExternalLink } from './link-panel.ts';
 import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
@@ -1106,13 +1106,7 @@ async function start() {
   });
   ipcMain.on('hive:chat-link', (event, href) => {
     if (!trusted(event) || switching) return;
-    const url = chatLink(href);
-    if (!url) return;
-    void shell
-      .openExternal(url)
-      .catch(() =>
-        dialog.showErrorBox('Could not open link', 'Check your default browser settings and try again.'),
-      );
+    openExternalLink(href);
   });
   if (process.platform === 'win32' && process.arch === 'x64') {
     dock = terminalDock(win, folder, app.getPath('userData'), isDark);

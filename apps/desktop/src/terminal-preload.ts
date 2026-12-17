@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('hiveConsole', {
   resize: (cols: number, rows: number) => send('resize', cols, rows),
   input: (value: string) => send('input', value),
   ack: (chars: number) => send('ack', chars),
+  link: (url: string, target: string) => send('link', url, target),
   action: (kind: string) => send(kind),
   listen: (receive: (message: unknown) => void) => {
     ipcRenderer.on('console:event', (_, event) => receive(event));
