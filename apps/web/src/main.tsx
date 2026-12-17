@@ -2742,6 +2742,7 @@ function App() {
             accounts={accounts}
             chosen={chosen}
             usage={state.usage}
+            limits={state.limits}
             manage={openAccounts}
             project={projectName}
           />

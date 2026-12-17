@@ -1381,6 +1381,7 @@ export async function serve(
           installed: available,
           accounts: profiles.list(),
           checkingAccounts: profiles.checking,
+          limits: profiles.usageLimits(),
           desktopLogin: !!opts.desktopLogin,
           available: available.filter(
             (p) => p === 'demo' || profiles.list().some((a) => a.provider === p && a.connected),

@@ -249,7 +249,9 @@ try {
     const baseline = reads;
     project[0].windows = [{ ...weekly, updatedAt: now + 1, usedPercent: 8 }];
     await resume();
-    await page.locator('.usage-button[data-tip*="8% used"]').waitFor();
+    await page
+      .locator('.usage-button[data-tip="Usage"] .mini-limit span[style*="width: 8%"]')
+      .waitFor({ state: 'attached' });
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );

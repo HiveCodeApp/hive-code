@@ -217,3 +217,59 @@ test('pending Hive accounts cannot request a limit refresh', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('the accounts service reads plan limits on start and keeps them for every window', async (ctx) => {
+  const root = mkdtempSync(join(tmpdir(), 'hive-limits-poll-'));
+  const abort = new AbortController();
+  const read: string[] = [];
+  let notices = 0;
+  const reader = (provider: string) => async (_env: NodeJS.ProcessEnv, expected: string) => {
+    read.push(provider + ' ' + expected);
+    return [{ label: '5h', usedPercent: provider === 'claude' ? 12 : 40, resetsAt: 4_000_000_000_000 }];
+  };
+  const profiles = new Profiles(root, ['codex', 'claude'], () => notices++, abort.signal, undefined, {
+    inspect: async () => ({ email: 'owner@example.invalid', plan: 'Max' }),
+    models: async () => [],
+    effort: async () => undefined,
+    limits: {
+      claude: reader('claude') as typeof readClaudeLimits,
+      codex: reader('codex') as typeof readCodexLimits,
+    },
+  });
+  ctx.after(() => {
+    abort.abort();
+    profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const request = (body: unknown) => profiles.request(body, () => false);
+  const ids: Record<string, string> = {};
+  for (const provider of ['claude', 'codex']) {
+    const id = await request({ kind: 'add', provider, label: provider });
+    await request({ kind: 'verify', id });
+    await request({ kind: 'confirm', id });
+    ids[provider] = id as string;
+  }
+  // A pending profile is never asked.
+  await request({ kind: 'add', provider: 'claude', label: 'Pending' });
+  assert.deepEqual(profiles.usageLimits(), {});
+
+  notices = 0;
+  await profiles.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  await profiles.pollLimits();
+  assert.deepEqual(read.sort(), [
+    'claude owner@example.invalid',
+    'claude owner@example.invalid',
+    'codex owner@example.invalid',
+    'codex owner@example.invalid',
+  ]);
+  assert.ok(notices >= 2);
+  const saved = profiles.usageLimits();
+  assert.equal(saved[ids.claude][0].usedPercent, 12);
+  assert.equal(saved[ids.codex][0].usedPercent, 40);
+  assert.ok(saved[ids.claude][0].updatedAt > 0);
+
+  // A removed profile drops out of the shared readings.
+  await request({ kind: 'remove', id: ids.codex });
+  assert.deepEqual(Object.keys(profiles.usageLimits()), [ids.claude]);
+});

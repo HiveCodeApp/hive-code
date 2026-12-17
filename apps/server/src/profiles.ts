@@ -3,7 +3,7 @@ import type { ConsoleCommand } from '../../../packages/contracts/src/console-com
 import { Accounts } from '../../../packages/providers/src/accounts.ts';
 import { readClaudeLimits, readCodexLimits } from '../../../packages/providers/src/limits.ts';
 import { discoverEffort, discoverModels } from '../../../packages/providers/src/models.ts';
-import type { Provider, ModelOption } from '../../../packages/contracts/src/index.ts';
+import type { Provider, ModelOption, UsageWindow } from '../../../packages/contracts/src/index.ts';
 const provider = z.enum(['codex', 'claude']);
 const label = z.string().trim().min(1).max(48);
 const action = z.union([
@@ -33,6 +33,9 @@ const fresh = 300000;
 // A sign-in finishes in a terminal or browser that Hive can't see, so the host keeps checking.
 const signInCheck = 4000;
 const signInWindow = 20 * 60000;
+// Turns only report Claude's quota status, so read every plan's limits on start and then on this cadence.
+const limitsEvery = 10 * 60000;
+const readers = { claude: readClaudeLimits, codex: readCodexLimits };
 
 export class Profiles {
   private accounts?: Accounts;
@@ -40,6 +43,9 @@ export class Profiles {
   // Per account, then per model id. The empty id is the account's default model.
   private efforts = new Map<string, Map<string, { at: number; data: Promise<string | null> }>>();
   private limits = new Map<string, ReturnType<typeof readCodexLimits>>();
+  // The latest plan limits per account, shared with every window through the state.
+  private readings = new Map<string, UsageWindow[]>();
+  private limitsTimer?: ReturnType<typeof setTimeout>;
   private busy = false;
   // Accounts waiting for a sign-in, until when to keep checking them.
   private signingIn = new Map<string, number>();
@@ -56,6 +62,7 @@ export class Profiles {
       models: typeof discoverModels;
       effort: typeof discoverEffort;
       inspect?: ConstructorParameters<typeof Accounts>[2];
+      limits?: typeof readers;
     } = { models: discoverModels, effort: discoverEffort },
   ) {
     if (root)
@@ -66,7 +73,8 @@ export class Profiles {
       );
   }
   async start() {
-    if (!this.accounts || !this.list().length) return;
+    if (!this.accounts) return;
+    if (!this.list().length) return void this.pollLimits();
     this.checking = true;
     try {
       await this.accounts.refreshAll();
@@ -76,6 +84,58 @@ export class Profiles {
       this.checking = false;
       this.notify();
     }
+    void this.pollLimits();
+  }
+  /** Read every plan account's limits now, then again every ten minutes. */
+  async pollLimits() {
+    clearTimeout(this.limitsTimer);
+    this.limitsTimer = undefined;
+    if (this.signal.aborted) return;
+    const queue = this.list().filter((a) => a.connected && a.verified && !a.mismatch && a.billing !== 'api');
+    // One CLI per profile. Keep at most two running even with many connected accounts.
+    const next = async () => {
+      for (let account; (account = queue.shift());)
+        await this.readLimits(account.id).catch(() => {
+          /* Keep the last reading. The next poll or a manual refresh tries again. */
+        });
+    };
+    try {
+      await Promise.all([next(), next()]);
+    } finally {
+      if (!this.signal.aborted) {
+        this.limitsTimer = setTimeout(() => void this.pollLimits(), limitsEvery);
+        this.limitsTimer.unref?.();
+      }
+    }
+  }
+  /** Plan limits by account id, as last read from each provider. */
+  usageLimits() {
+    const ids = new Set(this.list().map((a) => a.id));
+    return Object.fromEntries([...this.readings].filter(([id]) => ids.has(id)));
+  }
+  private async readLimits(id: string) {
+    const a = this.accounts;
+    const account = this.list().find((x) => x.id === id);
+    if (!a || !account?.connected || !account.verified || !account.email)
+      throw Error('No verified account connected');
+    if (account.billing === 'api') throw Error('API billing has no plan limits.');
+    const pending = this.limits.get(id);
+    if (pending) return pending;
+    const read = (this.discover.limits ?? readers)[account.provider];
+    const data = read(a.env(id, account.provider), account.email, this.signal).then((windows) => {
+      // The profile may have been disconnected while waiting for the provider.
+      a.env(id, account.provider);
+      const updatedAt = Date.now();
+      this.readings.set(
+        id,
+        windows.map((w) => ({ ...w, updatedAt })),
+      );
+      this.notify();
+      return windows;
+    });
+    this.limits.set(id, data);
+    void data.finally(() => this.limits.delete(id)).catch(() => {});
+    return data;
   }
   list() {
     return this.accounts?.list() ?? [];
@@ -99,26 +159,7 @@ export class Profiles {
     const a = this.accounts,
       cmd = action.parse(body);
     if (!a || this.checking) throw Error('Unavailable');
-    if (cmd.kind === 'limits') {
-      const account = this.list().find((x) => x.id === cmd.id);
-      if (!account?.connected || !account.verified || !account.email)
-        throw Error('No verified account connected');
-      if (account.billing === 'api') throw Error('API billing has no plan limits.');
-      const pending = this.limits.get(cmd.id);
-      if (pending) return pending;
-      const read = account.provider === 'claude' ? readClaudeLimits : readCodexLimits;
-      const data = read(a.env(cmd.id, account.provider), account.email, this.signal).then((windows) => {
-        // The profile may have been disconnected while waiting for the provider.
-        a.env(cmd.id, account.provider);
-        return windows;
-      });
-      this.limits.set(cmd.id, data);
-      try {
-        return await data;
-      } finally {
-        this.limits.delete(cmd.id);
-      }
-    }
+    if (cmd.kind === 'limits') return this.readLimits(cmd.id);
     if (cmd.kind === 'models' || cmd.kind === 'effort') {
       const account = this.list().find((x) => x.connected && x.id === cmd.id);
       if (!account) throw Error('Not connected');
@@ -232,6 +273,7 @@ export class Profiles {
   }
   close() {
     clearTimeout(this.signInTimer);
+    clearTimeout(this.limitsTimer);
     this.signingIn.clear();
     this.accounts?.close();
   }
