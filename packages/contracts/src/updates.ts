@@ -27,6 +27,7 @@ export type DesktopSettings = { keepRunning: boolean; notifications: boolean };
 export type ArcadeAction = 'ready' | 'closed' | { review: number };
 export interface ArcadeReceiver {
   prepareRawMouse?(): Promise<boolean>;
+  confineMouse?(): Promise<boolean>;
   onFrame(listener: (value: ArcadeFrame) => void): () => void;
   review(revision: number): void;
   close(): void;
@@ -51,6 +52,7 @@ export interface DesktopBridge {
   };
   arcade?: {
     prepareRawMouse?(): Promise<boolean>;
+    confineMouse?(): Promise<boolean>;
     open(): Promise<boolean>;
     publish(value: ArcadeFrame): void;
     close(): void;

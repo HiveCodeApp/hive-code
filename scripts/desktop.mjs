@@ -30,6 +30,7 @@ mkdirSync(dir, { recursive: true });
 cpSync('apps/web/dist', dir + '/web', { recursive: true });
 if (!readFileSync(join(dir, 'web', licenseFile)).equals(readFileSync('LICENSE')))
   throw Error('Bundled Hive license does not match the source.');
+cpSync('node_modules/koffi/build/koffi/win32_x64/koffi.node', dir + '/koffi.node');
 cpSync('apps/desktop/src/updateHelper.cjs', dir + '/updateHelper.cjs');
 writeFileSync(
   dir + '/package.json',
@@ -120,7 +121,7 @@ const server = dir + '/server';
 track(await bundleServer(process.cwd(), server, buildNumber));
 // These are delivered alongside the bundled modules. Electron also supplies
 // the runtime license and Chromium notices in the portable directory.
-for (const name of ['electron', 'node-pty', '@xterm/xterm']) notices.include(name);
+for (const name of ['electron', 'koffi', 'node-pty', '@xterm/xterm']) notices.include(name);
 const noticesPath = dir + '/web/' + noticeFile;
 const inventoryPath = dir + '/web/' + inventoryFile;
 const files = notices.emit({
@@ -203,6 +204,7 @@ if (process.argv.includes('--win')) {
   checkArchive(entries);
   // Check the critical bytes in the file that the updater will actually fetch.
   for (const path of [
+    'koffi.node',
     ...ptyFiles.map((name) => 'console-runtime/node_modules/node-pty/' + name),
     'web/' + inventoryFile,
     'web/' + licenseFile,

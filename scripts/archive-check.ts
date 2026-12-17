@@ -28,6 +28,7 @@ const required = [
   ...ptyFiles.map((name) => 'console-runtime/node_modules/node-pty/' + name),
   'icon.ico',
   'icon.png',
+  'koffi.node',
   'main.mjs',
   'package.json',
   'preload.cjs',

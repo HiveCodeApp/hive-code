@@ -63,7 +63,7 @@ export function arcadeWindow(
       });
       const wc = popup.webContents;
       const session = wc.session;
-      const canLock = arcadePointerLock(wc, (url) => url === page);
+      const canLock = arcadePointerLock(popup, wc, (url) => url === page);
       let loaded = false;
       let listening = false;
       let shown = false;

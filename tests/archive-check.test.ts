@@ -22,6 +22,7 @@ const terminalRuntime = [
   'prebuilds/win32-x64/conpty_console_list.node',
 ];
 const fixed = [
+  'koffi.node',
   'main.mjs',
   'package.json',
   'preload.cjs',

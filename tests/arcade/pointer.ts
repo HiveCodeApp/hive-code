@@ -6,6 +6,11 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await page.addInitScript(`
     window.hiveDesktop = { customTitle: true, arcade: {
       prepareRawMouse: async () => true,
+      confineMouse: async () => {
+        if (!document.pointerLockElement || sessionStorage.denyClip) return false;
+        sessionStorage.clips = String(Number(sessionStorage.clips || 0) + 1);
+        return true;
+      },
       onAction() { return () => {}; }
     }};
     localStorage.setItem('arcade.stratos.v1', JSON.stringify({ settings: { direct: false }, runs: [] }));
@@ -39,9 +44,24 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   const raw = dialog.getByLabel('Raw mouse input');
   const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
 
+  const field = dialog.locator('#game');
+  const flickAndClick = async (movementX: number) => {
+    await field.evaluate((canvas, movementX) => {
+      window.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY: -100000 }));
+      canvas.addEventListener('pointerdown', () => canvas.setAttribute('data-shot', 'yes'), { once: true });
+    }, movementX);
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.equal(await field.getAttribute('data-shot'), 'yes');
+    await field.evaluate((canvas) => canvas.removeAttribute('data-shot'));
+    assert.ok(await page.evaluate(() => !!document.pointerLockElement && document.hasFocus()));
+  };
+
   await button('Aim Relay').click();
   await dialog.locator('#start').click();
   await locked();
+  await flickAndClick(0);
+  assert.equal(await page.evaluate(() => sessionStorage.clips), '1');
   await page.keyboard.press('p');
   await free();
 
@@ -85,8 +105,9 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await raw.uncheck();
   await action('apply').click();
   await dialog.locator('#start').click();
-  const field = dialog.locator('#game');
   await locked();
+  await flickAndClick(-100000);
+  assert.equal(await page.evaluate(() => sessionStorage.clips), '5');
   await page.mouse.down();
   await page.mouse.move(0, 0);
   await page.mouse.move(1279, 799);
@@ -112,6 +133,16 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await dialog.getByText(/Could not capture the mouse/).waitFor();
   await free();
   await probe.evaluate((p) => (p.deny = false));
+  // Chromium can grant pointer lock even if Windows refuses the tighter clip.
+  await page.evaluate(() => (sessionStorage.denyClip = 'yes'));
+  await button('Resume').click();
+  await page.waitForFunction((p) => p.requests.length === 2, probe);
+  await dialog
+    .getByRole('dialog', { name: 'Run paused' })
+    .getByText(/Could not capture the mouse/)
+    .waitFor();
+  await free();
+  await page.evaluate(() => sessionStorage.removeItem('denyClip'));
   await button('Resume').click();
   await locked();
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -143,7 +174,7 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await button('Sequences').click();
   await button('Start Lock Shift').click();
   await dialog.getByText('Too late!').waitFor();
-  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true, true]);
+  assert.deepEqual(await probe.evaluate((p) => p.requests), [true, true, true, true]);
 
   // Simulate a late grant after switching games, bypassing the desktop denial.
   await probe.evaluate((p) => p.lock.call(document.querySelector('.lock-surface')!));
@@ -155,6 +186,6 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await button('Open Agent Arcade').click();
   await button('Lock Shift').click();
   await button('Close game').click();
-  return 'Windows Arcade passed default raw aim, opt-out, denial, pause, focus loss, tray, Esc, results and late lock release';
+  return 'Windows Arcade passed upward flick-and-click, default raw aim, opt-out, denial, pause, focus loss, tray, Esc, results and late lock release';
 };
 export default check;
