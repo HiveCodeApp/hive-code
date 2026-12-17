@@ -16,7 +16,7 @@ export function openExternalLink(value: unknown) {
 
 // Only the local toolbar gets a preload. The page has no access to Hive, the
 // terminal or their sessions, even when it points at the workspace's own origin.
-export function linkPanel(win: BrowserWindow, folder: string, dark: boolean, close: () => void) {
+export function linkPanel(win: BrowserWindow, folder: string, dark: boolean, close: () => void, layer = 0) {
   const page = pathToFileURL(join(folder, 'terminal', 'link-panel.html')).href;
   const isolated = { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false };
   const frame = new WebContentsView({
@@ -78,8 +78,8 @@ export function linkPanel(win: BrowserWindow, folder: string, dark: boolean, clo
     view.setVisible(false);
     sync();
   });
-  win.contentView.addChildView(frame, 0);
-  win.contentView.addChildView(view, 1);
+  win.contentView.addChildView(frame, layer);
+  win.contentView.addChildView(view, layer + 1);
   const ready = toolbar.loadURL(page);
   return {
     ready,

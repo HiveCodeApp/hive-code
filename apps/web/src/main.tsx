@@ -84,6 +84,7 @@ import {
   useSyncExternalStore,
   ViewTransition,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   AttachButton,
@@ -1322,12 +1323,19 @@ function App() {
         readCopy(row);
       });
   };
-  const navigate = (id = '') => {
+  const navigate = (id = '', switchingComputer = false) => {
     setReviewSlot(undefined);
-    if (copyRow) viewCopy();
+    if (copyRow) {
+      if (switchingComputer) readCopy(undefined);
+      else viewCopy();
+    }
     showAgent(undefined);
     editThread(id);
-    if (!!id !== !!selected && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    if (
+      !switchingComputer &&
+      !!id !== !!selected &&
+      matchMedia('(prefers-reduced-motion: no-preference)').matches
+    ) {
       startTransition(() => {
         addTransitionType('draft');
         pick(id);
@@ -1344,6 +1352,42 @@ function App() {
     follow.current = true;
     setShowJump(false);
   };
+  // A retained desktop page keeps its own stream, editor and scroll position.
+  // Only acknowledge a chat if it belongs to this loaded project. Otherwise
+  // the desktop uses the normal project-open and focused history path.
+  const resumeWorkspace = useEffectEvent((event: Event) => {
+    const { project, thread, look } = (event as CustomEvent).detail;
+    if (!state || locked || replacement || (project && state.hostProjectId !== project)) return;
+    if (thread && document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    flushSync(() => {
+      for (const key of [
+        'hive.theme',
+        'hive.chatText',
+        'hive.runsOn',
+        'hive.readAloudVoice',
+        'hive.voice.pause',
+      ]) {
+        if (typeof look[key] !== 'string' || readPreference(key) === look[key]) continue;
+        savePreference(key, look[key]);
+        if (key === 'hive.theme') changeTheme(look[key] !== 'light');
+        if (key === 'hive.chatText') setChatText(readChatText());
+        if (key === 'hive.runsOn') window.dispatchEvent(new Event('hive-preferences'));
+        if (key === 'hive.readAloudVoice') window.dispatchEvent(new Event('hive:playback-voice'));
+      }
+      setOpening(undefined);
+      if (thread) {
+        enter(true);
+        if (thread !== selected || copyRow) navigate(thread, true);
+      }
+    });
+  });
+  useEffect(() => {
+    if (!window.hiveDesktop) return;
+    const resume = (event: Event) => resumeWorkspace(event);
+    window.addEventListener('hive-resume', resume);
+    return () => window.removeEventListener('hive-resume', resume);
+  }, []);
   const reviewComposer = (slot: string) => {
     const team = slot.startsWith('team:');
     navigate(team ? slot.slice(5) : slot);
@@ -2295,9 +2339,8 @@ function App() {
         // Mark the row at once. The desktop holds this page on screen until the chat
         // has loaded there, then fades over to it.
         setOpening(x.id);
-        await openComputer(owner.id, x.project, x.id).catch((e) => {
+        await openComputer(owner.id, x.project, x.id).finally(() => {
           setOpening(undefined);
-          throw e;
         });
         return;
       }

@@ -106,8 +106,13 @@ export function watchSnapshots(
     }
   }
 
-  function resume() {
-    if (!document.hidden) recover();
+  function resume(event?: Event) {
+    if (document.hidden) return;
+    // A retained desktop view already has a live subscription. Don't flash
+    // disconnected or disable the composer when the view comes to the front.
+    if (event?.type === 'visibilitychange' && window.hiveDesktop && stream?.readyState === EventSource.OPEN)
+      void refresh();
+    else recover();
   }
   function show(event: PageTransitionEvent) {
     if (event.persisted) resume();

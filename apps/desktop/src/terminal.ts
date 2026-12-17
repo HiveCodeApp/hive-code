@@ -58,7 +58,14 @@ function slide(layout: () => void, hidden: () => void) {
 
 // The project renderer can toggle a panel, never drive it. Only a local
 // terminal document in its own sandbox has a channel to its own process.
-export function terminalDock(win: BrowserWindow, folder: string, root: string, dark: boolean) {
+export function terminalDock(
+  win: BrowserWindow,
+  folder: string,
+  root: string,
+  dark: boolean,
+  active = () => win.webContents,
+  layer = () => 0,
+) {
   const page = pathToFileURL(join(folder, 'terminal', 'terminal.html')).href;
   const shells = new Map<string, Panel>();
   let computer: string = thisComputer;
@@ -92,17 +99,17 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     send(panel, { kind: 'state', dark, title: panel.title, login: panel.login, shortcut });
   }
   function layout() {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    if (win.isDestroyed() || active().isDestroyed()) return;
     const [width, height] = win.getContentSize();
     const h = Math.min(420, Math.round(height * 0.38));
     const inset = Math.round(h * bottom.progress);
     const side = browser?.layout(width, height, right.progress) ?? 0;
     front?.view.setBounds({ x: 0, y: height - inset, width: width - side, height: h });
-    win.webContents.send('hive:terminal-layout', {
+    active().send('hive:terminal-layout', {
       visible,
       busy: busy(),
-      height: inset / win.webContents.getZoomFactor(),
-      side: side / win.webContents.getZoomFactor(),
+      height: inset / active().getZoomFactor(),
+      side: side / active().getZoomFactor(),
     });
   }
   function destroy(panel: Panel) {
@@ -134,7 +141,7 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     visible = false;
     closeBrowser();
     bottom.animate(false);
-    win.webContents.focus();
+    active().focus();
   }
   function busy() {
     return !!(login && !login.ended) || [...shells.values()].some((shell) => !shell.ended);
@@ -157,7 +164,7 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
     else shells.set(computer, panel);
     view.setVisible(false);
     // Keep the window controls above both terminal views.
-    win.contentView.addChildView(view, 0);
+    win.contentView.addChildView(view, layer());
     const [width, height] = win.getContentSize();
     view.setBounds({ x: 0, y: height, width, height: Math.min(420, Math.round(height * 0.38)) });
     wc.session.setPermissionRequestHandler((_wc, _perm, done) => done(false));
@@ -199,7 +206,7 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
           const link = terminalLink(a, b);
           if (!link) return;
           if (link.target === 'external') return openExternalLink(link.url);
-          const preview = (browser ??= linkPanel(win, folder, dark, closeBrowser));
+          const preview = (browser ??= linkPanel(win, folder, dark, closeBrowser, layer()));
           layout();
           preview.open(link.url);
           // Slide the local controls and page in together, even on a cold start.
@@ -240,6 +247,7 @@ export function terminalDock(win: BrowserWindow, folder: string, root: string, d
   win.webContents.on('did-finish-load', layout);
   return {
     busy,
+    layout,
     hide,
     shortcut(keys: string[]) {
       shortcut = keys;

@@ -24,6 +24,7 @@ async function bounded(work: Promise<unknown>, ms: number) {
 
 export function pageCover(options: {
   win: BrowserWindow;
+  active: () => Electron.WebContents;
   /** The page can be judged: one of Hive's own. */
   allowed(url: string): boolean;
   /** Puts views that must stay usable, such as the window buttons, back above the cover. */
@@ -45,8 +46,11 @@ export function pageCover(options: {
 
   async function show() {
     if (view || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return;
-    if (!allowed(win.webContents.getURL())) return;
-    const capture = win.webContents.capturePage().catch(() => undefined);
+    if (!allowed(options.active().getURL())) return;
+    const capture = options
+      .active()
+      .capturePage()
+      .catch(() => undefined);
     const next = new WebContentsView({
       webPreferences: {
         partition: 'hive-cover',
@@ -84,7 +88,7 @@ export function pageCover(options: {
     if (depth || !view) return;
     const leaving = view;
     const change = revision;
-    const page = win.webContents;
+    const page = options.active();
     if (!win.isDestroyed() && allowed(page.getURL()))
       await bounded(page.executeJavaScript(waitForChat(limitMs)), limitMs);
     // Another change began while this one waited. It removes the cover.

@@ -1,4 +1,4 @@
-import { useRef, useState, ViewTransition } from 'react';
+import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { Monitor } from 'lucide-react';
 import type { Computers } from '../../../packages/contracts/src/computers';
 import type { MoveRequest } from '../../../packages/contracts/src/moves';
@@ -11,6 +11,11 @@ import { readPreference, savePreference } from './browserPreference';
 
 export function usePlacement(list: Computers | undefined, keepHere: boolean, unpin: () => void) {
   const [saved, save] = useState(() => readPreference('hive.runsOn') ?? 'auto');
+  useEffect(() => {
+    const refresh = () => save(readPreference('hive.runsOn') ?? 'auto');
+    window.addEventListener('hive-preferences', refresh);
+    return () => window.removeEventListener('hive-preferences', refresh);
+  }, []);
   if (!window.hiveDesktop?.computers?.start || !list) return;
   const here = window.hiveDesktop.computer ?? 'local';
   const choice = keepHere ? here : saved;

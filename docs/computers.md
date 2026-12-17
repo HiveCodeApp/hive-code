@@ -66,6 +66,8 @@ A browser that reaches a server directly can't reach your other computers. While
 
 ## Choosing a computer
 
+The desktop keeps **This PC** and one connected server loaded. Switching between them brings back each computer’s selected chat, scroll position and unsent drafts. The first connected server loads in the background. Opening a different server replaces that view. Hive asks before discarding unsent work. A different project or a chat whose history is still on the server may take a moment to load.
+
 **Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer. It goes to another connected one only when the preferred one can't take the chat, or would keep it waiting while another one is free. A computer can take a chat when it has the project, or its GitHub repository is known, and the same provider accounts are signed in there. Work that wants a GPU goes to a connected computer whose GPU is free and passed its [runtime check](task-hardware.md#check-gpu-runtimes-on-a-host) when the chosen one would run it on its processor. The rules are in [placement.ts](../apps/desktop/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
 
 A project that isn't on the chosen server yet is cloned there from its GitHub repository with the server's own Git sign-in.

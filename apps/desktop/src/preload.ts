@@ -36,9 +36,9 @@ if (process.platform === 'win32') {
   window.addEventListener('resize', reserveCaption);
 }
 
+ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
-  ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
   ipcRenderer.on('hive:terminal-layout', (_event, { height, side, busy, visible }) => {
     const root = document.documentElement;
     if (!root) return;
