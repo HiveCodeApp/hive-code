@@ -393,11 +393,14 @@ await ownerBrowser(async (page, origin, unlock) => {
     );
   await keepHere.and(page.locator(':enabled')).waitFor();
   await keepHere.scrollIntoViewIfNeeded();
+  await settle();
   await Promise.all([saveSharing(), keepHere.click()]);
   await keepHere.and(page.locator(':enabled:checked')).waitFor();
   assert.equal(shared, false);
   await button('Remove').click();
   await page.getByText(/Nothing on the server is deleted/).waitFor();
+  // The row grows into the confirmation. A click mid-transition can miss the moving button.
+  await settle();
   await button('Cancel').click();
   await button('Cancel').waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
