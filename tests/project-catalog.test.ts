@@ -210,7 +210,7 @@ test('folders open by path and Hive storage, home and missing paths are refused'
   await assert.rejects(inside.resolve({ kind: 'create', name: 'x' }), refusal(/outside Hive storage/));
   inside.close();
   const standard = openProjectCatalog(f.home);
-  assert.equal(standard.folder, process.env.HIVE_PROJECTS ?? '~/projects');
+  assert.equal(standard.folder, process.env.HIVE_PROJECTS ?? join('~', 'projects'));
   standard.close();
 });
 
