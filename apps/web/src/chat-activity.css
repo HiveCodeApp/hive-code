@@ -59,11 +59,10 @@
   .chat-activity span {
     background: linear-gradient(
         105deg,
-        currentColor 35%,
-        light-dark(#925300, #ffca58) 46%,
-        light-dark(#472a00, #fff6df) 50%,
-        light-dark(#925300, #ffca58) 54%,
-        currentColor 65%
+        currentColor 32%,
+        light-dark(#a1542b, #ffc59f) 43%,
+        light-dark(#856514, #ffeaab) 52%,
+        currentColor 68%
       )
       100% 0 / 300% 100%;
     background-clip: text;
