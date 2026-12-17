@@ -75,6 +75,10 @@ export async function windowControls(win: BrowserWindow, folder: string, dark: b
   layout();
   await wc.loadURL(page);
   return {
+    /** Back above views added since, such as a page cover. */
+    raise() {
+      if (!win.isDestroyed()) win.contentView.addChildView(view);
+    },
     theme(next: boolean) {
       dark = next;
       sync();

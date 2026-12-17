@@ -632,6 +632,8 @@ function App() {
   );
   const [missingProject, setMissingProject] = useState(false);
   const [copyRow, readCopy] = useState<ProjectThread>();
+  /** A row whose chat is opening on another computer. */
+  const [opening, setOpening] = useState<string>();
   const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
   const canSwitch = !!projectDesktop || !!sidebar.host;
   const context = useThreadMenu();
@@ -2290,7 +2292,13 @@ function App() {
     if (!(sidebar.host && !owner ? confirmPageChange() : confirmProject())) return;
     try {
       if (owner) {
-        await openComputer(owner.id, x.project, x.id);
+        // Mark the row at once. The desktop holds this page on screen until the chat
+        // has loaded there, then fades over to it.
+        setOpening(x.id);
+        await openComputer(owner.id, x.project, x.id).catch((e) => {
+          setOpening(undefined);
+          throw e;
+        });
         return;
       }
       if (sidebar.host) {
@@ -2356,7 +2364,7 @@ function App() {
     const tip = remote ? name : state.project;
     const compact = !!(x.settled || x.snoozedUntil);
     const draggable = !remote && !x.snoozedUntil;
-    const chosen = copyRow ? x.id === copyRow.id : !remote && x.id === selected;
+    const chosen = opening ? x.id === opening : copyRow ? x.id === copyRow.id : !remote && x.id === selected;
     const changing = renaming === x.id && !remote;
     const generating = writing.includes(x.id);
     const editing = !remote && !!(drafts[x.id]?.trim() || drafts['team:' + x.id]?.trim());

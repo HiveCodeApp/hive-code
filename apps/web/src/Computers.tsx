@@ -9,7 +9,7 @@ import {
   type ComputerRequest,
   type Computers,
 } from '../../../packages/contracts/src/computers';
-import { apiPath, fadePage, projectDesktop } from './api';
+import { apiPath, projectDesktop } from './api';
 import { ChatNotice, ConnectionNotice } from './ChatNotice';
 import './computers.css';
 
@@ -59,7 +59,7 @@ export function useComputers() {
 }
 
 async function act(request: ComputerRequest) {
-  if (request.kind === 'open') fadePage();
+  // For `open`, the desktop holds this page on screen until the next one has loaded.
   const result = await window.hiveDesktop!.computers!.act(request).catch(() => {
     throw Error('Could not reach the desktop app. Try again.');
   });

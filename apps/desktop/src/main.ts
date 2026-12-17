@@ -10,6 +10,7 @@ import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
 import { windowControls } from './window-controls.ts';
+import { pageCover } from './page-cover.ts';
 import { terminalDock } from './terminal.ts';
 import { isShortcut, shortcutStart } from '../../../packages/contracts/src/shortcut-keys.ts';
 import { download, latest, openUrl } from './feed.ts';
@@ -106,6 +107,9 @@ let computers: ComputerLinks | undefined;
 let moves: Moves | undefined;
 let agents: ReturnType<typeof relayAgents> | undefined;
 let projectLists: ReturnType<typeof computerProjects> | undefined;
+/** Holds the old page over the window while another computer or project loads. */
+let cover: ReturnType<typeof pageCover> | undefined;
+const covered = <T>(change: () => Promise<T>) => (cover ? cover.during(change) : change());
 let reportTimer: ReturnType<typeof setTimeout> | undefined;
 /** Soon leaves every connected computer a fresh copy of the others' projects. */
 function reportSoon() {
@@ -336,13 +340,16 @@ const syncs = new Map<string, ReturnType<typeof librarySync>>();
 async function visit(id: string, project?: string, thread?: string, scrollTop?: number) {
   const origin = computers?.origin(id);
   if (!win || !computers || !origin) throw Error('Unknown computer');
-  dock?.use(id);
-  computers.show(id, project);
-  leave.replacedProject();
-  await openPage(
-    win,
-    origin + '/' + (project ? '?project=' + project : '') + restoreThread(thread, scrollTop).slice(1),
-  );
+  const window = win;
+  await covered(async () => {
+    dock?.use(id);
+    computers!.show(id, project);
+    leave.replacedProject();
+    await openPage(
+      window,
+      origin + '/' + (project ? '?project=' + project : '') + restoreThread(thread, scrollTop).slice(1),
+    );
+  });
 }
 async function openComputer(id: string, project?: string, thread?: string): Promise<ComputerReply> {
   if (!win || !computers || !service || switching || quitting)
@@ -387,10 +394,14 @@ async function openComputer(id: string, project?: string, thread?: string): Prom
     return { ok: true };
   }
   if (!confirmLeave(undefined, 'page')) return { ok: false, reason: 'Project switch cancelled.' };
-  dock?.use(thisComputer);
-  leave.replacedProject();
-  await openPage(win, service.origin + (restoreThread(thread) || '/'));
-  computers.show(thisComputer);
+  const window = win,
+    origin = service.origin;
+  await covered(async () => {
+    dock?.use(thisComputer);
+    leave.replacedProject();
+    await openPage(window, origin + (restoreThread(thread) || '/'));
+    computers!.show(thisComputer);
+  });
   return { ok: true };
 }
 /** One request to a computer's service, with a JSON answer. */
@@ -729,16 +740,20 @@ async function openProject(request: ProjectRequest, hidden = false) {
     if (project.cwd === current) return { current: true } as const;
     if (quitting) return;
     if (draftRevision !== revision) return interrupted;
-    arcade?.close();
-    await dock?.close(thisComputer);
-    if (draftRevision !== revision) return interrupted;
-    alert?.close();
-    await service?.close();
-    service = undefined;
-    if (!hidden) leave.replacedProject();
-    const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
-    await launch(project, undefined, thread, hidden);
-    writeFileSync(join(home.root, 'last-project'), project.cwd, { mode: 0o600 });
+    const change = async () => {
+      arcade?.close();
+      await dock?.close(thisComputer);
+      if (draftRevision !== revision) return interrupted;
+      alert?.close();
+      await service?.close();
+      service = undefined;
+      if (!hidden) leave.replacedProject();
+      const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
+      await launch(project, undefined, thread, hidden);
+      writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+    };
+    const reason = await (hidden ? change() : covered(change));
+    if (reason) return reason;
   } catch (error) {
     if (error instanceof ProjectError) return error.message;
     const message =
@@ -883,6 +898,7 @@ async function start() {
   });
   canLock = arcadePointerLock(win.webContents, allowed);
   const controls = process.platform === 'win32' ? await windowControls(win, folder, isDark) : undefined;
+  if (!smoke) cover = pageCover({ win, allowed, raise: () => controls?.raise() });
   ipcMain.on('hive:appearance', (event, dark) => {
     if (
       process.platform !== 'win32' ||
