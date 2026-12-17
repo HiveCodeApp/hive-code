@@ -117,7 +117,7 @@ function redactPatch(patch: string) {
   return shown.join('\n');
 }
 
-export async function changes(cwd: string, file?: string, revision?: string) {
+export async function changes(cwd: string, file?: string, revision?: string, summary = false) {
   // Git and Node may spell the same Windows folder differently (e.g. RUNNER~1).
   cwd = await realpath(cwd);
   const location = await git(cwd, ['rev-parse', '--is-inside-work-tree', '--show-prefix']);
@@ -160,6 +160,18 @@ export async function changes(cwd: string, file?: string, revision?: string) {
     0,
     150,
   );
+  if (!file && summary) {
+    const visible = new Set(paths);
+    let added = 0, deleted = 0;
+    const rows = await git(cwd, [...flags, '--numstat', '--no-renames', '-z', ...base, '--']);
+    for (const row of rows.split('\0')) {
+      const match = /^(\d+)\t(\d+)\t(.+)$/.exec(row);
+      if (!match || !visible.has(match[3])) continue;
+      added += Number(match[1]);
+      deleted += Number(match[2]);
+    }
+    return { paths, added, deleted };
+  }
   if (!file) return { paths };
   if (!paths.includes(file)) throw Error('Unavailable path');
   // A tracked path can also be replaced with a link, or with the exact

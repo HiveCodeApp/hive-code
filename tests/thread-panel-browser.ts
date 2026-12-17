@@ -1,0 +1,107 @@
+﻿import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Page } from 'playwright';
+import { serve } from '../apps/server/src/server.ts';
+import { syntheticSample } from '../packages/worker/src/host.ts';
+import { basicInventory } from '../packages/worker/src/inventory.ts';
+
+async function exercise(page: Page, origin: string, secret: string) {
+  page.setDefaultTimeout(6000);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto(origin);
+  await page.getByLabel('Access key').fill(secret);
+  await button('Unlock workspace').click();
+  await button('Try the local demo').click();
+  const draft = page.getByLabel('Message', { exact: true });
+  await draft.fill('Check the layout');
+  await button('Send').click();
+  const toggle = button('Thread details');
+  await toggle.waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Thread mode', exact: true }).count(), 0);
+  const panel = page.locator('#thread-panel');
+  async function transition(open: boolean) {
+    const frames = await toggle.evaluate(async (el) => {
+      const p = document.querySelector('#thread-panel')!;
+      const chat = document.querySelector('.conversation')!;
+      const samples = [];
+      (el as HTMLElement).click();
+      const start = performance.now();
+      do {
+        await new Promise(requestAnimationFrame);
+        samples.push([Number(getComputedStyle(p).opacity), chat.clientWidth]);
+      } while (performance.now() - start < 350);
+      return samples;
+    });
+    assert.ok(frames.some(([a]) => a > 0 && a < 1));
+    assert.ok(new Set(frames.map((f) => f[1])).size > 2);
+    assert.equal(await panel.isVisible(), open);
+  }
+  await transition(true);
+  await transition(false);
+  await toggle.click();
+  await toggle.click();
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector('#thread-panel')!).display === 'none',
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await toggle.click();
+  assert.equal(await panel.evaluate((el) => el.getAnimations().length), 0);
+  const input = page.getByLabel('Local website');
+  await input.fill('https://example.invalid');
+  await input.press('Enter');
+  await panel.getByText(/Use an HTTP/).waitFor();
+  assert.equal(await panel.locator('iframe').count(), 0);
+  await page.route('http://localhost:3210/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<p>Project preview</p>' }),
+  );
+  await input.fill('localhost:3210/home?private=ignored');
+  await input.press('Enter');
+  await page.frameLocator('#thread-panel iframe').getByText('Project preview').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await panel.evaluate((el) => el.getBoundingClientRect().left >= 0 && el.scrollWidth <= el.clientWidth),
+  );
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await draft.fill('Existing draft');
+  await button('Annotate').click();
+  await button('Place annotation pin').click();
+  await page.getByLabel('Annotation', { exact: true }).fill('Move the heading');
+  await button('Add to draft').click();
+  assert.match(await draft.inputValue(), /^Existing draft.*localhost:3210\/home .*Move the heading$/s);
+  assert.ok(!(await draft.inputValue()).includes('private'));
+}
+async function run() {
+  await using project = await mkdtempDisposable(join(tmpdir(), 'hive-notices-'));
+  const secret = randomUUID();
+  const app = await serve({
+    cwd: project.path,
+    db: ':memory:',
+    secret,
+    port: 0,
+    limit: 1,
+    available: ['demo'],
+    discover: async () => basicInventory(),
+    sampleHost: () => syntheticSample(),
+    sampleGpu: async () => [],
+  });
+  try {
+    const browser = await chromium.launch({ args: ['--disable-gpu', '--no-proxy-server'] });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 820 },
+        reducedMotion: 'no-preference',
+        serviceWorkers: 'block',
+      });
+      await exercise(page, app.origin, secret);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await app.close();
+  }
+}
+
+await run();

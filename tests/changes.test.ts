@@ -37,6 +37,9 @@ test('review tracked and new files without following symlinks or broad pathspecs
     link = false;
   }
   assert.deepEqual((await changes(cwd)).paths, ['[draft].md', ...(link ? ['link'] : []), 'new.txt']);
+  const stats = await changes(cwd, undefined, undefined, true);
+  assert.equal(stats.added, 1);
+  assert.equal(stats.deleted, 1);
   assert.match((await changes(cwd, '[draft].md')).patch!, /\+new/);
   assert.equal((await changes(cwd, 'new.txt')).patch, '+added');
   for (const path of ['link', '../new.txt', '*', '.env.test']) await assert.rejects(changes(cwd, path));

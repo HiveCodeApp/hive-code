@@ -1071,6 +1071,7 @@ try {
   await owner.getByLabel('Close settings').click();
   await beforeStart.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: /Active fixture/ }).click();
+  await owner.getByRole('button', { name: 'Thread details', exact: true }).click();
   await permission.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: 'Settings', exact: true }).click();
   await threads.click();

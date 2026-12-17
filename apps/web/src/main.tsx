@@ -1,3 +1,4 @@
+import { ThreadPanel, PanelToggle } from './ThreadPanel';
 import { PermissionPicker } from './PermissionPicker';
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
@@ -593,6 +594,8 @@ function App() {
     [drafts, setDrafts] = useState<Record<string, string>>({}),
     [menu, showMenu] = useState(false),
     [details, showDetails] = useState('');
+  const [panelThread, setPanelThread] = useState('');
+  const panel = panelThread === selected;
   const [changes, review] = useState(false);
   const [build, setBuild] = useState<number>();
   const [reviewSlot, setReviewSlot] = useState<string>();
@@ -2942,6 +2945,7 @@ function App() {
               </button>
             </ViewTransition>
           )}
+          {t && <PanelToggle open={panel} toggle={() => setPanelThread(panel ? '' : t.id)} />}
           <TerminalButton />
           <Arcade
             ref={arcade}
@@ -3455,16 +3459,6 @@ function App() {
                       />
                     )}
                     {summarizing && <span className="muted">Read-only summary</span>}
-                    <div className="permission-slot" hidden={!showPermission} inert={!showPermission}>
-                      <PermissionPicker
-                        label="Thread mode"
-                        value={threadPermission}
-                        change={changePermission}
-                        disabled={!online || savingPermission || pending}
-                        restricted={restricted}
-                        readOnly={restriction === 'read-only'}
-                      />
-                    </div>
                     {!t?.parent && !dictating && hasDraft && (
                       <TaskHardware
                         key={'hardware:' + selected}
@@ -3755,6 +3749,28 @@ function App() {
             )}
           </div>
         </div>
+        {t && (
+          <ThreadPanel
+            key={t.id}
+            thread={t}
+            open={panel}
+            close={() => setPanelThread('')}
+            review={() => review(true)}
+            disabled={pending || dictating || editorThread !== selected || !!t.retired || summarizing}
+            append={(note) => write([draft, note].filter(Boolean).join('\n\n'))}
+          >
+            {showPermission && (
+              <PermissionPicker
+                label="Thread mode"
+                value={threadPermission}
+                change={changePermission}
+                disabled={!online || savingPermission || pending}
+                restricted={restricted}
+                readOnly={restriction === 'read-only'}
+              />
+            )}
+          </ThreadPanel>
+        )}
       </ChatWorkspace>
       {timeOpen && (!t || managing) && (
         <TimeDialog

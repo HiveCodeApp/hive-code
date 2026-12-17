@@ -312,6 +312,7 @@ try {
   const automatic = await send();
   assert.equal(automatic.permission, 'edits');
   assert.ok(await newMode.isHidden());
+  await button('Thread details').click();
   const threadMode = combo('Thread mode');
   await threadMode.getByText('Auto-accept edits').waitFor();
   await threadMode.click();
@@ -330,6 +331,7 @@ try {
   await page.locator('.chat-notice [role=alert]').filter({ hasText: failure }).waitFor();
   await threadMode.getByText('Auto-accept edits').waitFor();
   await button('Dismiss').click();
+  await button('Close thread details').click();
   assert.equal(automatic.model, suggested);
   assert.equal(automatic.prompt, 'Typed high five Hive launch handoff');
   assert.equal(automatic.profile, undefined);

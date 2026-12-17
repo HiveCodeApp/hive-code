@@ -1105,7 +1105,7 @@ export async function serve(
         const id = params.get('workspace');
         const target = id === null ? { path: cwd, base: undefined } : workspaces.view(id);
         if (!target) return send(404, 'Workspace unavailable');
-        const result = await changes(target.path, file, target.base).catch(() => null);
+        const result = await changes(target.path, file, target.base, params.has('summary')).catch(() => null);
         return result ? send(200, result) : send(404, 'Preview unavailable');
       }
       if (path.startsWith('/api/personal/')) {
