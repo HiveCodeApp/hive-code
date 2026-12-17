@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
 import { command as commandSchema } from '../packages/contracts/src/index.ts';
 import { Engine } from '../packages/core/src/engine.ts';
-import { chooseOption } from './dropdown.ts';
+import { chooseDefaultModel } from './dropdown.ts';
 import { reviewShots } from './review-shot.ts';
 
 const shot = reviewShots(process.env.HIVE_ACCOUNT_SHOTS);
@@ -421,7 +421,7 @@ try {
     await button('New thread').click();
     await check('saved-choice', 'Saved choice');
     await stageWork();
-    await chooseOption(page.getByLabel('Default model', { exact: true }), a.id + ':personal-default');
+    await chooseDefaultModel(page, 'personal-default');
     await page.getByLabel('Close settings').click();
     await sendWork('saved-choice', 'Saved choice');
     await button('New thread').click();

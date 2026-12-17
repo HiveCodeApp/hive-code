@@ -1,4 +1,4 @@
-import { chooseOption } from './dropdown.ts';
+import { chooseDefaultModel, chooseOption } from './dropdown.ts';
 import { reviewShots } from './review-shot.ts';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
@@ -1295,15 +1295,19 @@ try {
   await owner.getByLabel('Choose model · Astra 6.1 Max', { exact: true }).waitFor();
   // A preference belongs to new threads, even when saved from an existing conversation.
   const settingsButton = owner.getByRole('button', { name: 'Settings', exact: true });
-  const defaultModel = owner.getByLabel('Default model', { exact: true });
+  const defaultModel = owner.getByRole('region', { name: 'Default model', exact: true });
   await settingsButton.click();
   await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await defaultModel.press('Enter');
-  await owner.getByRole('listbox').getByRole('group', { name: 'Work' }).waitFor();
-  await owner.getByRole('heading', { name: 'Settings' }).click();
-  assert.equal(await defaultModel.getAttribute('aria-expanded'), 'false');
-  assert.ok(await defaultModel.evaluate((el) => el === document.activeElement));
-  await chooseOption(defaultModel, work.id + ':gpt-6.2-sol');
+  // Like the chat picker: one row per model under its provider, with no account to choose.
+  await defaultModel.getByRole('button', { name: 'ChatGPT models', exact: true }).click();
+  await defaultModel.locator('.pick-model[data-tip="gpt-6.2-sol"]').waitFor();
+  assert.equal(await defaultModel.locator('.pick-account, .account-badge').count(), 0);
+  await chooseDefaultModel(owner, 'gpt-6.2-sol');
+  assert.deepEqual(JSON.parse((await owner.evaluate(() => localStorage.getItem('hive.defaultModel')))!), {
+    accountId: work.id,
+    provider: 'codex',
+    model: 'gpt-6.2-sol',
+  });
   await owner.getByLabel('Close settings').click();
   await owner.getByLabel('Choose model · Astra 6.1 Max', { exact: true }).waitFor();
   assert.match((await choose.getAttribute('data-tip'))!, /Astra 6.1 Max · gpt-6.1-astra/);
@@ -1515,7 +1519,7 @@ try {
   // picker closed and nothing remembered on the device.
   await settingsButton.click();
   await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await chooseOption(defaultModel, other.id + ':fable');
+  await chooseDefaultModel(owner, 'fable');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
   await owner.evaluate(() => localStorage.removeItem('hive.modelNames'));
@@ -1525,7 +1529,7 @@ try {
   await shot('hive-model-alias', owner, true);
   await settingsButton.click();
   await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await chooseOption(defaultModel, '');
+  await chooseDefaultModel(owner, '');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
   await owner.reload();

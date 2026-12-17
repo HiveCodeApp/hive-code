@@ -265,9 +265,6 @@
   .settings-item .setting-line {
     flex-wrap: wrap;
   }
-  .settings-item .default-model {
-    max-width: 100%;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-group(.settings-category) {

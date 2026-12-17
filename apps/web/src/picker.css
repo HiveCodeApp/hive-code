@@ -361,3 +361,59 @@
     }
   }
 }
+
+/* Settings › Default model: the chat picker's list, laid inline. */
+.default-model-setting .setting-title {
+  display: block;
+}
+.default-model-picker {
+  margin-top: 12px;
+}
+.default-model-picker .model-list {
+  height: min(340px, 60dvh);
+  max-height: none;
+  box-shadow: none;
+}
+.default-model-picker .model-browser label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.default-model-picker .model-browser label:focus-within {
+  border-color: var(--amber);
+}
+.default-model-picker .model-browser input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+.default-model-picker .model-browser .catalog {
+  flex: 1;
+}
+.default-model-picker .model-browser .catalog p {
+  margin: 10px;
+}
+.default-model-picker .automatic-icon {
+  flex: none;
+  width: 16px;
+  color: var(--amber);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .default-model-picker .catalog {
+    animation: default-model-list-in 160ms ease-out;
+  }
+  @keyframes default-model-list-in {
+    from {
+      opacity: 0;
+      translate: 0 3px;
+    }
+  }
+}
