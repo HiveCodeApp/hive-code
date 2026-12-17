@@ -1,5 +1,6 @@
-﻿import { startTransition, ViewTransition, useEffect, useState, type ReactNode } from 'react';
-import { PanelRight, X, RefreshCw, MousePointer2, MapPin, GitBranch } from 'lucide-react';
+import { recapPrompt } from './Stages';
+import { startTransition, ViewTransition, useEffect, useState, type ReactNode } from 'react';
+import { BookOpenText, PanelRight, X, RefreshCw, MousePointer2, MapPin, GitBranch } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index';
 import { apiPath } from './api';
 import './thread-panel.css';
@@ -147,16 +148,72 @@ function Preview({ disabled, append }: Feedback) {
   );
 }
 
-type Stats = { paths: string[]; added: number; deleted: number };
+type Delivery = {
+  head: string;
+  dirty: boolean;
+  commits?: number;
+  comparison?: { target: string; ahead: number; behind: number; overlap?: number };
+};
+function GitStatus({ info }: { info: Delivery }) {
+  const c = info.comparison;
+  return (
+    <div className="delivery">
+      <div>
+        <code>{info.head}</code> {info.dirty ? 'Uncommitted changes' : 'Clean checkout'}
+      </div>
+      {info.commits !== undefined && (
+        <div>
+          {info.commits} {info.commits === 1 ? 'commit' : 'commits'} since the workspace started
+        </div>
+      )}
+      {c ? (
+        <>
+          <div>
+            {c.ahead === 0 ? 'HEAD included in ' + c.target : c.ahead + ' ahead of ' + c.target} &middot;{' '}
+            {c.behind} behind
+          </div>
+          {!!c.overlap && (
+            <div>
+              Target also changed {c.overlap} listed {c.overlap === 1 ? 'file' : 'files'}. Check for overlap.
+            </div>
+          )}
+        </>
+      ) : (
+        <div>Target branch unknown</div>
+      )}
+      <small>Local Git snapshot only. PR and squash status need review.</small>
+    </div>
+  );
+}
+type Stats = { delivery?: Delivery; paths: string[]; added: number; deleted: number };
 
 export function ThreadPanel({
   thread,
   open,
   close,
   review,
+  recap,
+  recapBlock,
   children,
   ...feedback
-}: Feedback & { thread: Thread; open: boolean; close: () => void; review: () => void; children: ReactNode }) {
+}: Feedback & {
+  thread: Thread;
+  open: boolean;
+  close: () => void;
+  review: () => void;
+  recap: () => void;
+  recapBlock?: string;
+  children: ReactNode;
+}) {
+  const lastRecap = thread.messages.findLastIndex((m) => m.role === 'user' && m.text === recapPrompt);
+  let answer;
+  if (lastRecap >= 0) {
+    for (let i = lastRecap + 1; i < thread.messages.length; i++) {
+      const message = thread.messages[i];
+      if (message.role === 'user') break;
+      if (message.role === 'assistant' && !message.agent && message.text) answer = message;
+    }
+  }
   const [stats, set] = useState<Stats | null>();
   const [revision, refresh] = useState(0);
   const workspace = thread.isolated
@@ -214,6 +271,25 @@ export function ThreadPanel({
             </small>
           )}
         </ViewTransition>
+        <button className="recap-action" disabled={!!recapBlock} onClick={recap}>
+          <BookOpenText size={15} />
+          Summarize thread
+        </button>
+        <small>
+          {recapBlock ??
+            (thread.provider === 'demo'
+              ? 'Local demo simulates the reply.'
+              : (thread.settled ? 'Reopens this thread and asks' : 'Asks') +
+                ' the current agent about findings, checks and overlapping PRs. Uses a follow-up turn.')}
+        </small>
+        <ViewTransition default="thread-heading">
+          {answer && (
+            <div className="recap-answer">
+              <strong>Latest recap</strong>
+              <p>{answer.text}</p>
+            </div>
+          )}
+        </ViewTransition>
         {children && <div className="inspect-row">Permissions {children}</div>}
         <div className="inspect-row inspect-divider">
           <strong>Git changes</strong>
@@ -245,6 +321,9 @@ export function ThreadPanel({
           {workspace ? 'Since the starting commit' : 'Shared checkout'} · Line totals cover tracked text in
           the filtered file list.
         </small>
+        <ViewTransition default="thread-heading">
+          {stats?.delivery && <GitStatus info={stats.delivery} />}
+        </ViewTransition>
         <strong className="inspect-divider">Website preview</strong>
         <Preview {...feedback} />
       </div>

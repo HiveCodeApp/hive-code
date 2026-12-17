@@ -1,3 +1,4 @@
+import { Stages, recapPrompt } from './Stages';
 import { ThreadPanel, PanelToggle } from './ThreadPanel';
 import { PermissionPicker } from './PermissionPicker';
 import { KeyRequests } from './Secrets';
@@ -298,7 +299,12 @@ const HistoryRow = memo(function HistoryRow({
         <small>{time(m.at)}</small>
         {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
       </div>
-      {m.attachments?.length ? (
+      {m.role === 'user' && m.text === recapPrompt ? (
+        <details className="recap-request">
+          <summary>Summarize thread and check merge status</summary>
+          <p>{m.text}</p>
+        </details>
+      ) : m.attachments?.length ? (
         <AttachedText text={m.text} files={m.attachments} />
       ) : (
         <ChatMarkdown thread={thread} text={m.text} streaming={streaming} />
@@ -980,6 +986,13 @@ function App() {
   const timeline = useMemo(
     () => groupToolActivity(t?.messages ?? [], t?.active?.id),
     [t?.messages, t?.active?.id],
+  );
+  const stages = useMemo(
+    () =>
+      timeline.filter(
+        (item): item is Thread['messages'][number] => !('events' in item) && item.role === 'user',
+      ),
+    [timeline],
   );
   const groupedTimeline = useMemo(() => groupAgentSpawns(timeline), [timeline]);
   // A create receipt can arrive before the snapshot. Never treat a selected
@@ -3171,6 +3184,20 @@ function App() {
               </ChatNotice>
             </ChatAlerts>
           </div>
+          <ViewTransition default="thread-heading">
+            {t && stages.length > 0 && (
+              <Stages
+                key={t.id}
+                items={stages}
+                log={log}
+                release={() => {
+                  scrollingFrom.current = null;
+                  follow.current = false;
+                }}
+                details={() => setPanelThread(t.id)}
+              />
+            )}
+          </ViewTransition>
           <div
             className="log"
             data-queued={!!queued.length || undefined}
@@ -3755,6 +3782,27 @@ function App() {
             thread={t}
             open={panel}
             close={() => setPanelThread('')}
+            recap={() =>
+              void send({ kind: 'send', id: t.id, prompt: recapPrompt, mode: 'queue', compute: 'cpu' })
+            }
+            recapBlock={
+              voiceBlocked ||
+              needsAccount ||
+              contextConflict ||
+              dictating ||
+              t.parent ||
+              t.retired ||
+              mode !== 'normal' ||
+              t.waitFor ||
+              t.status === 'sleeping' ||
+              t.status === 'approval' ||
+              t.status === 'blocked' ||
+              t.status === 'waiting'
+                ? 'Available in a connected, ready Normal chat.'
+                : draft || attachments.files.length
+                  ? 'Finish your draft before requesting a recap.'
+                  : undefined
+            }
             review={() => review(true)}
             disabled={pending || dictating || editorThread !== selected || !!t.retired || summarizing}
             append={(note) => write([draft, note].filter(Boolean).join('\n\n'))}

@@ -1,0 +1,91 @@
+﻿.chat-stages {
+  position: absolute;
+  inset: 56px auto calc(var(--composer-height) + 28px) 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+  z-index: 1;
+  color: var(--muted);
+}
+.chat-stages > div {
+  position: relative;
+  overflow: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.chat-stages button {
+  display: flex;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  pointer-events: auto;
+  flex: none;
+}
+.chat-stages > button {
+  margin-bottom: 5px;
+}
+.chat-stages span {
+  border-radius: 8px;
+  height: 3px;
+  width: 9px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.chat-stages button[aria-current] span,
+.chat-stages button:is(:hover, :focus-visible) span {
+  width: 18px;
+  opacity: 1;
+}
+.chat-stages button[aria-current] span {
+  background: var(--amber);
+  height: 5px;
+}
+.conversation:has(.chat-stages) .log {
+  padding-left: 34px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-stages span {
+    transition:
+      width 180ms ease-out,
+      height 180ms ease-out,
+      background 180ms ease-out,
+      opacity 180ms ease-out;
+  }
+  .chat-stages > div {
+    scroll-behavior: smooth;
+  }
+  .chat-stages {
+    transition: opacity 180ms ease-out;
+  }
+  @starting-style {
+    .chat-stages {
+      opacity: 0;
+    }
+  }
+}
+.recap-request summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.recap-request p {
+  white-space: pre-line;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recap-request::details-content {
+    interpolate-size: allow-keywords;
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height 180ms ease-out,
+      opacity 180ms ease-out,
+      content-visibility 180ms allow-discrete;
+  }
+  .recap-request[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}

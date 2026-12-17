@@ -16,7 +16,7 @@ async function exercise(page: Page, origin: string, secret: string) {
   await button('Unlock workspace').click();
   await button('Try the local demo').click();
   const draft = page.getByLabel('Message', { exact: true });
-  await draft.fill('Check the layout');
+  await draft.fill('Check the layout. '.repeat(120));
   await button('Send').click();
   const toggle = button('Thread details');
   await toggle.waitFor();
@@ -49,6 +49,39 @@ async function exercise(page: Page, origin: string, secret: string) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await toggle.click();
   assert.equal(await panel.evaluate((el) => el.getAnimations().length), 0);
+  const recap = button('Summarize thread');
+  const request = page.waitForRequest((r) => r.url().endsWith('/api/command') && r.method() === 'POST');
+  await recap.click();
+  const command = (await request).postDataJSON().command;
+  assert.equal(command.kind, 'send');
+  assert.match(command.prompt, /newer open or merged PRs/);
+  await panel.getByText('Latest recap').waitFor();
+  const stages = page.getByRole('navigation', { name: 'Chat stages' });
+  const first = stages.getByRole('button', { name: /^Turn 1/ });
+  const second = stages.getByRole('button', { name: /^Turn 2/ });
+  await second.waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const scrollFrames = await first.evaluate(async (el) => {
+    const log = document.querySelector('.log')!;
+    const start = log.scrollTop;
+    (el as HTMLElement).click();
+    const frames = [];
+    for (let i = 0; i < 18; i++) {
+      await new Promise(requestAnimationFrame);
+      frames.push(log.scrollTop);
+    }
+    return frames.some((y) => y > 40 && y < start);
+  });
+  assert.ok(scrollFrames);
+  await page.waitForFunction(() => document.querySelector('.log')!.scrollTop < 40);
+  await page.waitForFunction(() =>
+    document.querySelector('[aria-current=step]')?.getAttribute('aria-label')?.startsWith('Turn 1'),
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await second.click();
+  await page.waitForFunction(() => document.querySelector('.log')!.scrollTop > 40);
+  await button('Close thread details').click();
+  await button('Open thread recap').click();
   const input = page.getByLabel('Local website');
   await input.fill('https://example.invalid');
   await input.press('Enter');
@@ -66,6 +99,7 @@ async function exercise(page: Page, origin: string, secret: string) {
   );
   await page.setViewportSize({ width: 1280, height: 820 });
   await draft.fill('Existing draft');
+  assert.ok(await recap.isDisabled());
   await button('Annotate').click();
   await button('Place annotation pin').click();
   await page.getByLabel('Annotation', { exact: true }).fill('Move the heading');
