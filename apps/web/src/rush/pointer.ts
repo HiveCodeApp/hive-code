@@ -1,7 +1,8 @@
 import type { ArcadeReceiver } from '../../../../packages/contracts/src/updates.ts';
 
 const detached = (window as Window & { hiveArcade?: ArcadeReceiver }).hiveArcade;
-const prepare = (window.hiveDesktop?.arcade ?? detached)?.prepareRawMouse;
+const arcade = window.hiveDesktop?.arcade ?? detached;
+const prepare = arcade?.prepareRawMouse;
 export const hasRawMouseSetting = !!prepare;
 
 let owner: HTMLCanvasElement | undefined;
@@ -28,13 +29,13 @@ export async function requestAimLock(canvas: HTMLCanvasElement, current: () => b
     throw new Error('Game inactive');
   owner = canvas;
   try {
-    if (!raw) {
-      await canvas.requestPointerLock();
-      return false;
-    }
-    const request = canvas.requestPointerLock({ unadjustedMovement: true });
+    const request = raw
+      ? canvas.requestPointerLock({ unadjustedMovement: true })
+      : canvas.requestPointerLock();
     await request;
-    return !!request;
+    if (current() && arcade?.confineMouse && !(await arcade.confineMouse()))
+      throw new Error('Window capture unavailable');
+    return raw && !!request;
   } catch (error) {
     if (!raw || prepare || !(error instanceof DOMException && error.name === 'NotSupportedError'))
       throw error;

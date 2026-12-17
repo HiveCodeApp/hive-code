@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
+import { confineCursor } from '../apps/desktop/src/arcade-cursor.ts';
 import { arcadePointerLock } from '../apps/desktop/src/arcade-input.ts';
 import { arcadeWindow } from '../apps/desktop/src/arcade.ts';
 import type { ArcadeFrame } from '../packages/extensions/src/popout.ts';
@@ -74,6 +75,14 @@ class WindowStub extends EventEmitter {
     this.closed = true;
     this.emit('closed');
   }
+  isFocused() {
+    return !this.closed;
+  }
+  getNativeWindowHandle() {
+    const handle = Buffer.alloc(8);
+    handle.writeBigUInt64LE(123n);
+    return handle;
+  }
   isMinimized() {
     return false;
   }
@@ -90,6 +99,7 @@ test('Windows raw mouse permission is per request and expires on blur or navigat
   const wc = window.webContents;
   const now = t.mock.method(performance, 'now', () => 50);
   const ready = arcadePointerLock(
+    window as unknown as BrowserWindow,
     wc as unknown as BrowserWindow['webContents'],
     (url) => url === page,
     'win32',
@@ -114,6 +124,86 @@ test('Windows raw mouse permission is per request and expires on blur or navigat
   prepare();
   window.closed = false;
   assert.equal(ready(), false);
+});
+
+test('Windows clips only a confirmed game lock and releases on every exit path', () => {
+  const window = new WindowStub();
+  window.main.url = page;
+  const wc = window.webContents;
+  const win = window as unknown as BrowserWindow;
+  let clip: Int32Array | null = null;
+  let foreground = 123;
+  let top = -900;
+  const ready = arcadePointerLock(
+    win,
+    win.webContents,
+    (url) => url === page,
+    'win32',
+    (owner) =>
+      confineCursor(owner, {
+        foreground: () => foreground,
+        client: (handle, rect) => {
+          assert.equal(handle, 123n);
+          rect.set([0, 0, 1600, 1000]);
+          return 1;
+        },
+        origin: (_, point) => {
+          point.set([-1600, top]);
+          return 1;
+        },
+        get: (rect) => {
+          if (!clip) return 0;
+          rect.set(clip);
+          return 1;
+        },
+        set: (rect) => {
+          clip = rect;
+          return 1;
+        },
+      }),
+  );
+  const send = (action: string, senderFrame = window.main) =>
+    wc.ipc.emit('arcade:' + action + '-mouse', { senderFrame });
+  const acquire = () => {
+    send('prepare');
+    assert.ok(ready(true));
+    send('confine', { url: page });
+    assert.equal(clip, null);
+    send('confine');
+  };
+  send('confine');
+  assert.equal(clip, null);
+  for (const event of [
+    'unlock',
+    'hide',
+    'blur',
+    'did-start-navigation',
+    'render-process-gone',
+    'destroyed',
+  ]) {
+    acquire();
+    assert.deepEqual(clip, Int32Array.of(-1520, top + 120, -80, top + 880));
+    top += 100;
+    window.emit('move');
+    assert.deepEqual(clip, Int32Array.of(-1520, top + 120, -80, top + 880));
+    if (event === 'unlock') send('release');
+    else if (event === 'hide' || event === 'blur') window.emit(event);
+    else wc.emit(event);
+    assert.equal(clip, null);
+    assert.equal(window.listenerCount('move'), 0);
+    send('confine');
+    assert.equal(clip, null);
+  }
+  foreground = 999;
+  acquire();
+  assert.equal(clip, null);
+  assert.deepEqual(window.sent.at(-1), ['arcade:lost-mouse', undefined]);
+  foreground = 123;
+  acquire();
+  const other = Int32Array.of(12, 35, 80, 95);
+  clip = other;
+  window.emit('blur');
+  assert.equal(clip, other);
 });
 
 function fixture(t: TestContext, load?: () => Promise<void>) {
