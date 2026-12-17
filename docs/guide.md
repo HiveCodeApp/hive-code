@@ -43,7 +43,7 @@ Choose **Clear** to disable a shortcut or **Reset** to restore its default. Chan
 
 In **Settings**, choose a category or press **/** to search across categories. Change a setting directly in the results. **Esc** clears the search first. On narrow screens, use the category menu at the top.
 
-In **Settings → Providers**, choose **Add ChatGPT** or **Add Claude** to connect another account. Select a saved account to rename it, finish signing in or disconnect it. **Settings → Models** holds the default model and task preferences.
+In **Settings → Providers**, choose **Add provider** and select **ChatGPT** or **Claude**. You can add multiple accounts for the same provider. Select a saved account to rename it, finish signing in or disconnect it. **Settings → Models** holds the default model and task preferences.
 
 **Account drainage** starts off. Turn it on only if you want [new automatic chats to use a reviewed subscription order](windows.md#continue-after-a-usage-limit). Check the order above the model picker before sending. **Keep selected account** limits the request to the account shown in the picker.
 

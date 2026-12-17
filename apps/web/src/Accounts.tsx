@@ -47,7 +47,7 @@ export function AgentIcon({ provider }: { provider: Provider }) {
     </span>
   );
 }
-function changePanel(update: () => void) {
+export function changePanel(update: () => void) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) update();
   else {
     finishTransition();
@@ -94,14 +94,18 @@ function RenameAccount({
 
 export function Accounts({
   state,
+  selectAccount,
   done,
+  adding,
   first,
   computer,
   offline = false,
   settings,
 }: {
   state: Snapshot;
-  done: (account?: Account) => void;
+  selectAccount: (account: Account) => void;
+  done?: () => void;
+  adding?: boolean;
   first: boolean;
   computer?: ReactNode;
   offline?: boolean;
@@ -109,7 +113,9 @@ export function Accounts({
 }) {
   const [selected, select] = useState(''),
     [added, remember] = useState<Account>(),
-    [provider, choose] = useState<Account['provider']>(),
+    [step, setStep] = useState<Account['provider'] | 'providers' | undefined>(
+      adding ? 'providers' : undefined,
+    ),
     [api, setApi] = useState(false),
     [label, name] = useState(''),
     [pending, wait] = useState(false),
@@ -117,6 +123,7 @@ export function Accounts({
     [command, show] = useState(''),
     [remove, check] = useState(false),
     [signing, sign] = useState(false);
+  const provider = step === 'providers' ? undefined : step;
   const busy = pending || offline;
   const desktop = window.hiveDesktop;
   const remote =
@@ -136,12 +143,12 @@ export function Accounts({
   useEffect(() => {
     if (current && added) remember(undefined);
   }, [current, added]);
-  const connected = state.accounts.filter((a) => a.connected);
+  const connected = accounts.some((a) => a.connected);
   const back = () =>
     changePanel(() => {
       select('');
       remember(undefined);
-      choose(undefined);
+      setStep(provider ? 'providers' : undefined);
       setApi(false);
       name('');
       show('');
@@ -150,27 +157,30 @@ export function Accounts({
       fail('');
     });
   const goBack = () => {
-    if (!(item || provider)) return false;
-    if (!busy) {
+    if (!(item || step)) return false;
+    if (!pending) {
       if (remove) changePanel(() => check(false));
       else back();
     }
     return true;
   };
   // Native close requests can also arrive without a key press.
-  useImperativeHandle(settings?.back, () => goBack, [item?.id, provider, busy, remove]);
+  useImperativeHandle(settings?.back, () => goBack, [item?.id, step, pending, remove]);
   useLayoutEffect(() => {
     const root = body.current;
     if (!root?.getClientRects().length) return;
+    if (provider && state.installed.includes(provider)) return; // Account name receives autofocus.
     if (item || provider) {
-      if (provider && state.installed.includes(provider)) return; // Account name receives autofocus.
       root.querySelector<HTMLElement>('h1, h3')?.focus();
-    } else if (returnTo.current) {
-      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>('.connect-row'));
-      (rows.find((row) => row.dataset.target === returnTo.current) ?? rows[0])?.focus();
-      returnTo.current = '';
+    } else if (step || returnTo.current) {
+      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-target]'));
+      const target = rows.find((row) => row.dataset.target === returnTo.current);
+      (
+        target ?? root.querySelector<HTMLButtonElement>(step ? '.connect-row' : '[data-target="add"]')
+      )?.focus();
+      returnTo.current = step ? 'add' : '';
     }
-  }, [item?.id, provider]);
+  }, [item?.id, step]);
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
     wait(true);
@@ -211,10 +221,11 @@ export function Accounts({
         label: label.trim() || defaultLabel(provider, state.accounts),
       };
       const id = await accountAction({ kind: 'add', ...profile });
+      returnTo.current = id;
       changePanel(() => {
         remember({ ...profile, id, connected: false, verified: false });
         select(id);
-        choose(undefined);
+        setStep(undefined);
       });
       await start(id);
     });
@@ -228,9 +239,11 @@ export function Accounts({
         ? 'Finish signing in'
         : provider
           ? 'Connect ' + names[provider]
-          : first
-            ? 'Connect your first account'
-            : 'Accounts';
+          : step === 'providers'
+            ? 'Choose a provider'
+            : first && !connected
+              ? 'Connect your first account'
+              : 'Accounts';
   const Heading = embedded ? 'h3' : 'h1';
   return (
     <ViewTransition default="account-panel">
@@ -240,14 +253,20 @@ export function Accounts({
         onKeyDown={(event) => {
           // Chromium may make repeated dialog cancel events non-cancelable.
           // Consume Escape here while it still belongs to a nested account view.
-          if (!embedded || event.key !== 'Escape' || event.nativeEvent.isComposing || !goBack()) return;
+          if (
+            event.key !== 'Escape' ||
+            event.nativeEvent.isComposing ||
+            !event.currentTarget.contains(event.target as Node) ||
+            !goBack()
+          )
+            return;
           event.preventDefault();
           event.stopPropagation();
         }}
       >
-        {item || provider ? (
+        {item || step ? (
           <button className="previous" onClick={back} disabled={pending}>
-            <ArrowLeft size={15} /> Accounts
+            <ArrowLeft size={15} /> {provider ? 'Providers' : 'Accounts'}
           </button>
         ) : (
           !embedded && (
@@ -297,8 +316,8 @@ export function Accounts({
                   onClick={() =>
                     void run(async () => {
                       await accountAction({ kind: 'confirm', id: item.id });
-                      if (embedded) back();
-                      done({ ...item, connected: true });
+                      back();
+                      selectAccount({ ...item, connected: true });
                     })
                   }
                 >
@@ -467,11 +486,33 @@ export function Accounts({
               </>
             )}
           </>
+        ) : step === 'providers' ? (
+          <>
+            <p>You can connect more than one account from the same provider.</p>
+            <div className="add-providers">
+              {(['codex', 'claude'] as const).map((p) => (
+                <button
+                  className="connect-row"
+                  key={p}
+                  data-target={p}
+                  onClick={() => {
+                    returnTo.current = p;
+                    changePanel(() => setStep(p));
+                  }}
+                >
+                  <AgentIcon provider={p} />
+                  <span>
+                    {names[p]}
+                    <small>{p === 'codex' ? 'via Codex CLI' : 'via Claude Code'}</small>
+                  </span>
+                  <ChevronRight size={17} />
+                </button>
+              ))}
+            </div>
+          </>
         ) : (
           <>
-            {embedded && !accounts.length && (
-              <p>No accounts linked. Choose a provider to sign in on this machine.</p>
-            )}
+            {!accounts.length && <p>Sign in with ChatGPT or Claude. You can add multiple accounts.</p>}
             {accounts.map((a) => (
               <button
                 key={a.id}
@@ -504,31 +545,19 @@ export function Accounts({
                 )}
               </button>
             ))}
-            {embedded && <h4>Add account</h4>}
-            <div className="add-providers">
-              {(['codex', 'claude'] as const).map((p) => (
-                <button
-                  className="connect-row"
-                  key={p}
-                  data-target={p}
-                  onClick={() => {
-                    returnTo.current = p;
-                    changePanel(() => choose(p));
-                  }}
-                >
-                  <AgentIcon provider={p} />
-                  <span>
-                    {embedded || accounts.length ? 'Add ' : ''}
-                    {names[p]}
-                    <small>{p === 'codex' ? 'via Codex CLI' : 'via Claude Code'}</small>
-                  </span>
-                  {embedded || accounts.length ? <Plus size={17} /> : <ChevronRight size={17} />}
-                </button>
-              ))}
-            </div>
-            {!embedded && (
-              <button className="skip" onClick={() => done()}>
-                {first && !connected.length ? 'Try the local demo' : 'Back to workspace'}{' '}
+            <button
+              className={connected ? 'connect-row add-provider' : 'gold primary'}
+              data-target="add"
+              onClick={() => changePanel(() => setStep('providers'))}
+            >
+              <Plus size={17} /> Add provider
+            </button>
+            {done && (
+              <button
+                className={first && connected ? 'gold primary' : 'skip'}
+                onClick={() => changePanel(done)}
+              >
+                {first ? (connected ? 'Continue to workspace' : 'Try the local demo') : 'Back to workspace'}
                 <ArrowRight size={15} />
               </button>
             )}

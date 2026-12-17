@@ -538,7 +538,8 @@ try {
       .filter({ hasText: /email or billing type/ })
       .waitFor();
     await button('Accounts').click();
-    await page.locator('.connect-row').filter({ hasText: 'Add Claude' }).click();
+    await button('Add provider').click();
+    await page.locator('.add-providers .connect-row').filter({ hasText: 'Claude' }).click();
     assert.equal(await button('Claude subscription').getAttribute('aria-pressed'), 'true');
     await button('Sign in with Claude subscription').waitFor();
     await shot('billing-subscription', accountBody);

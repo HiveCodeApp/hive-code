@@ -332,7 +332,7 @@ export function SettingsModal({
   defaultModel?: ModelPreference;
   setDefaultModel: (value?: ModelPreference) => void;
   modal: ModalControls;
-  selectAccount: (account?: Account) => void;
+  selectAccount: (account: Account) => void;
   dark: boolean;
   theme: (value: boolean) => void;
   chatText: ChatText;
@@ -658,7 +658,7 @@ export function SettingsModal({
             <Accounts
               state={state}
               first={false}
-              done={selectAccount}
+              selectAccount={selectAccount}
               settings={{ back: accountBack, searching }}
             />
           ),

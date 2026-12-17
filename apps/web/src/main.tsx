@@ -131,7 +131,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { Accounts, AgentIcon, names } from './Accounts';
+import { Accounts, AgentIcon, changePanel as changeAccountPanel, names } from './Accounts';
 import { DecisionBody, TeamDecisions } from './TeamDecisions';
 import { SwarmSetup, SwarmBoard, defaultSwarm } from './Swarm';
 import { Picker, rememberedEffort, selectedModel, useModelCatalogs } from './Picker';
@@ -585,7 +585,7 @@ function App() {
       accountId: '',
     }),
     [modes, setModes] = useState<Record<string, DraftMode>>({}),
-    [manageAccounts, manage] = useState(false),
+    [manageAccounts, manage] = useState<'list' | 'add'>(),
     [entered, enter] = useState(false),
     [retrying, retry] = useState('');
   const [defaultModel, setDefaultModel] = useState(readDefaultModel),
@@ -1143,7 +1143,8 @@ function App() {
   const lastAssistant = t?.messages.findLast((m) => !m.agent && m.role === 'assistant');
   const streamingMessage =
     t?.active && t.status === 'running' && last?.role === 'assistant' ? last : undefined;
-  const showAccounts = manageAccounts || (!entered && !state?.accounts.some((a) => a.connected));
+  // After startup, a newly connected profile must not dismiss setup.
+  const showAccounts = !!manageAccounts || !entered;
   const projectUnavailable =
     missingProject ||
     (sidebar.host &&
@@ -1845,9 +1846,11 @@ function App() {
       setSeparateDraft(false);
     }
   };
-  const openAccounts = () => {
-    manage(true);
-    showMenu(false);
+  const openAccounts = (view: 'list' | 'add' = 'list') => {
+    changeAccountPanel(() => {
+      manage(view);
+      showMenu(false);
+    });
   };
   const hold = writeFailed
     ? 'Copy your drafts, check storage, then quit Hive from the tray and reopen it.'
@@ -1862,26 +1865,29 @@ function App() {
             : unsent
               ? 'Send or clear unsent drafts to restart. Find them in Settings → General → Workspace health.'
               : '';
-  const finishAccounts = (a?: Account) => {
-    manage(false);
-    enter(true);
+  const selectAccount = (a: Account) => {
+    // Confirmation can arrive before the host publishes the connected row.
+    stream.current?.refresh();
     // Confirming a provider makes it available for future work. Only the
     // draft's own model picker can change where its existing text is sent.
     const pinned = pinNewDraft();
-    if (a) {
-      if (!pinned && !selected && defaultModel && defaultModel.accountId !== a.id) {
-        void chooseAccount(a);
-        return;
-      }
-      rememberAccount(a.id);
-      if (!pinned) {
-        setOverride(undefined);
-        if (!selected && provider === 'demo') setTeam(undefined);
-      }
-      setAutomatic({ provider: a.provider, accountId: a.id });
-    } else if (!accounts.length) {
+    if (!pinned && !selected && defaultModel && defaultModel.accountId !== a.id) {
+      void chooseAccount(a);
+      return;
+    }
+    rememberAccount(a.id);
+    if (!pinned) {
+      setOverride(undefined);
+      if (!selected && provider === 'demo') setTeam(undefined);
+    }
+    setAutomatic({ provider: a.provider, accountId: a.id });
+  };
+  const finishAccounts = () => {
+    manage(undefined);
+    enter(true);
+    if (!accounts.length) {
       if (!entered) rememberAccount('demo');
-      if (!pinned) {
+      if (!pinNewDraft()) {
         if (!selected) setTeam(undefined);
         setOverride(undefined);
       }
@@ -1918,6 +1924,8 @@ function App() {
           <Accounts
             state={state}
             first={!entered}
+            adding={manageAccounts === 'add'}
+            selectAccount={selectAccount}
             done={finishAccounts}
             offline={!!computers && !online}
             computer={
@@ -3815,7 +3823,7 @@ function App() {
           }
           state={state}
           modal={settingsModal}
-          selectAccount={finishAccounts}
+          selectAccount={selectAccount}
           dark={dark}
           theme={changeTheme}
           chatText={chatText}

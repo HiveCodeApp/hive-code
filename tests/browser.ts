@@ -404,7 +404,8 @@ try {
   await page.getByText('Dictating to Review simulated edit').waitFor();
   await settings.click();
   await searchSettings.fill('sign in');
-  await dialog.getByRole('button', { name: /Add ChatGPT/ }).click();
+  await dialog.getByRole('button', { name: 'Add provider' }).click();
+  await dialog.getByRole('button', { name: /ChatGPT/ }).click();
   await dialog.getByText(/Install Codex CLI/).waitFor();
   await page.getByLabel('Close settings').click();
   await page.getByLabel('Usage', { exact: true }).click();
@@ -1040,6 +1041,7 @@ try {
   await owner.goto(app.origin);
   await owner.getByLabel('Access key').fill(secret);
   await owner.getByRole('button', { name: 'Unlock workspace' }).click();
+  await owner.getByRole('button', { name: 'Add provider' }).click();
   await owner.getByRole('button', { name: /ChatGPT/ }).click();
   await owner.getByPlaceholder('Personal or Work').fill('Work');
   await shot('hive-signin', owner, true);
