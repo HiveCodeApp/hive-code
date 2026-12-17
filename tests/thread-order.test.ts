@@ -138,7 +138,7 @@ function row(id: string, created: number, fields: Partial<Thread> = {}): Thread 
   };
 }
 
-test('pinned and unpinned rows reorder separately and snoozed rows follow their wake times', () => {
+test('previously snoozed rows remain in their normal groups and can be reordered', () => {
   const rows = [
     row('a', 1, { pinned: true }),
     row('b', 2, { pinned: true }),
@@ -152,19 +152,17 @@ test('pinned and unpinned rows reorder separately and snoozed rows follow their 
   const second = placeThread(rows, order, 'c', { group: 'working' })!;
   assert.deepEqual(
     threadGroups(rows, second).working.map((t) => t.id),
-    ['a', 'b', 'c', 'd'],
-  );
-  assert.deepEqual(
-    threadGroups(rows).snoozed.map((t) => t.id),
-    ['soon', 'later'],
+    ['later', 'a', 'b', 'c', 'soon', 'd'],
   );
   assert.equal(placeThread(rows, second, 'c', { group: 'working', anchor: 'a' }), undefined);
-  assert.equal(placeThread(rows, second, 'soon', { group: 'working' }), undefined);
+  assert.equal(placeThread(rows, second, 'soon', { group: 'working' })?.working?.[3], 'soon');
   assert.deepEqual(placeThread(rows, second, 'done', { group: 'working' })?.working, [
+    'later',
     'a',
     'b',
     'done',
     'c',
+    'soon',
     'd',
   ]);
 });
@@ -195,14 +193,34 @@ test('project filters combine with search, closed projects wake, and incoming mo
     ['There'],
   );
   assert.deepEqual(
-    threadGroups(rows()).snoozed.map((t) => t.id),
-    ['There'],
+    threadGroups(rows()).working.map((t) => t.id),
+    ['There', 'Moved', 'Here'],
   );
   assert.deepEqual(
     threadGroups(rows('', '', 40)).working.map((t) => t.id),
     ['There', 'Moved', 'Here'],
   );
   assert.deepEqual(sidebarRows(local, undefined, '', '', 0), local);
+});
+
+test('a live chat immediately replaces the previous computer’s catalog copy', () => {
+  const chat = row('Moved', 20);
+  const catalog = {
+    projects: [{ id: 'here', name: 'Here', current: true }],
+    threads: [
+      {
+        ...chat,
+        title: 'Old title',
+        project: 'there',
+        copy: { host: 'other', computer: 'Studio', seen: 10, projectName: 'There' },
+      },
+    ],
+  };
+  const rows = (project = '', query = '') => sidebarRows([chat], catalog, project, query, 35);
+  assert.deepEqual(rows(), [chat]);
+  assert.deepEqual(rows('here'), [chat]);
+  assert.deepEqual(rows('there'), []);
+  assert.deepEqual(rows('', 'Old title'), []);
 });
 
 test('a project filter never hides the project that was just opened', () => {

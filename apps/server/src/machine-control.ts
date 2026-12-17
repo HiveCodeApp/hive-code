@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   defaultLimits,
   machineLimitsSchema,
+  savedLimits,
   workerPause,
   type MachineControl,
   type MachineLimits,
@@ -14,18 +15,18 @@ import type { MachineUse } from '../../../packages/worker/src/machine-use.ts';
 
 const update = z.strictObject({ previous: machineLimitsSchema, limits: machineLimitsSchema });
 
-export type DesktopUse = () => Pick<UseReading, 'onBattery' | 'idleSeconds'>;
+export type DesktopUse = () => Pick<UseReading, 'onBattery'>;
 export function machineControl(root?: string) {
   const file = root && join(root, 'machine-limits.json');
   let limits = defaultLimits;
   let damaged = false;
   try {
-    if (file) limits = machineLimitsSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+    if (file) limits = machineLimitsSchema.parse(savedLimits(JSON.parse(readFileSync(file, 'utf8'))));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      // A failed read must not silently relax an existing worker or GPU limit.
+      // A failed read must not silently relax an existing GPU or battery limit.
       damaged = true;
-      limits = { ...defaultLimits, preferFaster: false };
+      limits = defaultLimits;
     }
   }
   function save(raw: unknown) {
@@ -62,14 +63,12 @@ export function machineControl(root?: string) {
     const onBattery = live?.onBattery ?? sample?.onBattery ?? initialPower ?? null;
     const reading: UseReading = {
       onBattery,
-      idleSeconds: live?.idleSeconds ?? sample?.idleSeconds ?? null,
       // A change to battery can arrive from Electron before the next OS sample.
       batteryPercent: sample?.onBattery === onBattery ? sample.batteryPercent : null,
     };
     const state: MachineControl = {
       limits,
       batteryPercent: reading.batteryPercent,
-      idleSupported: reading.idleSeconds !== null,
       paused: damaged ? 'unknown' : workerPause(limits, reading),
       ...(damaged && { damaged: true as const }),
     };

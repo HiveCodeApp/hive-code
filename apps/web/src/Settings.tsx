@@ -1,9 +1,15 @@
+import { PermissionPicker } from './PermissionPicker';
+import { ComputerSettings, ProjectSharing } from './Computers';
+import type { Computers } from '../../../packages/contracts/src/computers';
+import { SavedKeys } from './Secrets';
 import { ExtensionsSetting } from './ExtensionsSetting';
 import { AgentLibrarySetting } from './AgentLibrary';
 import { ProfilesSetting } from './ProfilesSetting';
 import { MemorySetting } from './MemorySetting';
 import { NoticesSetting } from './NoticesSetting';
 import { VoiceSetting } from './VoiceSetting';
+import { shortcutSections, ShortcutHint } from './ShortcutSettings';
+import { useShortcuts } from './shortcuts';
 import { TaskPreferencesSetting } from './TaskPreferences';
 import { Dropdown } from './Dropdown';
 import { SpecialistSetting } from './SpecialistSetting';
@@ -12,15 +18,10 @@ import { DefaultModelSetting, type ModelPreference } from './DefaultModel';
 import { ChatTextSetting, type ChatText } from './ChatTextSetting';
 import { WorkspaceManager } from './Workspaces';
 import { MachineLimits } from './MachineLimits';
-import { WakeSettings } from './Wake';
 import { RuntimeCheck, RuntimeText } from './RuntimeCheck';
-import { HeavyTasks } from './HeavyTasks';
 import { DeviceCheck } from './DeviceCheck';
-import { RoutingSetting } from './PairedTask';
 import { isMeasuring } from './RenderPlanner';
-import { PairRecovery, hasRecovery } from './PairRecovery';
 import { PhoneSettings } from './phone/PhoneSettings';
-import { DeviceLink } from './DeviceLink';
 import {
   addTransitionType,
   startTransition,
@@ -33,22 +34,21 @@ import {
 } from 'react';
 import {
   BookOpenText,
-  ChevronRight,
+  Boxes,
   ExternalLink,
   GitFork,
   HardDrive,
+  Keyboard,
   MicOff,
   Monitor,
   Moon,
   Palette,
   Puzzle,
   Search,
-  ShieldCheck,
+  Server,
   SlidersHorizontal,
   Sun,
   UsersRound,
-  X,
-  Zap,
 } from 'lucide-react';
 import type { CoordinationSettings } from '../../../packages/contracts/src/coordination.ts';
 import {
@@ -57,18 +57,31 @@ import {
   type AutoSettleSettings,
   type Snapshot,
 } from '../../../packages/contracts/src/index.ts';
-import { names } from './Accounts';
-import { AccountIcon } from './AccountIcon';
+import { AccountDrainage } from './AccountDrainage';
+import type { DrainageChange } from '../../../packages/contracts/src/account-drainage.ts';
+import { Accounts } from './Accounts';
 import { Modal, type ModalControls } from './Tools';
+import { arcadeGames } from '../../../packages/extensions/src/games.ts';
 import './settings.css';
+
+const extensionKeywords = [
+  'package permissions import enable disable rollback installed add-on plugin arcade game agent',
+  ...arcadeGames.map((entry) => [entry.name, 'keywords' in entry ? entry.keywords : ''].join(' ')),
+  'pulse pairs parallel planner hardware capacity workloads',
+]
+  .join(' ')
+  .toLowerCase();
 
 const categories = {
   General: SlidersHorizontal,
   Theme: Palette,
-  'Accounts & models': UsersRound,
+  'Keyboard shortcuts': Keyboard,
+  Providers: UsersRound,
+  Threads: Boxes,
   'Project context': BookOpenText,
   'Isolated workspaces': GitFork,
   Storage: HardDrive,
+  Computers: Server,
   Machines: Monitor,
   Extensions: Puzzle,
 };
@@ -77,11 +90,11 @@ const categoryMotion = { default: 'none', category: 'settings-category' };
 type Section = {
   category: Category;
   also?: Category;
-  title: string;
-  items: { keywords: string; control: ReactNode }[];
+  title?: string;
+  items: { keywords: string; control: ReactNode; binding?: string }[];
 };
 
-// Load editors only on first use, then retain drafts and pairing progress across searches.
+// Load editors only on first use, then retain drafts and progress across searches.
 function SettingItem({ visible, children }: { visible: boolean; children: ReactNode }) {
   const [visited, setVisited] = useState(false);
   useEffect(() => {
@@ -289,19 +302,23 @@ export function SettingsModal({
   state,
   defaultModel,
   setDefaultModel,
-  chosen,
   modal,
-  manage,
+  selectAccount,
   dark,
   theme,
   chatText,
   setChatText,
-  turnMode,
   permission,
   autoTitles,
   saveAutoSettle,
+  saveDrainage,
   saveDefaults,
+  computers,
+  showComputers,
+  hostProjects,
+  scratch,
   machines,
+  health,
   online,
 }: {
   version?: string;
@@ -312,26 +329,29 @@ export function SettingsModal({
   state: Snapshot;
   defaultModel?: ModelPreference;
   setDefaultModel: (value?: ModelPreference) => void;
-  chosen?: Account;
   modal: ModalControls;
-  manage: () => void;
+  selectAccount: (account: Account) => void;
   dark: boolean;
   theme: (value: boolean) => void;
   chatText: ChatText;
   setChatText: (next: ChatText) => void;
+  computers?: Computers;
+  showComputers?: boolean;
+  hostProjects?: boolean;
+  /** Scratch chats stay on their computer, so there is nothing to share. */
+  scratch?: boolean;
   machines: ReactNode;
-  turnMode?: Snapshot['permission'];
+  health: ReactNode;
   permission: (mode: Snapshot['permission']) => Promise<unknown>;
   autoTitles: (enabled: boolean) => Promise<unknown>;
+  saveDrainage: (value: DrainageChange) => Promise<unknown>;
   saveAutoSettle: (value: AutoSettleSettings) => Promise<unknown>;
   saveDefaults: (values: CoordinationSettings) => Promise<unknown>;
 }) {
-  const currentMode = turnMode ?? state.permission;
-  const machineMode = state.permission === 'auto' ? 'Auto' : 'Ask';
   const [saving, save] = useState(false),
     [error, fail] = useState('');
   const change = async (mode: Snapshot['permission'] | boolean) => {
-    if (saving || mode === state.autoTitles || (mode === currentMode && mode === state.permission)) return;
+    if (!online || saving || mode === state.autoTitles || mode === state.permission) return;
     save(true);
     fail('');
     try {
@@ -348,7 +368,7 @@ export function SettingsModal({
   const [savingDefault, setSavingDefault] = useState<keyof CoordinationSettings>();
   const [failedDefault, setFailedDefault] = useState<keyof CoordinationSettings>();
   async function changeDefault(key: keyof CoordinationSettings, enabled: boolean) {
-    if (!defaults || savingDefault || defaults[key] === enabled) return;
+    if (!online || !defaults || savingDefault || defaults[key] === enabled) return;
     setSavingDefault(key);
     setFailedDefault(undefined);
     try {
@@ -361,19 +381,20 @@ export function SettingsModal({
   }
 
   const [category, setCategory] = useState<Category>(
-    library ? 'Project context' : extensions ? 'Extensions' : 'General',
+    showComputers ? 'Computers' : library ? 'Project context' : extensions ? 'Extensions' : 'General',
   );
   const [query, setQuery] = useState(library ? 'agent library' : '');
   const search = useRef<HTMLInputElement>(null);
+  const bindings = useShortcuts();
+  const accountBack = useRef<() => boolean>(null);
   const results = useRef<HTMLDivElement>(null);
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = terms.length > 0;
-  const extensionKeywords =
-    'package permissions import enable disable rollback installed add-on plugin arcade game agent roll signal link lock shift swarm survival midway magic aim relay pulse pairs parallel planner hardware capacity workloads';
   const extensionsVisible = searching
     ? terms.every((term) => ('extensions local extensions ' + extensionKeywords).includes(term))
     : category === 'Extensions';
-  const phoneKeywords = 'phone mobile companion pairing control approvals watch revoke permissions';
+  const phoneKeywords =
+    'phone mobile companion pairing control approvals watch revoke permissions private address tailscale serve ssh tunnel';
   const phonesVisible = searching
     ? terms.every((term) => ('machines connections ' + phoneKeywords).includes(term))
     : category === 'Machines';
@@ -395,21 +416,6 @@ export function SettingsModal({
   useLayoutEffect(() => {
     results.current?.scrollTo(0, 0);
   }, [category, query]);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented)
-        return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest('input, textarea, [role="combobox"], [contenteditable]')
-      )
-        return;
-      event.preventDefault();
-      search.current?.focus();
-    };
-    document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
-  }, []);
 
   const [checkingWindow, setCheckingWindow] = useState(false);
   const busy =
@@ -418,11 +424,31 @@ export function SettingsModal({
     state.hardware?.projectCheck?.phase === 'checking' ||
     state.threads.some((t) => t.active) ||
     !!state.hardware?.local.gpuBusy ||
-    (!!state.trial && !['done', 'stopped'].includes(state.trial.phase)) ||
-    !!state.batch?.active ||
     state.encoder === 'testing' ||
     isMeasuring(state.render);
   const sections: Section[] = [
+    ...shortcutSections(bindings),
+    {
+      category: 'Computers',
+      title: 'Where chats run',
+      items: [
+        {
+          keywords: 'SSH add server preferred rename install update automatic updates retry remove',
+          control: computers && <ComputerSettings list={computers} />,
+        },
+      ],
+    },
+    {
+      category: computers ? 'Computers' : 'Project context',
+      title: 'Chats in this project',
+      items: [
+        {
+          keywords: 'Keep on this PC computer sharing copies',
+          control: (computers || hostProjects) && !scratch && <ProjectSharing />,
+        },
+      ],
+    },
+
     {
       category: 'Theme',
       title: 'Appearance',
@@ -459,55 +485,31 @@ export function SettingsModal({
       ],
     },
     {
-      category: 'General',
-      title: 'Threads',
+      category: 'Threads',
+      title: 'New threads',
       items: [
         {
-          keywords: 'permissions ask auto approvals review sandbox commands project edits',
+          keywords:
+            'default mode permissions ask supervised auto approvals review sandbox commands project edits auto-accept full access',
           control: (
             <div className="setting">
               <div className="setting-line">
-                <b>Permissions</b>
-                <div
-                  className="segments"
-                  role="group"
-                  aria-label={
-                    turnMode ? 'Permissions for this turn and future turns' : 'Permissions for future turns'
-                  }
-                >
-                  <button
-                    disabled={saving}
-                    aria-pressed={currentMode === 'auto'}
-                    onClick={() => void change('auto')}
-                  >
-                    <Zap size={14} />
-                    Auto
-                  </button>
-                  <button
-                    disabled={saving}
-                    aria-pressed={currentMode === 'ask'}
-                    onClick={() => void change('ask')}
-                  >
-                    <ShieldCheck size={14} />
-                    Ask
-                  </button>
-                </div>
-              </div>
-              <p>
-                {currentMode === 'auto'
-                  ? 'Auto allows project edits and commands, with Codex reviewing eligible requests and Claude using your full access when no sandbox is available.'
-                  : 'Review permission requests before Hive proceeds.'}
-              </p>
-              <small>
-                <RuntimeText
-                  text={
-                    turnMode
-                      ? `Changes apply to this turn (${turnMode === 'auto' ? 'Auto' : 'Ask'}) and new turns (${machineMode}) on this machine.`
-                      : 'Applies to new turns on this machine only.'
-                  }
+                <b>Default mode</b>
+                <PermissionPicker
+                  label="Default mode"
+                  value={state.permission}
+                  change={change}
+                  disabled={!online || saving}
                 />
-              </small>
+              </div>
+              <p>Applies to new threads on this machine.</p>
             </div>
+          ),
+        },
+        {
+          keywords: 'new threads models default model automatic account provider ChatGPT Codex Claude',
+          control: (
+            <DefaultModelSetting accounts={state.accounts} value={defaultModel} change={setDefaultModel} />
           ),
         },
         {
@@ -520,7 +522,7 @@ export function SettingsModal({
                   {[true, false].map((enabled) => (
                     <button
                       key={String(enabled)}
-                      disabled={saving}
+                      disabled={!online || saving}
                       aria-pressed={state.autoTitles === enabled}
                       onClick={() => void change(enabled)}
                     >
@@ -606,62 +608,52 @@ export function SettingsModal({
         },
         {
           keywords:
-            'third-party notices third party software dependencies licenses licences credits attribution',
+            'workspace health diagnostics copy problems storage space battery service build version connection slots usage unsent drafts restart update issues',
+          control: health,
+        },
+        {
+          keywords:
+            'licenses and notices third-party notices third party software dependencies licences credits attribution Apache',
           control: <NoticesSetting />,
         },
       ],
     },
     {
-      category: 'Accounts & models',
-      title: 'Sign-in',
+      category: 'Providers',
       items: [
         {
-          keywords: 'accounts manage sign in login provider ChatGPT OpenAI Codex Claude Anthropic',
+          keywords:
+            'accounts add edit rename manage disconnect remove sign in login provider ChatGPT OpenAI Codex Claude Anthropic billing subscription',
           control: (
-            <button className="account-setting settings-link" onClick={() => void modal.dismiss(manage)}>
-              {chosen ? <AccountIcon account={chosen} /> : <UsersRound size={18} />}
-              <span>
-                <b>Accounts</b>
-                <small>
-                  {chosen
-                    ? [
-                        names[chosen.provider],
-                        chosen.billing === 'api' && 'API billing',
-                        chosen.email || chosen.label,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    : 'Sign in to ChatGPT or Claude'}
-                </small>
-              </span>
-              <ChevronRight size={16} />
-            </button>
+            <Accounts
+              state={state}
+              first={false}
+              selectAccount={selectAccount}
+              settings={{ back: accountBack, searching }}
+            />
           ),
+        },
+        {
+          keywords: 'account drainage order usage limit switch accounts automatically ChatGPT Codex Claude',
+          control: <AccountDrainage state={state} online={online} save={saveDrainage} />,
         },
       ],
     },
     {
-      category: 'Accounts & models',
-      title: 'New threads',
-      items: [
-        {
-          keywords: 'default model automatic account provider ChatGPT Codex Claude',
-          control: (
-            <DefaultModelSetting accounts={state.accounts} value={defaultModel} change={setDefaultModel} />
-          ),
-        },
-      ],
-    },
-    {
-      category: 'Accounts & models',
+      category: 'Threads',
       title: 'Task preferences',
       items: [
         {
           keywords:
-            'automatic suggestions choose model by task classifier keywords rules writing research coding tests',
+            'models automatic suggestions choose model by task classifier keywords rules writing research coding tests',
           control: !state.scratchWorkspace && <TaskPreferencesSetting key={state.project} state={state} />,
         },
       ],
+    },
+    {
+      category: 'Project context',
+      title: 'Saved keys',
+      items: [{ keywords: 'api secrets private keys forget', control: <SavedKeys key={state.project} /> }],
     },
     {
       category: 'Project context',
@@ -773,7 +765,7 @@ export function SettingsModal({
         {
           keywords:
             'database size bytes drive space attachments automatic cleanup pin unpin path git checkout worktrees retention remove preview days',
-          control: <WorkspaceManager threads={state.threads} />,
+          control: <WorkspaceManager threads={state.threads} readOnly={!online} />,
         },
       ],
     },
@@ -782,14 +774,8 @@ export function SettingsModal({
       title: 'Machine activity',
       items: [
         {
-          keywords:
-            'pool computer devices hardware processor memory CPU GPU agents simultaneous turns capacity',
+          keywords: 'computer devices hardware processor memory CPU GPU agents running turns capacity',
           control: machines,
-        },
-        {
-          keywords:
-            'heavy tasks build test training compute GPU CPU memory slots parallel concurrency capacity simultaneous limit',
-          control: state.heavy && <HeavyTasks state={state} online={online} />,
         },
       ],
     },
@@ -798,8 +784,7 @@ export function SettingsModal({
       title: 'Machine limits',
       items: [
         {
-          keywords:
-            'gpu vram load free memory battery floor charging idle interactive use worker faster automatic routing performance',
+          keywords: 'gpu vram load free memory battery floor charging performance',
           control: state.hardware?.control && <MachineLimits state={state} online={online} />,
         },
       ],
@@ -827,42 +812,14 @@ export function SettingsModal({
     },
     {
       category: 'Machines',
-      title: 'Paired task recovery',
-      items: [
-        {
-          keywords:
-            'recover interrupted paired task reconnect saved reply code check worker release hold inspect late result',
-          control: hasRecovery(state) && <PairRecovery state={state} online={online} />,
-        },
-      ],
-    },
-    {
-      category: 'Machines',
-      title: 'Automatic routing',
-      items: [
-        {
-          keywords:
-            'project tasks placement allow permissions paired workers handoff send remote computers eligible tasks rules gpu builds tests',
-          control: state.handoff?.placement && <RoutingSetting state={state} online={online} />,
-        },
-      ],
-    },
-    {
-      category: 'Machines',
       title: 'Connections',
       items: [
         {
-          keywords:
-            'machine pairing link devices invitation code join shared folder sync reports snippet trusted',
-          control: <DeviceLink />,
-        },
-        {
-          keywords: 'Wake-on-LAN wol wake sleeping workers hardware address MAC network paired devices',
-          control: state.wakeConfigured && state.machines.length > 0 && (
-            <WakeSettings state={state} online={online} />
+          keywords: phoneKeywords,
+          control: (
+            <PhoneSettings online={online} visible={phonesVisible} canOfferVoice={!state.secondaryProject} />
           ),
         },
-        { keywords: phoneKeywords, control: <PhoneSettings online={online} visible={phonesVisible} /> },
       ],
     },
     {
@@ -886,7 +843,9 @@ export function SettingsModal({
   ];
   const groups = sections.map((section) => {
     const items = section.items.map((item) => {
-      const text = [section.category, section.also, section.title, item.keywords].join(' ').toLowerCase();
+      const text = [section.category, section.also, section.title, item.keywords, item.binding]
+        .join(' ')
+        .toLowerCase();
       const visible =
         !!item.control &&
         (searching
@@ -901,7 +860,11 @@ export function SettingsModal({
     <Modal
       title="Settings"
       modal={modal}
-      onEscape={query ? clearSearch : undefined}
+      onEscape={() => {
+        if (accountBack.current?.()) return;
+        if (query) clearSearch();
+        else void modal.dismiss();
+      }}
       actions={
         <>
           <span aria-hidden="true" className="settings-divider">
@@ -917,7 +880,9 @@ export function SettingsModal({
             onChange={(value) => select(value as Category)}
             options={[
               ...(searching ? [{ disabled: true, value: current, label: current }] : []),
-              ...Object.keys(categories).map((name) => ({ value: name, label: name })),
+              ...Object.keys(categories)
+                .filter((name) => name !== 'Computers' || computers)
+                .map((name) => ({ value: name, label: name })),
             ]}
           />
         </>
@@ -934,25 +899,21 @@ export function SettingsModal({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {query ? (
-            <button aria-label="Clear search" onClick={clearSearch}>
-              <X size={15} />
-            </button>
-          ) : (
-            <kbd>/</kbd>
-          )}
+          <ShortcutHint keys={bindings.searchSettings} searching={!!query} clear={clearSearch} />
         </div>
         <div className="settings-categories" role="navigation" aria-label="Settings categories">
-          {Object.entries(categories).map(([name, Icon]) => (
-            <button
-              key={name}
-              aria-current={current === name ? 'page' : undefined}
-              onClick={() => select(name as Category)}
-            >
-              <Icon size={17} />
-              {name}
-            </button>
-          ))}
+          {Object.entries(categories)
+            .filter(([name]) => name !== 'Computers' || computers)
+            .map(([name, Icon]) => (
+              <button
+                key={name}
+                aria-current={current === name ? 'page' : undefined}
+                onClick={() => select(name as Category)}
+              >
+                <Icon size={17} />
+                {name}
+              </button>
+            ))}
         </div>
       </div>
       <ViewTransition update={categoryMotion}>
@@ -966,15 +927,19 @@ export function SettingsModal({
             </div>
           )}
           {groups.map((group) => (
-            <section key={group.title} hidden={!group.visible}>
-              <h3>
-                {searching && <span>{group.category} / </span>}
-                {group.title}
-              </h3>
+            <section key={group.category + group.title} hidden={!group.visible}>
+              {group.title && (
+                <h3>
+                  {searching && <span>{group.category} / </span>}
+                  {group.title}
+                </h3>
+              )}
               <div className="settings-card">
                 {group.items.map((item) => (
                   <SettingItem key={item.keywords} visible={item.visible}>
-                    {item.control}
+                    {/* Pending accounts persist on the host. On return, offer the list
+                        and let users pick which sign-in to continue. */}
+                    {item.visible || group.category !== 'Providers' ? item.control : null}
                   </SettingItem>
                 ))}
               </div>

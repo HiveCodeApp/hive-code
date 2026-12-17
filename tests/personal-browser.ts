@@ -1,3 +1,4 @@
+import { shot as hostShot } from './owner-browser.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -46,6 +47,7 @@ try {
   const thread = {
     id: randomUUID(),
     title: 'Local check',
+    permission: 'edits',
     provider: account.provider,
     accountId: account.id,
     model: standard,
@@ -156,7 +158,7 @@ try {
   const preferences = group('Task preferences');
   const message = page.getByRole('textbox', { name: 'Message', exact: true });
   const context = combo('Project context for this chat');
-  const ask = page.locator('.composer').getByRole('button', { name: 'Ask', exact: true });
+  const newMode = combo('New thread mode');
   const shot = async (name: string, area?: Locator) => {
     if (area) assert.ok(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), name);
     if (shots)
@@ -184,6 +186,14 @@ try {
   await context.waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem('hive.defaultModel')), null);
   await button('Settings').click();
+  await button('Threads').click();
+  const defaultMode = combo('Default mode');
+  await defaultMode.waitFor();
+  await hostShot(page, 'settings-threads');
+  await defaultMode.click();
+  await hostShot(page, 'settings-modes');
+  await page.keyboard.press('Escape');
+  await button('General').click();
   await search.fill('saved specialists');
   const name = 'Release steward';
   const instructions = 'Check compatibility before proposing changes.';
@@ -292,12 +302,34 @@ try {
   assert.deepEqual(commands, []);
   await page.locator('.model-trigger').filter({ hasText: 'Sol 6.2' }).waitFor();
   await shot('suggestion');
+  await chooseOption(newMode, 'edits');
   // On reload keep the actual suggested model, even if automatic selection
   // would otherwise revert to the provider default during catalogue loading.
   await page.reload();
   await page.locator('.model-trigger').filter({ hasText: 'Sol 6.2' }).waitFor();
   assert.equal(await message.inputValue(), 'Typed high five Hive launch handoff');
+  await newMode.getByText('Auto-accept edits').waitFor();
   const automatic = await send();
+  assert.equal(automatic.permission, 'edits');
+  assert.ok(await newMode.isHidden());
+  const threadMode = combo('Thread mode');
+  await threadMode.getByText('Auto-accept edits').waitFor();
+  await threadMode.click();
+  await page.getByRole('option', { name: /Full access/ }).waitFor();
+  await hostShot(page, 'thread-mode');
+  const failure = 'The thread changed. Try again.';
+  await page.route(
+    origin + '/api/permission',
+    async (route) => {
+      assert.deepEqual(route.request().postDataJSON(), { mode: 'full', thread: thread.id });
+      await route.fulfill({ status: 409, json: failure });
+    },
+    { times: 1 },
+  );
+  await page.getByRole('option', { name: /Full access/ }).click();
+  await page.locator('.chat-notice [role=alert]').filter({ hasText: failure }).waitFor();
+  await threadMode.getByText('Auto-accept edits').waitFor();
+  await button('Dismiss').click();
   assert.equal(automatic.model, suggested);
   assert.equal(automatic.prompt, 'Typed high five Hive launch handoff');
   assert.equal(automatic.profile, undefined);
@@ -373,15 +405,16 @@ try {
 
   await button('New thread').click();
   await context.waitFor();
-  assert.ok(await ask.isHidden());
+  assert.ok(await newMode.isEnabled());
   await context.click();
   await page.getByRole('option', { name: /Release steward/ }).click();
-  await ask.waitFor();
-  assert.equal(await ask.isDisabled(), true);
+  await newMode.getByText('Supervised').waitFor();
+  assert.equal(await newMode.isDisabled(), true);
   await message.fill('Review this launch handoff');
   assert.equal(await button('Use provider default').isVisible(), false);
   await shot('selected');
   const chosen = await send();
+  assert.equal(chosen.permission, 'ask');
   assert.deepEqual(chosen.profile, { id: saved.id, revision: saved.revision });
   assert.equal(chosen.model, undefined);
   assert.deepEqual(commands, ['create', 'create', 'create']);

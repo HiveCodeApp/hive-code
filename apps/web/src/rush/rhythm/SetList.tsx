@@ -14,6 +14,7 @@ import {
 import { RuntimeText } from '../../RuntimeCheck';
 import { Sleeve } from './Art';
 import { AgentTask } from './AgentTask';
+import type { DraftVideo } from './task';
 import { VideoEditor } from './VideoEditor';
 import {
   chart,
@@ -39,13 +40,14 @@ type Props = {
   play: () => void;
   preview?: Song;
   listen: (song?: Song) => void;
-  draftVideo?: (url: string) => void;
+  draftVideo?: DraftVideo;
 };
 type Page = 'list' | 'agent' | 'editor';
 
 export function SetList({ run, active, volume, start, update, play, preview, listen, draftVideo }: Props) {
   const [local, switchTab] = useState(run.song.id === 'video');
   const [videos, setVideos] = useState<VideoSong[]>([]);
+  const [revision, refresh] = useState(0);
   const [page, open] = useState<Page>('list');
   const [editor, setEditor] = useState<{ song: VideoSong; id: string }>();
   const editing = editor?.song;
@@ -59,12 +61,28 @@ export function SetList({ run, active, volume, start, update, play, preview, lis
   const temporary = 'hiveArcade' in window;
 
   useEffect(() => {
+    const imported = () => refresh((value) => value + 1);
+    window.addEventListener('hive-rhythm-import', imported);
+    return () => window.removeEventListener('hive-rhythm-import', imported);
+  }, []);
+
+  useEffect(() => {
     if (!local || !active || page !== 'list') return;
     let ignore = false;
     savedVideos().then(
       (list) => {
-        if (ignore) return;
-        setVideos(list);
+        if (ignore || run.phase !== 'menu') return;
+        // Append incoming songs without moving the tracks being browsed.
+        setVideos((previous) => {
+          const byKey = new Map(list.map((track) => [track.key, track]));
+          const ordered: VideoSong[] = [];
+          for (const { key } of previous) {
+            const item = byKey.get(key);
+            if (item) ordered.push(item);
+            byKey.delete(key);
+          }
+          return ordered.concat([...byKey.values()]);
+        });
         const current = list.find((item) => item.key === trackKey(run.song)) ?? list[0];
         if (current || run.song.id === 'video') {
           run.select(current ?? originals.current, run.level);
@@ -78,7 +96,7 @@ export function SetList({ run, active, volume, start, update, play, preview, lis
     return () => {
       ignore = true;
     };
-  }, [local, active, page, run, update]);
+  }, [local, active, page, run, update, revision]);
 
   useLayoutEffect(() => {
     if (page !== 'list') {
@@ -126,7 +144,7 @@ export function SetList({ run, active, volume, start, update, play, preview, lis
       return fail('Choose one MP4 or WebM up to 250 MiB and an optional JSON map.');
     try {
       const map = json && (await readMap(json));
-      const title = video.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'My video';
+      const title = map?.title || video.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'My video';
       edit({
         id: 'video',
         key: crypto.randomUUID(),

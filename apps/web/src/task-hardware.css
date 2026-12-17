@@ -37,17 +37,10 @@ button.task-hardware {
   border-bottom: 1px solid var(--line);
   margin-bottom: 14px;
 }
-.hardware-detail section div,
-.hardware-detail section > div > span {
+.hardware-detail section div {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.hardware-detail section > div > span {
-  font-size: 12px;
-  margin-left: auto;
-  color: var(--accent-text);
-  flex: none;
 }
 /* Keep the phone toolbar on one line without shrinking the model picker. */
 @container composer (width < 560px) {
@@ -68,127 +61,5 @@ button.task-hardware {
   }
   .composer:has(.tools .task-hardware) :is(.message-field, .attachment-tray) {
     width: calc(100% - 74px);
-  }
-}
-
-.machine-panel .paired-task {
-  margin: 16px 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.machine-panel .paired-task summary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-}
-.paired-task[open] summary {
-  margin-bottom: 10px;
-}
-.paired-task label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-  margin: 8px 0;
-}
-.paired-task .dropdown {
-  min-width: 0;
-  max-width: 58%;
-  border: 1px solid var(--line);
-  padding: 6px;
-  border-radius: 7px;
-}
-.paired-task button:not(.dropdown),
-.hardware-detail .peer-send {
-  margin-top: 10px;
-  padding: 7px 11px;
-  border-radius: 8px;
-  font-size: 13px;
-}
-.paired-task small {
-  display: block;
-  margin-top: 10px;
-}
-.paired-task p,
-.hardware-detail [role='alert'] {
-  overflow-wrap: anywhere;
-}
-.paired-task [role='alert'],
-.hardware-detail [role='alert'] {
-  color: var(--accent-text);
-}
-
-.hardware-detail small.duration-line {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.hardware-detail small.duration-line,
-.route-slot {
-  display: grid;
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-.hardware-detail small.duration-line[inert],
-.route-slot[inert] {
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-}
-.duration-line > span,
-.route-slot > div {
-  min-height: 0;
-  overflow: hidden;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .duration-line,
-  .route-slot {
-    transition:
-      grid-template-rows 340ms cubic-bezier(0.22, 0.75, 0.25, 1),
-      opacity 340ms cubic-bezier(0.22, 0.75, 0.25, 1),
-      visibility 340ms;
-  }
-}
-
-.route-preview {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-.route-preview {
-  color: var(--muted);
-  padding: 4px 5px;
-  justify-content: space-between;
-  overflow-wrap: anywhere;
-}
-.route-preview strong {
-  color: var(--accent-text);
-}
-.route-preview button {
-  flex-shrink: 0;
-  font-weight: 500;
-  padding: 5px 8px;
-  border: 1px solid var(--line);
-}
-
-.route-preview small {
-  display: block;
-  margin-top: 2px;
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-.fit-badge[inert] {
-  opacity: 0;
-  visibility: hidden;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .fit-badge {
-    transition:
-      opacity 180ms ease,
-      visibility 180ms;
   }
 }

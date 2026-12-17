@@ -82,9 +82,11 @@ export function ReadAloud({ text, id, disabled }: { text: string; id: string; di
     };
     setStatus('idle');
     window.addEventListener('pagehide', stop);
+    window.addEventListener('hive-backgrounding', stop);
     document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('pagehide', stop);
+      window.removeEventListener('hive-backgrounding', stop);
       document.removeEventListener('visibilitychange', hide);
       stop();
     };

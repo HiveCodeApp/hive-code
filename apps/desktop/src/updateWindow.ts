@@ -1,3 +1,4 @@
+import { captionWidth, captionHeight } from './caption.ts';
 import { z } from 'zod';
 import { loadingArt } from '../../shared/updateArt.ts';
 
@@ -33,6 +34,7 @@ export function updatePage(dark: boolean) {
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
     <style>
       body { margin:0; height:100vh; display:grid; place-items:center; background:${dark ? '#151619' : '#fffefa'}; }
+      body::before { content:''; position:fixed; inset:0 ${captionWidth}px auto 0; height:${captionHeight}px; app-region:drag; }
       svg { width:min(340px,100%); }
       @media (prefers-reduced-motion:reduce) { .bee { display:none } }
     </style></head>

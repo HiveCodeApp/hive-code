@@ -21,7 +21,7 @@ Run the scoped checks with `pnpm exec tsx --test --test-concurrency=2 tests/work
 
 ## API-only package
 
-Use this build for an unattended host running existing schedules or serving a pre-paired native companion. On your development machine, run `pnpm install --frozen-lockfile`, then `pnpm package:host`. Copy only the private `release/Hive-host` directory to the target. It contains the bundled service, third-party notices and a component inventory. No checkout, package install, client assets or desktop runtime are needed there.
+Use this build for an unattended host running existing schedules or serving a pre-paired native companion. On your development machine, run `pnpm install --frozen-lockfile`, then `pnpm package:host`. Copy the entire `release/Hive-host` directory to the target. Keep the service, Hive license, third-party notices and component inventory together. No checkout, package install, client assets or desktop runtime are needed there.
 
 Run `node host.mjs` from that directory with the same [Node version, project and home settings](../README.md) as the regular service. Install any provider tools you use separately. Keep the service on loopback. The owner API still requires the private access key, and companion requests still require pairing. Stop with Ctrl+C.
 
@@ -48,13 +48,13 @@ All sizes are bytes. CPU and memory figures include other applications on the ma
 
 `hostReport(cwd)` is the slower, read-only report for the CLI. It takes two samples 250 ms apart for a real CPU figure, then adds the cgroup v2 state, battery, `nvidia-smi` and FFmpeg probes (3 s cap each, no shell), and a list of what this host cannot measure. It writes nothing and changes no configuration.
 
-The service refreshes load every three seconds. Slower device discovery runs at startup and on request. On Windows this uses PowerShell and CIM with a 7.5 second timeout. NVIDIA tools can supply dedicated memory. Missing values remain unknown. On Linux, PCI addresses can reconcile adapter names across discovery tools and stay local. Separate samplers check GPU load roughly every 12 seconds and power every 30 seconds. Load expires after 20 seconds and charge readings after 75 seconds. Electron supplies current power and idle state at admission. A configured idle rule withholds offers without this signal. Idle duration and exact charge stay on the computer. Network throughput and per-device I/O remain outside this sample.
+The service refreshes load every three seconds. Slower device discovery runs at startup and on request. On Windows this uses PowerShell and CIM with a 7.5 second timeout. NVIDIA tools can supply dedicated memory. Missing values remain unknown. On Linux, PCI addresses can reconcile adapter names across discovery tools and stay local. Separate samplers check GPU load roughly every 12 seconds and power every 30 seconds. Load expires after 20 seconds and charge readings after 75 seconds. Electron supplies current power state. Exact charge stays on the computer. Network throughput and per-device I/O remain outside this sample.
 
 In Machine activity, **Test H.264 encoding** checks an idle machine with FFmpeg. A listed encoder must finish twelve generated frames for Hive to report success. This result establishes local codec support only. It does not predict render speed or authorize remote work.
 
 ## Admission
 
-`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process.
+`admission(sample, active, limit, policy?, now?)` returns the reason a new job must wait, or `null`. It only declines new work. It never stops or signals a process. Your own turns skip it and start at once. It decides whether this machine runs a hardware check, starts a benchmark or searches for a project.
 
 Checks run in this order: job limit, sample age, memory headroom, memory stalls, disk headroom, I/O stalls, CPU.
 
@@ -70,19 +70,11 @@ Checks run in this order: job limit, sample age, memory headroom, memory stalls,
 
 `AdmissionGate` adds memory. After any pressure block it stays closed until it has seen three distinct clear samples spanning 15 s (both configurable), and a relapse restarts the count. Reaching the job limit is not pressure and needs no recovery. Feed it every sample, even when nothing is queued, so it can observe recovery.
 
-At or above the CPU ceiling, **Start anyway** lets the selected message run despite the load. This can slow other work. During recovery the button skips the remaining wait. A click during recovery still respects a new CPU spike. Both overrides apply to one local dispatch attempt and leave the machine’s recovery window intact for other work. Stale or unavailable readings, memory and disk pressure, stalls, hardware requirements and slot limits still block the attempt. Blocked messages keep their priority and retry normally.
+## Turns
 
-## Heavy tasks
+Hive starts every local turn as soon as it is sent. It sets no limit on simultaneous or demanding turns and doesn't wait for CPU, memory or disk to recover. A turn queues only for a connected account, another thread writing the same folder, a GPU the task requires, a hardware check in progress or an update. Hive reserves one GPU turn at a time. A team message requesting builds, tests or GPU work queues separately for each writable recipient.
 
-Under **Settings → Machines → Heavy tasks**, choose **Auto** or use **−** and **+** to set how many demanding turns can run together. Hive saves the choice on this machine. A smaller limit applies to future starts and leaves current work alone. Return to **Auto** to clear a manual override.
-
-Auto budgets one task per four logical processors and per 8 GiB of installed memory. It takes the smaller whole number, with at least one slot, and leaves one simultaneous turn for other work when possible. For example, 12 logical processors, 32 GiB and eight simultaneous turns yield three heavy slots. A manual setting can use the full simultaneous turn limit. Both modes require 1 GiB of available memory per active or proposed heavy turn beyond the usual protected headroom. This margin covers possible growth between samples. A pressure gate or unavailable hardware can still delay work.
-
-The service checks live requests, Swarm focus labels and lead assignments for builds, test runs, simulations, graphics, training and similar tasks. GPU assignments always count and still share one GPU slot. A generated brief can increase the cost estimate without changing the user’s device selection. A team message requesting heavy work queues separately for each writable recipient. A read-only summary of independent worktrees requires only an ordinary turn.
-
-Waiting leads and queued tasks hold no execution slot. A running task retains its slot through approvals and cancellation until the adapter returns. A paired worker uses the same checks and refuses a task that cannot start immediately. The sender holds no local execution slot. **Start now** and **Zerg** change ordering only.
-
-These estimates use the request text. They can miss tool calls a model decides to make later or count a simple task as expensive. They cover Hive-managed turns in the active service. Other applications and provider-native agents affect the host measurements.
+`HIVE_LIMIT` and the saved limit cap how many running turns this machine allows before admission declines hardware checks, benchmarks and project search.
 
 Limits are advisory. Nothing here enforces a memory or CPU cap on a running job. `hostReport` shows whether cgroup v2 is present and looks delegated, but creating bounded groups is untested, so jobs that need hard isolation should be declined.
 

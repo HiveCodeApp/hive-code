@@ -10,6 +10,7 @@ import { basicInventory } from '../packages/worker/src/inventory.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { bundledExtensions } from '../packages/extensions/src/bundled.ts';
 import { startPairs } from '../packages/extensions/src/pairs.ts';
+import { arcadeGames } from '../packages/extensions/src/games.ts';
 import { parseManifest } from '../packages/extensions/src/manifest.ts';
 import { signManifest } from '../packages/extensions/src/verification.ts';
 import type { Snapshot } from '../packages/contracts/src/index.ts';
@@ -140,7 +141,11 @@ try {
   const icons = await settings
     .locator('.plug-summary [data-art]')
     .evaluateAll((items) => items.map((item) => getComputedStyle(item).backgroundImage));
-  assert.equal(new Set(icons).size, 11, 'all built-in games, including Pulse Pairs, have distinct icons');
+  assert.equal(
+    new Set(icons).size,
+    arcadeGames.length + 1,
+    'all built-in games, including Pulse Pairs, have distinct icons',
+  );
   assert.ok(icons.every((icon) => icon.startsWith('url(')));
   await page.waitForTimeout(300);
   await shot(page, 'library');
@@ -185,8 +190,11 @@ try {
   assert.equal(await board.locator('button').count(), 12);
   await shot(page, 'game');
   await click('Expand game');
-  await click('Fullscreen');
+  await button(arcade, 'Fit to window').waitFor();
+  assert.equal(await button(arcade, 'Fullscreen').count(), 0);
+  await page.keyboard.press('F11');
   await button(arcade, 'Exit fullscreen').waitFor();
+  assert.equal(await button(arcade, 'Fit to window').count(), 0);
   assert.ok(await page.evaluate(() => document.fullscreenElement === document.documentElement));
   await click('Exit fullscreen');
   await click('Fit to window');

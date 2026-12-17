@@ -163,6 +163,10 @@ try {
     await button('Usage').click();
 
     const tab = (name: string) => dialog.getByRole('tab', { name, exact: true });
+    // Limits open first. The token history is one tab away.
+    await tab('Limits').and(page.locator('[aria-selected=true]')).waitFor();
+    assert.deepEqual(await dialog.getByRole('tab').allTextContents(), ['Limits', 'Tokens']);
+    await tab('Tokens').click();
     const refresh = button('Refresh all accounts');
     async function captureTransition(name: string, selector: string, trigger: () => Promise<void>) {
       await dialog.evaluate((el, selector) => {
@@ -192,6 +196,8 @@ try {
     async function switchTabs() {
       const frames = await dialog.evaluate(async (dialog) => {
         const tabs = dialog.querySelectorAll<HTMLButtonElement>('[role=tab]');
+        // Start from the selected tab and alternate, ending where it began.
+        const first = [...tabs].findIndex((t) => t.getAttribute('aria-selected') === 'true');
         const active = dialog.querySelector<HTMLElement>('[role=tabpanel][aria-hidden=false]')!;
         const frames = [];
         const controls = [
@@ -207,7 +213,7 @@ try {
           await new Promise(requestAnimationFrame);
           const elapsed = performance.now() - start;
           if (frames.length && elapsed >= times[step]) {
-            tabs[++step % 2].click();
+            tabs[(first + ++step) % 2].click();
             await Promise.resolve();
             // Sample the midpoint even when a busy worker skips several animation frames.
             for (const a of active.getAnimations()) {
@@ -249,7 +255,9 @@ try {
     const baseline = reads;
     project[0].windows = [{ ...weekly, updatedAt: now + 1, usedPercent: 8 }];
     await resume();
-    await page.locator('.usage-button[data-tip*="8% used"]').waitFor();
+    await page
+      .locator('.usage-button[data-tip="Usage"] .mini-limit span[style*="width: 8%"]')
+      .waitFor({ state: 'attached' });
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
@@ -530,6 +538,7 @@ try {
     await dialog.getByText(/Partial totals/).waitFor();
     await capture('mobile-initial');
     await switchTabs();
+    await tab('Tokens').click();
     await total.waitFor();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await button('30 days').click();
@@ -550,6 +559,8 @@ try {
     source = 'error';
     await button('Usage').click();
     await dialog.getByText(/This project only/).waitFor();
+    await tab('Tokens').click();
+    await total.waitFor();
     assert.equal(await total.innerText(), '90M');
     assert.deepEqual(errors, []);
   } finally {

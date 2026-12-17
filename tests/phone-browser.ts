@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
+import { phoneScreenshotLabels, phoneTransition } from './phone-transition.ts';
 import { phoneAction } from '../packages/contracts/src/phone.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 
@@ -41,6 +42,7 @@ try {
   let phone = await device.newPage();
   const issues: string[] = [];
   for (const page of [owner, phone]) {
+    await phoneScreenshotLabels(page);
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => issues.push(error.message));
   }
@@ -82,49 +84,11 @@ try {
   await start.waitFor();
   await screen('threads');
 
-  // Freeze the transition at its midpoint before capturing it. A wall-clock
-  // delay can miss the whole animation when the shared host is under load.
-  await phone.emulateMedia({ reducedMotion: 'no-preference' });
-  await phone.evaluate(() => {
-    const controller = new AbortController();
-    document.addEventListener(
-      'animationstart',
-      (event) => {
-        if (!event.pseudoElement.startsWith('::view-transition-')) return;
-        controller.abort();
-        for (const animation of document.getAnimations()) {
-          const effect = animation.effect;
-          if (!(effect instanceof KeyframeEffect) || !effect.pseudoElement?.startsWith('::view-transition-'))
-            continue;
-          const { delay = 0, duration } = effect.getTiming();
-          animation.pause();
-          animation.currentTime = delay + Number(duration) / 2;
-        }
-      },
-      { signal: controller.signal },
-    );
-  });
-  await start.tap();
-  await phone.waitForFunction(() => document.getAnimations().some((a) => a.playState === 'paused'));
-  await screen('intermediate');
-  const opacities = await phone.evaluate(() => {
-    const samples: number[] = [];
-    for (const animation of document.getAnimations()) {
-      if (animation.playState !== 'paused') continue;
-      const effect = animation.effect;
-      if (effect instanceof KeyframeEffect && effect.pseudoElement) {
-        samples.push(Number(getComputedStyle(document.documentElement, effect.pseudoElement).opacity));
-      }
-      animation.play();
-    }
-    return samples;
-  });
-  assert.ok(
-    opacities.some((value) => value > 0 && value < 1),
-    'Expected a partial crossfade',
+  await phoneTransition(
+    phone,
+    () => start.tap(),
+    () => screen('intermediate'),
   );
-  await phone.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
-  await phone.emulateMedia({ reducedMotion: 'reduce' });
   const motion = await phone.evaluateHandle(() => {
     const events: string[] = [];
     document.addEventListener('animationstart', (event) => {

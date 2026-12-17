@@ -197,11 +197,6 @@ export class ArcadeSound {
     this.note(2 * hz, 0.095, 0.17, 0.036);
   }
 
-  spring() {
-    this.note(195, 0, 0.08, 0.15, 58);
-    this.note(470, 0.015, 0.09, 0.06, 1130);
-  }
-
   // The fox plays a pentatonic phrase at the player's pace. A glassy tap
   // on reinforced ice replaces the little descending splash.
   floeStep(layer: number, thick: boolean) {
@@ -284,29 +279,6 @@ export class ArcadeSound {
     if (beat % 4 === 2) this.note(bass * 1.5, 0, 0.17, 0.025);
     if (beat % 8 === 3 || beat % 8 === 5 || (chapter && beat % 8 === 6))
       this.note(bass * [3, 4, 2.5, 3, 5, 4, 6, 3][beat % 8], 0, 0.16, 0.017);
-  }
-
-  midwayImpact(round: number, streak: number, bonus: boolean) {
-    if (!streak) {
-      this.note(235, 0, 0.11, 0.08, 104);
-      return;
-    }
-    // A rubber pop, a wooden clack, or a bright pair of glassy ring tones.
-    if (round === 0) this.note(1450, 0, 0.09, 0.16, 135);
-    if (round === 1) {
-      this.note(440, 0, 0.07, 0.18, 80);
-      this.note(820, 0.035, 0.08, 0.11, 240);
-    }
-    if (round === 2) {
-      this.note(1470, 0, 0.28, 0.095);
-      this.note(1760, 0.035, 0.32, 0.075);
-    }
-    const pitch = [523, 659, 784, 1047, 1175, 1319, 1568, 2093][Math.min(streak, 8) - 1];
-    this.note(pitch, 0.02, 0.23, 0.12);
-    if (bonus) {
-      this.note(pitch * 1.25, 0.075, 0.28, 0.11);
-      this.note(pitch * 1.5, 0.135, 0.32, 0.1);
-    }
   }
 
   lockAmbience() {

@@ -517,3 +517,112 @@ nav .provider-icon {
       box-shadow 180ms ease;
   }
 }
+
+.rename-account {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.rename-account label {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.rename-account input {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  height: 40px;
+}
+.rename-account button {
+  height: 40px;
+  padding-inline: 16px;
+}
+.settings-card:has(.provider-settings) {
+  background: transparent;
+  border: 0;
+}
+.settings-item:has(> .provider-settings) {
+  padding: 0;
+}
+.provider-settings {
+  width: 100%;
+  container-type: inline-size;
+}
+.connect-row.add-provider {
+  justify-content: center;
+  gap: 8px;
+}
+.provider-settings .previous {
+  margin: 0;
+}
+.provider-settings .previous + h3 {
+  margin-top: 12px;
+}
+.provider-settings .connect-row,
+.provider-settings .profile-summary {
+  gap: 12px;
+  background: color-mix(in srgb, var(--surface) 83%, var(--inset));
+  border-color: var(--line);
+  font-size: 14px;
+  padding: 15px 18px;
+}
+.provider-settings .connect-row:hover {
+  background: var(--inset);
+  border-color: var(--graph);
+}
+.provider-settings .connect-row .provider-icon {
+  height: 22px;
+  width: 22px;
+}
+.provider-settings .manage-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.provider-settings .add-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 212px), 1fr));
+  gap: 10px;
+}
+.provider-settings .add-providers button {
+  margin: 0;
+}
+.provider-settings p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.provider-settings .subtle {
+  color: inherit;
+}
+@container (width < 400px) {
+  .provider-settings .manage-label {
+    display: none;
+  }
+  .provider-settings .connect-row {
+    padding: 12px;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .account-body button {
+    transition:
+      opacity 160ms ease-out,
+      color 160ms ease-out,
+      background-color 160ms ease-out,
+      border-color 160ms ease-out;
+  }
+  ::view-transition-group(.account-panel) {
+    animation-duration: 180ms;
+    animation-timing-function: ease-out;
+  }
+  ::view-transition-old(.account-panel),
+  ::view-transition-new(.account-panel) {
+    object-fit: none;
+    object-position: top left;
+    height: 100%;
+    overflow: clip;
+    animation-duration: 180ms;
+  }
+}

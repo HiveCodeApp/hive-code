@@ -29,7 +29,7 @@ A moved chat keeps its full visible history. Its next turn starts a fresh sessio
 
 The last project reopens on launch. If its folder is missing, Hive falls back to scratch. Changing projects unloads the previous project and its schedules. By default, closing the window quits Hive. It asks before interrupting active work or an open terminal.
 
-Hive runs up to eight independent turns at once by default. Click your computer in the sidebar to open **Machine activity**. Choose **Simultaneous turns** to set a limit from 1 to 32. Hive remembers the setting across projects. If you set `HIVE_LIMIT` before launch, it overrides this control. Running turns finish even if you lower the limit.
+Every message you send starts right away, however many turns are already running and however busy the computer is. Click your computer in the sidebar to open **Machine activity** and see what is running.
 
 In a Git project each new thread starts in its [own worktree](coordination.md), so threads do not overwrite each other. Threads you move to the project folder share its files. Turn off **Run threads together in the same folder** to let only one of those write at a time. Each new Codex or Claude scratch thread works in its own folder under `%LOCALAPPDATA%\Hive\state\scratch\<thread-id>`. Older scratch threads keep their original shared folder. Follow-ups wait for the current turn in that thread and reuse its files.
 
@@ -37,19 +37,21 @@ Look in the upper-left corner of the chat for errors, draft warnings and queue u
 
 When you return to the window, Hive briefly pauses commands while it refreshes the conversation. If the connection stays down, you can keep typing while Hive reconnects. Closing the warning leaves commands paused until Hive has a fresh copy of the conversation.
 
-When a thread is queued, choose **Start now** to check immediately and give the first message priority. When CPU usage is high, **Start anyway** runs that message despite the load. Other work may slow down. Once the load drops, the clock shows recovery progress and the same button skips the remaining wait. If no slot is free or another requirement is unmet, Hive shows the reason and tries again automatically. Running turns keep their slots.
+A thread queues only when something must finish first: a connected account, another thread writing the same folder, a GPU the task requires, a hardware check or an update. The upper-left corner shows the reason, and Hive starts the message as soon as it clears.
 
 Hive opens in dark mode. Use the sun or moon in the top bar or open **Settings → Theme** to switch modes. Under **Chat text**, choose a font and adjust its size with **−** and **+**. The preview updates as you go. Hive remembers your choices on this device. **Reset** restores Inter at 14 px without changing the color mode.
 
-Drag an empty part of the top bar to move the window. The minimize, maximize and close buttons use the native Windows controls.
+Drag an empty part of the top bar to move the window, or double-click it to maximize or restore Hive. The buttons in the upper-right corner stay available while a dialog is open. On Windows 11, press **Windows + Z** to open Snap layouts.
 
 ## Terminal
 
 Click the terminal icon in the top bar or press **Ctrl + backtick**. The bottom panel runs Windows PowerShell in the **project folder**. Switching threads keeps that same session, even if the thread works in a separate Git worktree. In scratch, the shell starts in the shared scratch folder. Check the prompt before editing. Commands you type run with your Windows permissions, independently of agent Auto or Ask settings.
 
+Click an HTTP or HTTPS address in the terminal to choose **Open in Hive** or **Default browser**. **Ctrl + click** opens it in a panel on the right. **Ctrl + Shift + click** opens it in your default browser. Close the browser panel with its **×** or hide the terminal. For remote shells, `localhost` refers to the computer running Hive Desktop.
+
 Use the down arrow or the shortcut to hide the panel without ending the session. A dot on the icon means a hidden session is still running. Use the trash button or type `exit` to end it. The panel asks before pasting text containing line breaks or control characters. Hive keeps up to 3,000 lines of scrollback in memory. PowerShell and tools you run can maintain their own history.
 
-ChatGPT, Claude and GitHub sign-in use a separate terminal in this panel. Finish or end the current sign-in before starting another one. A successful login closes its panel automatically. Reopen the project terminal with the same shortcut. Browser authentication can still open a browser tab. Chat, the local web client and paired devices have no terminal input or output API.
+ChatGPT, Claude and GitHub sign-in use a separate terminal in this panel. Finish or end the current sign-in before starting another one. A successful login closes its panel automatically. Reopen the project terminal with the same shortcut. Browser authentication can still open a browser tab. Chat, the local web client and paired phones have no terminal input or output API.
 
 An update waits for terminal sessions to end before restarting. Project changes and quitting stop them after the leave prompt. Hive does not restore interactive shell processes after quitting.
 
@@ -63,11 +65,32 @@ In **Settings → General → Desktop**, turn on **Keep Hive running when closed
 
 After refreshing the workspace, open the conversation marked **Editing**. A new chat has its own Editing entry. Hive keeps separate message drafts for each thread and its team. Select team recipients again. If settings or permissions changed, check the destination before choosing **Review complete**. Reattach files and check the text before sending. A recovered new chat stays on this computer until you choose a worker again.
 
-When a reply to Send goes missing, Hive checks the host for a receipt. A confirmed message can reopen its existing thread. An unconfirmed draft stays in the editor. Check the thread before trying the same message again. If a paired send was interrupted, check both computers. Clearing the draft starts a new message. If 64 messages are still unconfirmed, check the threads and resolve a draft before sending a new one. Stop and approval controls remain available.
+When a reply to Send goes missing, Hive checks the host for a receipt. A confirmed message can reopen its existing thread. An unconfirmed draft stays in the editor. Check the thread before trying the same message again. If a send to another computer was interrupted, check both computers. Clearing the draft starts a new message. If 64 messages are still unconfirmed, check the threads and resolve a draft before sending a new one. Stop and approval controls remain available.
 
-Recovery uses encrypted storage in the current tab and a key held by the running project service. It covers a page reload or an unlock in that tab. Closing the tab, quitting Hive, switching projects or restarting the host can discard drafts. The latest keystrokes can be lost if a reload interrupts a save. File contents and recorded audio are excluded. If storage is unavailable, keep the tab open until you send or copy your work.
+Hive encrypts draft text in the current tab with a key held by the running service. This covers a reload or an unlock in that tab while the service is still running. A reload during a save can lose the latest keystrokes. Recovery excludes file contents and recorded audio. If storage is unavailable, keep the tab open until you send or copy your work.
+
+If the service restarts, **leave the original browser tab open**. Unlock the same project at the same address with the original access key. On **Hive restarted**, copy the text still in memory before choosing **Reopen workspace**. Reopening discards those drafts. Hive never submits them for you. Check for existing messages and reattach any files before sending.
+
+**Workspace changed** keeps the text hidden. Reconnect to the original project, choose **Check again** and unlock it. Closing or reloading the tab after a restart can lose the remaining text.
 
 Quitting or switching projects warns about unsent messages. Hiding the app in the tray keeps the workspace open. A downloaded update waits while you have unsent messages, a send in progress or active dictation.
+
+## Check workspace health
+
+Open **Settings → General → About → Workspace health**. Check running and queued work, sleeping threads, schedules, pending decisions, account status and anything holding up a restart. Offline information can be out of date.
+
+Under **Unsent drafts**, select a draft to return to its editor or copy the text if the thread is unavailable. A missing or retired thread can leave a draft behind. Move it to an empty **New thread** and review the destination before sending. Check team and worker drafts before moving a thread to another project.
+
+**Copy diagnostics** puts a short report on the clipboard. It includes counts, build and connection status, update state and machine readings. It excludes draft text, thread titles, paths, account identifiers, files and logs. Hive uploads nothing.
+
+### If Hive cannot save changes
+
+Hive stops starting work in this project and asks running agents to stop. A tool or an agent on another computer may already have made changes.
+
+1. Copy unsent text and keep the original attachments. Check the free space and write permissions for the project and Hive state folders.
+2. Quit Hive fully from the tray, or stop the browser service. Keep the database and its companion files together. If a move was interrupted, preserve **both** project databases. Hive checks the copied history, team and attachments before removing the original.
+3. Correct the storage problem before reopening. Saved queued work can start again. If Hive still cannot verify a move, preserve both copies and get help before changing either one.
+4. Inspect the thread, changed files and any other computer that ran an agent before retrying an interrupted turn. Pending approvals expire. Waking a failed turn brings it back for review.
 
 ## Attach files
 
@@ -75,23 +98,34 @@ Place the cursor in **Message** and press **Ctrl+V**, click the paperclip or dro
 
 Hive sends PNG, JPEG and WebP images as image inputs in message order. It inserts UTF-8 text files inline up to a shared 128 KiB budget. Other files get a temporary local path at the reference for the provider to inspect during that turn. Model support, file limits and tool permissions vary. The local demo displays attachments without interpreting them.
 
-You can attach up to eight nonempty files totaling 12 MB per message. Follow-ups with files wait for the next turn. Paired-computer handoff and live steering accept text only. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
+You can attach up to eight nonempty files totaling 12 MB per message. Queued follow-ups keep their files when you steer them. Swarm agents receive the task attachments. Sent files are stored in the local project database and backups. After the first attachment, use a version of Hive with attachment support to reopen that project.
 
 ## Connect accounts
 
-1. Choose **ChatGPT** or **Claude** in the first-run screen. You can also try the local demo without an account. Hive remembers that choice. On later launches, the bees appear while Hive checks saved accounts, then your workspace opens. You can connect an account later in **Settings → Accounts & models → Accounts**. Install the corresponding official CLI if prompted and restart Hive.
+1. On the first screen, click **Add provider** and choose **ChatGPT** or **Claude**. You can also try the local demo without an account. Hive remembers that choice. On later launches, the bees appear while Hive checks saved accounts, then your workspace opens. You can connect an account later in **Settings → Providers**. Install the corresponding official CLI if prompted and restart Hive.
 2. For Claude, choose **Claude subscription** or **Anthropic Console**. Console charges your Console organization per token, separately from any subscription. Optionally name the profile, then click **Sign in**. Complete the provider’s login in the browser or terminal with your own account. If the built-in login fails, end it, choose **Show manual command** and run the displayed command in PowerShell.
-3. Check the email and any plan information the provider returns, then click **Use this account**. Repeat via **Settings → Accounts & models → Accounts** for another sign-in. Every profile has its own CLI directory. Your existing terminal login is separate. A profile keeps the email and billing type you confirmed. If a later sign-in differs, Hive stops using the profile. Some Console sign-ins give Claude Code no email. Hive can’t confirm whose account that is, so it won’t use it.
+3. Check the email and any plan information the provider returns, then click **Use this account**. Back in the account list, choose **Add provider** again to sign in to another account, even with the same provider. Choose **Continue to workspace** when you’re ready. Every profile has its own CLI directory. Your existing terminal login is separate. A profile keeps the email and billing type you confirmed. If a later sign-in differs, Hive stops using the profile. Some Console sign-ins give Claude Code no email. Hive can’t confirm whose account that is, so it won’t use it.
 4. Choose a model in the composer. Use the ChatGPT or Claude icon to switch lists, search across providers, or star frequent choices. Hive combines matching choices across connected accounts. Select the badge next to a model to view available accounts, email addresses and plans in the side panel. In a narrow window, use the back arrow or Escape to return to your filtered list. The button names the model with its version and the reasoning level it runs at, such as Fable 5.2 Extra High. Under the list, the **Reasoning** slider has a stop for each level the selected model accepts and marks the one it starts at. Drag it or use the arrow keys, and the level applies to this chat when you let go. Hive remembers your last level per model on this device for new chats, and an existing chat keeps its own. After a turn, the button shows the level the provider reports, which can differ if the provider declined your choice. The CLI supplies the list, but the provider makes the final entitlement decision. If it rejects a model, select another or switch accounts before retrying. A switched account starts a fresh provider session. The old history remains visible locally. Review queued work before switching.
 5. Use **Open project** to choose a trusted project. Install Git for Windows and choose a repository root for Git previews.
 
+Open **Settings → Providers** to see all saved accounts on this computer. Select a row to finish signing in, change the local **Account name** and choose **Save name**, or choose **Remove from Hive** and confirm with **Disconnect**. Renaming keeps the same sign-in, billing type and threads.
+
 Upgrading from the first build keeps your projects and threads. For a previous live thread, use **Select account** before continuing. Existing scheduled and queued work waits for a binding. Disconnecting removes the Hive link but leaves the CLI profile on disk. Keep the state folder private.
 
-Switch between **Auto** and **Ask** in **Settings → General → Permissions**. In **Ask** mode, you can also click **Ask** beside the model picker to return to **Auto**. Both controls change the current chat’s running turn and the default for future turns across projects on this machine. Other running chats keep their mode. Reviews stay read-only. The demo approval exercise always asks.
+Each thread runs in one of four modes:
 
-Turning on **Auto** rechecks pending workspace edits and eligible Claude commands. Codex uses the new reviewer for subsequent steps. A command it already sent to you still needs your decision. Changing modes keeps the turn’s original sandbox. Codex turns started in **Ask** use a read-only sandbox so writes require review. Turns started in **Auto** retain workspace write access if you switch to **Ask**.
+| Mode | What it does |
+| --- | --- |
+| **Supervised** | Asks before commands and file changes. |
+| **Auto-accept edits** | Approves file edits in the project and asks before anything else. |
+| **Auto** | Supported providers approve routine actions. Others still ask. |
+| **Full access** | Allows commands and edits without prompts. Claude runs commands without its sandbox. Codex runs the turn with no sandbox and no approvals. File tools still stay inside the project folder. |
 
-**Auto** is the default. It allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Ask** routes provider approval requests to you.
+Choose the mode new threads start in under **Settings → Threads → Default mode**. A new chat also shows the mode below the message box, next to **Runs on**, so you can pick one for that chat before sending. Once the chat starts it keeps its mode, even if you change the default later. To change a running chat, use the mode beside the model picker. That changes the chat from now on and, where the provider allows, its current turn. Other chats keep their mode. Reviews stay read-only. The demo approval exercise always asks.
+
+Moving to a mode that approves more rechecks pending workspace edits and eligible Claude commands. Codex uses the new reviewer for subsequent steps. A command it already sent to you still needs your decision. Changing modes keeps the turn’s original sandbox. Codex turns started in **Supervised** use a read-only sandbox so writes require review. Turns started in **Auto-accept edits** or **Auto** keep workspace write access if you switch to **Supervised**. A Codex turn started in **Full access** can't get a sandbox back, so a stricter mode starts with the next turn.
+
+**Auto** is the default for new threads. It allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Supervised** routes provider approval requests to you.
 
 Replies appear a paragraph at a time. Long passages and code arrive in smaller batches. Scroll up to pause automatic scrolling, then choose **Scroll to end** to follow the reply again.
 
@@ -101,7 +135,7 @@ Each identified subagent has one row in the turn. Its provider logo, name, elaps
 
 The timer stops when the provider reports completion. **Turn ended** means Hive received no final status. Older chats group anonymous activity by provider and request because they lack individual agent IDs. Hive can only show messages it recorded.
 
-Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Click **Steer** above that message to send it into the current turn when the provider supports live steering.
+Pending decisions appear above the composer. Expand **Decision needed** to inspect a request. Hive declines manual approval requests from nested agents and groups them with tool activity. If you send a follow-up while the agent is working, it waits in the queue. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above that message to send it to the running agent. If the agent is waiting for another thread, this ends the wait and runs your message first.
 
 ## Update from Hive
 
@@ -125,19 +159,31 @@ Hive supplies the original task and recent progress and asks the agent to check 
 
 During installation, a separate Hive window keeps the bees flying while the workspace restarts in the background. It stays open until the new workspace is visible. Hive checks startup with a disposable profile and restores the previous build if that check fails. Windows animation preferences control the bees. Queues, Swarm assignments and schedules continue from the saved state. A crash or forced close mid-turn still requires manual inspection. Older versions that wait for active turns must finish those turns to install this change.
 
+### If the workspace does not reopen
+
+If Windows blocks a rollback or the replacement window never opens, the update helper keeps the previous app archive in `resources/.hive-stage-…/previous.bin` under the affected installation. It contains app code. It cannot restore your chats, and the new version may already have upgraded the database.
+
+Close Hive completely, preserve the state folder and check free space. Extract the latest full ZIP from the [release page](https://github.com/HiveCodeApp/hive-code/releases/latest) into a fresh folder. Open Hive there and verify your chats and files before retrying any work. Keep the old installation until these checks pass.
+
 ## Continue after a usage limit
 
-Hive holds the affected turn until you choose **Resume**, set a wake time or switch accounts. [Sleep until reset](schedules.md#wait-for-a-usage-reset) offers a single retry when the affected profile has a usable reset time. For a standalone thread, **Switch to** lists other connected profiles, including those on the same provider. Confirming sends queued prompts to that profile in a fresh session using its default model. The existing chat stays visible in Hive. Scheduled runs on that thread also use its selected profile. Swarm participants and unfinished turns saved by the updater stay on their assigned accounts. No switch happens automatically.
+By default Hive holds the affected turn until you choose **Resume**, set a wake time or switch accounts. [Sleep until reset](schedules.md#wait-for-a-usage-reset) offers a single retry when the affected profile has a usable reset time. For a standalone thread, **Switch to** lists other connected profiles, including those on the same provider. Confirming sends queued prompts to that profile in a fresh session using its default model. The existing chat stays visible in Hive. Scheduled runs on that thread also use its selected profile. Swarm participants and unfinished turns saved by the updater stay on their assigned accounts.
+
+**Settings → Providers → Account drainage** is optional. Review the verified subscriptions on this computer, enable the setting and use the arrows to order them within each provider. Only use accounts you have permission to use for that project. A change to the list requires a fresh review. Console accounts with API billing are always excluded.
+
+For a new Normal chat with automatic account selection, the composer shows the subscription order. Choose **Keep selected account** to stay on one account. Hive can start with an available subscription or retry the initial request if a quota rejection arrives before a session, approval or work begins. A retry on another account starts fresh. Earlier messages, approvals and project notes stay with the first account. If all subscriptions are full, the request waits for your decision.
+
+Choosing an account or a saved model keeps that selection. Existing chats, restored drafts, phone requests, schedules, attachments, specialists and teams keep their assigned accounts. If Hive restarts during an automatic retry, review the queued request before resuming.
 
 If the first request is rejected before a session opens, retrying can include the same project notes only on the same profile with unchanged settings. The retry leaves a single copy of the user prompt in the thread. See the [overnight rehearsal](overnight.md) for the tested scenarios.
 
 ## Run a Swarm
 
-Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work in one checkout, Review for an independent check after work, or Persistent for repeated attempts. Expand the agent row to check accounts, models and focus before sharing a task. The moon in the thread header opens Sleep.
+Use the [chat mode picker](swarm.md) to select Swarm or Zerg for parallel work in one checkout, Review for an independent check after work, or Persistent for repeated attempts. Expand the agent row to check accounts, models and focus before sharing a task.
 
 ## Work on independent changes
 
-A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread is told [what the others are changing](coordination.md) and can wait for another thread to finish. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
+A new thread in a Git project starts from the current Git commit in a separate checkout. The main checkout keeps its uncommitted edits. Turn the worktree control beside the clock off to work in the project folder instead. Each thread sees [what the others are changing](coordination.md). Threads in separate checkouts can edit the same files in parallel. Use **Settings → Isolated workspaces** for paths, pins and cleanup. Open **Project changes → Compare workspaces** to see potential file overlaps. Choose **Review integration** to [combine up to three compatible workspaces](workspaces.md#review-integration) in a new local branch for testing before you merge. The first isolated thread upgrades the project database, which older builds cannot open. See [ownership, recovery and cleanup](workspaces.md).
 
 ## Play while agents work
 
@@ -163,17 +209,17 @@ Dollar values estimate the API equivalent in USD using [OpenAI](https://develope
 
 ## What Hive discovers
 
-When you type a request, select the [task hardware indicator](task-hardware.md) beside the composer controls. Compare the local computer with paired machines, check why Auto picked CPU or GPU, or change the hardware choice. For a safe preview, type “Explain CUDA” and then “Train the model with CUDA” without sending either request. Locally queued GPU tasks wait until this computer qualifies or you change the task's preference.
+When you type a request, select the [task hardware indicator](task-hardware.md) beside the composer controls. Check why Auto picked CPU or GPU, or change the hardware choice. For a safe preview, type “Explain CUDA” and then “Train the model with CUDA” without sending either request. Locally queued GPU tasks wait until this computer qualifies or you change the task's preference.
 
-To [send a new task to a paired machine](task-hardware.md#send-one-task), open **Machine activity → Paired tasks** on the worker and allow one task. On this PC select the hardware indicator and choose **Send to**. Both apps need the same clean Git revision and a private folder synced in both directions. Files stay on the worker. To let Hive pick that worker when this PC lacks capacity, turn it on under **Settings → Machines → Automatic routing**. The worker still authorizes one task at a time.
+To run work on another computer, add it in **Settings → Computers**. With **Auto** in **Runs on**, a new GPU task this PC would run on its CPU starts on a connected computer with a free GPU that passed its checks. See [other computers](task-hardware.md#other-computers) and [one Hive on several computers](computers.md).
 
-Select your computer name at the bottom of the sidebar to open **Machine activity**. Use the arrow beside the computer name or **Settings → Machines** for the pool and active Hive agent counts. A stale report shows no live data. Hive asks the computer for system and processor details, memory, graphics adapters and battery information where available. It samples CPU, free memory and project drive space during execution. On supported NVIDIA cards, Hive also shows current utilization and free GPU memory. Select **Test H.264 encoding** to try compatible FFmpeg hardware encoders against twelve generated frames. The result applies only to that test, with no estimate of real project speed. Select **Render planner → Run benchmark** to [compare measured speeds](render-planning.md) across machines. This requires FFmpeg on PATH. To compare a real short video on two machines, open **Video trial** and follow the [paired trial guide](render-trial.md). Windows detection reads local CIM data and uses NVIDIA tooling where available. Hive leaves VRAM unknown when it lacks a reliable measurement.
+Select your computer name at the bottom of the sidebar to open **Machine activity**. Hive asks the computer for system and processor details, memory, graphics adapters and battery information where available. It samples CPU, free memory and project drive space during execution. On supported NVIDIA cards, Hive also shows current utilization and free GPU memory. Select **Test H.264 encoding** to try compatible FFmpeg hardware encoders against twelve generated frames. The result applies only to that test, with no estimate of real project speed. Select **Render planner → Run benchmark** to [estimate render times](render-planning.md). This requires FFmpeg on PATH. Windows detection reads local CIM data and uses NVIDIA tooling where available. Hive leaves VRAM unknown when it lacks a reliable measurement.
 
-This app runs on the PC itself. Installing it does not pair the PC with another computer, import credentials, expose a port on your network or move projects to the PC. To monitor another computer, open **Settings → Machines → Machine pairing**. Follow the [pairing and automatic reports guide](device-sync.md) on both machines. Sharing is optional and uses a dedicated private sync folder. Anyone with folder access can read the reports. Pairing alone enables monitoring. After pairing in both directions you can opt into a one-time [encrypted snippet check](snippet.md).
+This app runs on the PC itself. Installing it does not pair the PC with another computer, import credentials, expose a port on your network or move projects to the PC. To work with another computer, add it in **Settings → Computers**. See [one Hive on several computers](computers.md).
 
 ## Licenses and removal
 
-Go to **Settings → General → About → Third-party notices**. Pick a component or type its name with the picker focused. Tab into the text to scroll with the keyboard. Notices load from the installed app. The portable directory also includes the Electron and Chromium notices.
+Go to **Settings → General → About → Licenses and notices**. The reader opens with Hive’s Apache 2.0 license. Pick a dependency or type its name with the picker focused. Tab into the text to scroll with the keyboard. Notices load from the installed app. The portable directory also includes the Electron and Chromium notices.
 
 Before removing Hive, preserve project files and worktrees, revoke connections and back up state. Follow [Stop or remove Hive](removal.md). A patch can leave older terminal files next to the app archive. Keep those files for rollback.
 

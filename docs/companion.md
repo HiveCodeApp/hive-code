@@ -1,13 +1,31 @@
 # Hive on a phone
 
-The companion opens a project on a computer you control. The computer runs Hive, signs into providers and holds the files. The phone can disconnect while work continues.
+The companion lets you follow work on a computer you control. The computer runs Hive, signs into providers and holds the files. The phone can disconnect while work continues.
 
-## Connect a project
+## Pair a phone
 
-1. Open the project on the computer. Go to **Settings → Machines → Connections → Phone access**. Choose **Watch** for read access or **Control** to direct work. Choose **Pair phone**.
-2. Use a trusted private tunnel from the phone to the loopback address shown in Hive. Keep the remote desktop and its tunnel running. On the phone, open `http://127.0.0.1:4318/phone` for a desktop using port 4318, or use the local port assigned to that computer. Browser mode normally uses 4317. The native companion can remember six computer shortcuts.
-3. Give the phone a recognizable name, paste the one-use code and tap **Request access**. Compare all three fingerprint groups with the ones on the computer. Check the role and project, then approve on the computer. Reject a request if the fingerprint is missing or different. Codes and pending requests expire after five minutes. If pairing loses its response, reject the pending request and start again.
-4. Choose the project in the phone's computer menu. Pair each project separately. Switching projects on the host pauses this connection until the original project is open again.
+1. On the computer, go to **Settings → Machines → Connections → Phone access**. Check the computer and projects shown there. An [always-on service](always-on.md) pairs new phones with **every project on that computer**, even if you start from a particular project. You can’t limit a new pairing to one project on that service.
+2. On the phone, open the address under **Open on your phone**. Use a [private HTTPS address](#private-https-address) or an [SSH tunnel](#ssh-tunnel).
+3. On the computer, choose **Watch** to read or **Control** to direct work. Choose **Pair phone**. On the phone, enter a recognizable device name, paste the one-use code and tap **Request access**.
+4. Compare all three fingerprint groups. Check the role and which projects the phone will reach, then approve on the computer. Reject the request if the fingerprint is missing or different. Codes and pending requests expire after five minutes. If pairing loses its response, reject the pending request and start again.
+
+A computer running Hive for just one project pairs phones with that project. Older pairings keep their original limit. **Phone access** marks them with the project name. A project-only phone connects when Hive starts with that project. Switching browser tabs leaves the phone on the same project. To give the phone access to all projects, pair it again with the service and revoke the old pairing.
+
+### Private HTTPS address
+
+If both devices use Tailscale, you can open Hive in the phone’s browser without keeping an SSH tunnel open. Choose **Set private address**. Run the command shown on the computer running Hive. For a service on port 4317, use
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:4317
+```
+
+Use **Serve** and never **Funnel**. Funnel makes the address public. Enter the private HTTPS address that Serve prints, including its port, and choose **Save address**. Open the resulting address ending in `/phone` on your phone. Only the companion is available there. The owner page stays on the computer.
+
+Choose **Change private address** to replace it or **Remove address** to go back to the tunnel instructions. Hive stops accepting the old address. This doesn’t stop Serve or revoke a phone. A different browser address needs a new pairing.
+
+### SSH tunnel
+
+Without a private address, forward the loopback port shown in Hive. Keep Hive and the tunnel running. Open `http://127.0.0.1:4318/phone` for a desktop and tunnel both using port 4318, or substitute the local port on your phone. Browser mode normally uses 4317. The native companion can remember six computer shortcuts.
 
 For example, these forwards assume your phone already has a private SSH connection to each computer and you verified its host key. Both computers can use the default desktop port.
 
@@ -24,27 +42,36 @@ Use local ports 5318 and 5319 on the phone. Keep each port reserved for the same
 | --- | --- | --- |
 | Read thread titles, recent messages, status and questions | Yes | Yes |
 | Inspect available project or worktree diffs | Yes | Yes |
+| Open a closed project on an always-on computer | No | Yes |
 | Start a Solo thread or a two-agent Swarm | No | Yes |
 | Queue a message, steer an active turn or stop work | No | Yes |
 | Answer a specific live approval | No | Yes |
+| Enter a [requested key](secrets.md) | No | No |
 | Change accounts, grant device permissions, run the terminal, merge patches or change host settings | No | No |
 
-Both roles can see potentially sensitive project content, including approval text and diffs. Control can spend subscription usage and authorize edits. Give it only to a device you trust to operate this project. The host keeps its normal isolation, permission and resource rules. Settings changes may require reviewing a draft before sending. Use **Revoke** on the computer to remove access. Forgetting a project on the phone tries to unsubscribe from alerts and removes that browser key. If the computer was offline, revoke the phone there to stop any remaining alerts. Removing a native shortcut only removes its label and port. Revoke the key on the computer before transferring or losing control of a phone.
+Both roles can see potentially sensitive project content, including approval text and diffs. Control can authorize edits, use a subscription or incur charges on accounts marked **API billing**. Give it only to a device you trust to operate every project it can reach. The host keeps its normal isolation, permission and resource rules. Settings changes may require reviewing a draft before sending. Use **Revoke** on the computer to remove access. Forgetting a connection on the phone tries to unsubscribe from alerts and removes that browser key. If the computer was offline, revoke the phone there to stop any remaining alerts. Removing a native shortcut only removes its label and port. Revoke the key on the computer before transferring or losing control of a phone.
 
 ## Work from a phone
 
-- Start **New thread**, choose the connected account and check the computer in the header. **Solo** is the default. **Swarm** makes that computer the coordinator. The two agents handle implementation and verification. Both agents and the lead can edit files using the selected account's default model. The local scheduler may run them one at a time. A desktop owner can add [one explicitly assigned agent on another computer](task-hardware.md#add-a-paired-agent).
+- Tap the computer name to switch connections. A whole-computer pairing shows the computer name and **All projects**. A single-project pairing shows the project name.
+- **All projects** shows threads from every open project, with questions first. Tap it to see which projects have questions waiting or work in progress. Choose a project to narrow the list. Each thread shows its project in the list and in the conversation header.
+- Watch phones see only open projects. With Control, choose a closed project and tap **Open project** to resume its agents, queue and schedules on the computer. You can do this from the thread list or **New thread**.
+- In **New thread**, check the project and choose a connected account. Hive uses the current project filter or remembers the last project you chose for this pairing. Check the computer in the header. **Solo** is the default. **Swarm** makes that computer the coordinator. The two agents handle implementation and verification. Both agents and the lead can edit files using the selected account's default model. The local scheduler may run them one at a time. A desktop owner can run a team slot [on another computer](computers.md#agents-on-another-computer).
 - Open a member of the current team to inspect a question or steer that agent. **Steer** targets the current turn where supported. **Queue** waits for the next turn. Sending another message to a Swarm lead can start another team. Stopping the lead cancels its agents, clears pending work and removes its schedule. Inspect files for completed edits.
 - Open a worker and use the microphone to dictate locally. Check **Review for**, edit the draft, then choose **Steer** to send it to the selected active worker. Hive blocks delivery if the target or attempt changes. Keyboard dictation remains available.
-- For one message at a time, the owner can offer [transcription on the computer](voice.md#transcribe-one-message-on-the-computer) to a Control phone in **Phone access**. The phone shows the destination and asks before recording or transferring audio. A recording lasts up to 20 seconds. The returned text stays in the draft until you submit it. Watch phones cannot use this feature. The companion does not speak replies.
-- **Changes** reads tracked project or isolated checkout changes and available new files under the normal diff limits. A paired assignment's files stay on its worker. Open the worker's own project to inspect them. Scratch threads do not expose this view.
-- The inbox prioritizes questions and shows up to 160 threads. A conversation includes up to 80 recent messages and 64,000 text characters. Attachment contents stay on the host. A project snapshot refreshes about every two seconds while visible. Return to the computer for older history and advanced settings.
+- In the project Hive started with, the owner can offer [transcription on the computer](voice.md#transcribe-one-message-on-the-computer) to a Control phone in **Phone access**. The offer covers one message. The phone shows the destination and asks before recording or transferring audio. A recording lasts up to 20 seconds. The returned text stays in the draft until you submit it. Watch phones cannot use this feature. The companion does not speak replies.
+- **Changes** reads tracked project or isolated checkout changes and available new files under the normal diff limits. An agent that ran on another computer keeps its files there. Open its chat on that computer to inspect them. Scratch threads do not expose this view.
+- The inbox shows up to 160 threads across all open projects. The filter searches that list. A conversation includes up to 80 recent messages and 64,000 text characters. Attachment contents stay on the host. The phone refreshes about every two seconds while visible. Return to the computer for older history and advanced settings.
 
 ## Disconnect and return
 
-The app pauses actions on a lost connection or while the host is updating. Reopening checks the current project, signing key, turn and pending question again. Each write has a receipt scoped to that project and phone. The client saves only opaque thread and pending request identifiers for reconnection. After a lost response, it looks up the receipt. It never resubmits an edit or approval automatically. Check the thread before dismissing an unconfirmed request. Reloading loses unsent drafts. An expired question cannot be answered again. Revocation blocks future signed requests, including a previously issued challenge. It cannot erase content already seen or undo work the host has started.
+The app pauses actions on a lost connection or while the host is updating. Reopening checks the current project, signing key, turn and pending question again. Thread commands have receipts tied to the pairing. The phone remembers the selected project, thread and pending request by ID. After a lost response, it looks up the receipt. It never resubmits an edit or approval automatically. Check the thread before dismissing an unconfirmed request. Reloading loses unsent drafts. An expired question cannot be answered again. Revocation blocks future signed requests, including a previously issued challenge. It cannot erase content already seen or undo work the host has started.
 
-The browser stores a non-exportable P-256 signing key in IndexedDB for each pairing. Clearing site data or changing browser, device or local port requires a new pairing. Hive stores public keys and decisions in its private state folder, separately from project backups. Invitations are single use. Challenges expire after 30 seconds and bind the device, project and exact request body. At most 12 phones can be active for a project. Desktop cookies confer no companion rights.
+On a Control phone, open **Threads → Unsent drafts** to copy unsent text. During an update or a storage failure, use **Drafts** in the banner. Hive keeps this text in memory on this phone for the current connection. Choosing **Computers** with a draft gives you a chance to copy it or stay. Reloading, discarding, or losing access clears the text.
+
+If a thread moves, check the new project before using the draft there. A storage failure stops work in the affected project. Other open projects can continue. [Check storage on the computer](windows.md#check-workspace-health) before trying again.
+
+The browser stores a non-exportable P-256 signing key in IndexedDB for each pairing. Clearing site data or changing browser, device, address or port requires a new pairing. Hive stores public keys and decisions in its private state folder, separately from project backups. Invitations are single use. Challenges expire after 30 seconds and bind the device, pairing scope and exact request body. Up to 12 phones can pair with the whole computer. Single-project pairings have a separate limit of 12 per project. Desktop cookies confer no companion rights.
 
 ## Native companion
 

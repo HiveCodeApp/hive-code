@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, CircleStop, GitFork } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index.ts';
-import { agentConversation, type ToolGroup } from './groupToolActivity';
+import { agentConversation, turnActivity, type ToolGroup } from './groupToolActivity';
 import { AgentIcon, names } from './Accounts';
 import { ModelTag } from './ModelTag';
 import { modelName } from './modelName';
-import { AgentStack } from './AgentReplies';
+import { AgentName, AgentStack } from './AgentReplies';
+import type { Computers } from '../../../packages/contracts/src/computers';
 import { Elapsed } from './ThreadStatus';
+import { ChatActivity } from './ChatActivity';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ToolActivity } from './ToolActivity';
 import './agents.css';
@@ -14,6 +16,7 @@ import './agents.css';
 type Roster = { parent: Thread; current: string; workers: ToolGroup[]; reviewers: Thread[] };
 
 export function AgentButton({
+  computers,
   parent,
   current,
   workers,
@@ -22,6 +25,7 @@ export function AgentButton({
   navigate,
   replies,
 }: Roster & {
+  computers?: Computers;
   open: (id: string) => void;
   navigate: (id: string) => void;
   replies: () => void;
@@ -130,7 +134,7 @@ export function AgentButton({
                 onClick={() => choose(a)}
               >
                 <AgentIcon provider={a.provider} />
-                <strong>{a.focus || a.title}</strong>
+                <AgentName name={a.focus || a.title} elsewhere={a.elsewhere} computers={computers} />
                 <span className="agent-phase">
                   {a.status === 'idle' ? 'Finished' : a.status === 'failed' ? 'Incomplete' : a.status}
                   {a.active && <Elapsed start={a.active.startedAt} />}
@@ -260,12 +264,9 @@ export function AgentChat({ group, thread, back }: { group: ToolGroup; thread?: 
               </article>
             ),
           )}
-          {state === 'running' && (
-            <div className="agent-working">
-              <i className="agent-dot" />
-              Working…
-            </div>
-          )}
+          <ChatActivity
+            phase={state === 'running' ? turnActivity(group.events.at(-1)?.message) : undefined}
+          />
         </div>
       </div>
     </section>

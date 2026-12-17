@@ -53,7 +53,7 @@ test('move whole families, keep attachments and continue on the new checkout onl
     chat({ status: 'queued' }),
     chat({ schedule: { at: 50, prompt: 'later' } }),
     chat({ isolated: true }),
-    chat({ transferId: randomUUID() }),
+    chat({ movingTo: 'another.sqlite' }),
     chat({ accountId: undefined }),
     chat({ children: [randomUUID()] }),
     chat({ scratch: undefined, messages: [] }),

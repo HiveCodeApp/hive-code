@@ -1,7 +1,8 @@
-import type { AgentActivity, Thread } from '../../contracts/src/index.ts';
+import type { AgentActivity, PermissionMode, Thread } from '../../contracts/src/index.ts';
+import type { KeyAccess } from './key-tools.ts';
 
 export type ProviderName = 'codex' | 'claude';
-export type Permission = 'auto' | 'ask';
+export type Permission = PermissionMode;
 
 // Counters are cumulative within this Hive run. Cached reads are included in input.
 // Windows are independent account readings keyed by label. Reset times are epoch ms.
@@ -34,6 +35,7 @@ export type ProviderEvent =
   | ProviderUsage;
 
 export type InputPart = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string };
+export type Steer = (message: string, parts?: InputPart[]) => Promise<void>;
 
 export interface RunProviderInput {
   parts?: InputPart[];
@@ -50,6 +52,8 @@ export interface RunProviderInput {
   /** Recheck admission after CLI startup, before the first prompt. */
   confirmHardware?: () => void;
   readOnly?: boolean;
+  /** Hive's own tools for asking the owner for a key. Ignored in a read-only run. */
+  keys?: KeyAccess;
   cwd: string;
   prompt: string;
   sessionId?: string;
@@ -61,12 +65,18 @@ export interface RunProviderInput {
     eligibleForAuto?: () => boolean,
   ) => Promise<boolean>;
   onFinalText?: (text: string) => void;
-  onSteer: (callback: (message: string) => Promise<void>) => void;
+  onSteer: (callback: Steer) => void;
 }
 
+/** The mode in force now. A read-only or cancelled run never approves anything by itself. */
+export function modeNow(input: RunProviderInput): Permission {
+  if (input.readOnly || input.signal.aborted) return 'ask';
+  return input.currentPermission?.() ?? input.permission ?? 'ask';
+}
+/** The provider approves routine actions: Auto, or Full access. */
 export function automatic(input: RunProviderInput) {
-  const mode = input.currentPermission?.() ?? input.permission;
-  return mode === 'auto' && !input.readOnly && !input.signal.aborted;
+  const mode = modeNow(input);
+  return mode === 'auto' || mode === 'full';
 }
 
 export type ProviderErrorKind = 'quota' | 'auth' | 'cancelled' | 'policy' | 'protocol' | 'input' | 'failed';

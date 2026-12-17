@@ -1,2 +1,3 @@
 # Keep the upstream redistribution documents byte-for-byte on every OS.
 third-party/onnxruntime/* -text -whitespace
+third-party/lucide/LICENSE -text

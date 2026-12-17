@@ -1,4 +1,3 @@
-import { chooseOption } from './dropdown.ts';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { serve } from '../apps/server/src/server.ts';
@@ -53,22 +52,6 @@ try {
       json.host = { ...json.host, ...activity, sampledAt: now, memoryTotal: 16e9 };
       json.threads = [];
       json.render = { status: 'ok', latest: evidence('libx264', 2200), now, blocked: null };
-      const peer = {
-        name: 'Studio PC',
-        id: 'studio',
-        activity,
-        lastReportAt: now,
-        capabilities: {
-          os: 'Windows',
-          arch: 'x64',
-          gpus: [],
-          logicalCores: 12,
-          encoders: ['h264_nvenc'],
-          memoryBytes: 16e9,
-          render: evidence('h264_nvenc', 300),
-        },
-      };
-      json.machines = [peer, { ...peer, id: 'laptop', name: 'Laptop', activity: null }];
       await route.fulfill({ response, json });
     });
   await page.goto(app.origin);
@@ -99,10 +82,6 @@ try {
   } else {
     const picked = planner.locator('.encode-result strong:has([aria-label="Recommended"])');
     assert.equal(await picked.innerText(), 'This computer');
-    await planner.getByText(/Waiting for a live report/).waitFor();
-    await page.getByLabel('Upload (Mbps)').fill('100');
-    await page.getByLabel('Download (Mbps)').fill('100');
-    assert.equal(await picked.innerText(), 'Studio PC');
     await page.evaluate(() => document.fonts.ready);
     for (const width of [1150, 390]) {
       await page.setViewportSize({ width, height: 840 });
@@ -112,8 +91,6 @@ try {
         .screenshot({ path: join(tmpdir(), 'hive-render-' + width + '.png'), animations: 'disabled' });
       assert.ok(await page.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     }
-    await page.getByLabel('Upload (Mbps)').fill('1');
-    assert.equal(await picked.innerText(), 'This computer');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const gpu = page.getByLabel('Require GPU');
     const composer = page.locator('.composer');
@@ -121,18 +98,11 @@ try {
     assert.ok(bounds);
     for (const required of [true, false, true]) {
       await gpu.setChecked(required);
-      assert.equal(await picked.innerText(), required ? 'Studio PC' : 'This computer');
+      assert.equal(await picked.count(), required ? 0 : 1);
       assert.deepEqual(await composer.boundingBox(), bounds);
       assert.equal(await composer.evaluate((el) => getComputedStyle(el).viewTransitionName), 'none');
     }
-    await chooseOption(page.getByLabel('Placement'), 'local-only');
     await planner.getByText(/No verified GPU timing/).waitFor();
-    assert.equal(await picked.count(), 0);
-    await chooseOption(page.getByLabel('Placement'), 'studio');
-    assert.equal(await picked.innerText(), 'Studio PC');
-    await chooseOption(page.getByLabel('Placement'), 'laptop');
-    assert.equal(await picked.count(), 0);
-    await planner.getByText(/Waiting for a live report/).waitFor();
   }
   assert.deepEqual(errors, []);
   console.log('Render planner passed', live ? 'local FFmpeg' : 'interactive preview');

@@ -8,7 +8,7 @@ function reading(
   onBattery: boolean | null = true,
   batteryPercent: number | null = 42,
 ): MachineUse {
-  return { sampledAt, onBattery, batteryPercent, idleSeconds: null };
+  return { sampledAt, onBattery, batteryPercent };
 }
 
 function check(value: MachineUse, onBattery: boolean | null, percent: number | null) {
@@ -166,7 +166,7 @@ test('monitor polls on demand, joins refreshes, throttles and expires stale samp
   await monitor.refresh(true);
   assert.equal(calls, 3);
   const snapshot = monitor.state()!;
-  snapshot.idleSeconds = 9;
+  snapshot.batteryPercent = 9;
   time += 74_999;
   assert.deepEqual(monitor.state(), reading(30_100));
   time++;

@@ -11,7 +11,6 @@ import type { ComputeHost } from '../packages/worker/src/compute-fit.ts';
 import { gpuMonitor } from '../apps/server/src/compute.ts';
 import type { Inventory } from '../packages/worker/src/inventory.ts';
 import { syntheticSample, type HostSample } from '../packages/worker/src/host.ts';
-import { AdmissionGate } from '../packages/worker/src/admission.ts';
 
 const GiB = 1024 ** 3;
 const card = { name: 'NVIDIA private machine label', vramBytes: 16 * GiB };
@@ -22,7 +21,7 @@ async function until(done: () => boolean) {
   }
   assert.fail('turn did not settle');
 }
-function harness(t: TestContext, gate?: AdmissionGate) {
+function harness(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-compute-'));
   const host: ComputeHost = {
     local: true,
@@ -48,7 +47,7 @@ function harness(t: TestContext, gate?: AdmissionGate) {
       available: ['codex'],
       autoTitles: () => false,
       hardware: () => host,
-      blocked: (active) => gate?.assess(syntheticSample(host), active) ?? null,
+      blocked: () => null,
       workspace: async (id) => join(cwd, id),
       run: async ({ prompt, emit, signal, onSteer }) => {
         onSteer?.(async () => {});
@@ -87,44 +86,27 @@ function harness(t: TestContext, gate?: AdmissionGate) {
     },
   };
 }
-test('CPU override admits one local turn without bypassing hardware, memory or slot limits', async (t) => {
-  const gate = new AdmissionGate({ limit: 2 });
-  const h = harness(t, gate);
+test('local turns start under CPU, memory and disk pressure, but GPU-required work still waits', async (t) => {
+  const h = harness(t);
   h.hold();
   h.host.cpuPercent = 98;
-  h.host.gpus = [];
-  const create = (compute: 'cpu' | 'gpu') => {
-    const id = h.cmd({ kind: 'create', provider: 'codex', prompt: 'Explain this', compute, isolated: true });
-    return { kind: 'startNow', id, item: h.engine.list.find((x) => x.id === id)!.queue[0].id } as const;
-  };
-  const cpu = create('cpu');
-  const gpu = create('gpu');
-  const other = create('cpu');
-  const [selected, needsGpu, waiting] = h.engine.list;
-  h.cmd(cpu);
-  h.cmd({ ...cpu, skipRecovery: true });
-  assert.match(selected.reason!, /CPU pressure/);
-  h.cmd({ ...gpu, overrideCpu: true });
-  assert.match(needsGpu.reason!, /GPU required/);
   h.host.memoryAvailable = 0;
-  h.cmd({ ...cpu, overrideCpu: true });
-  assert.match(selected.reason!, /memory pressure/);
-  h.host.memoryAvailable = 12 * GiB;
+  h.host.diskAvailable = 0;
+  h.host.ageMs = 120_000;
+  h.host.gpus = [];
+  const create = (compute: 'cpu' | 'gpu') =>
+    h.cmd({ kind: 'create', provider: 'codex', prompt: 'Explain this', compute, isolated: true });
+  create('cpu');
+  create('gpu');
+  create('cpu');
+  const [first, needsGpu, second] = h.engine.list;
   h.engine.tick();
-  assert.match(selected.reason!, /CPU pressure/);
-  assert.equal(h.engine.liveCount, 0);
-  h.cmd({ ...cpu, overrideCpu: true });
-  await until(() => h.holds.length === 1);
-  assert.equal(selected.lastCompute?.use, 'cpu');
-  assert.match(waiting.reason!, /CPU pressure/);
-  gate.setLimit(1);
-  h.cmd({ ...other, overrideCpu: true });
-  assert.match(waiting.reason!, /job limit reached/);
-  assert.equal(h.engine.liveCount, 1);
-  gate.setLimit(2);
-  h.host.cpuPercent = 20;
-  h.engine.tick();
-  assert.match(waiting.reason!, /recovering from pressure/);
+  await until(() => h.holds.length === 2);
+  assert.equal(h.engine.liveCount, 2);
+  assert.equal(first.lastCompute?.use, 'cpu');
+  assert.equal(second.lastCompute?.use, 'cpu');
+  assert.equal(needsGpu.status, 'queued');
+  assert.match(needsGpu.reason!, /GPU required/);
 });
 
 test('GPU work waits across restarts and only a matching queued item can be changed', async (t) => {
@@ -269,23 +251,6 @@ test('live steering cannot skip a required GPU check or consume a blocked messag
   h.cmd({ kind: 'send', id, mode: 'steer', prompt: 'Explain CUDA too' });
   h.holds.forEach((release) => release());
   await until(() => !h.engine.list[0].active);
-});
-
-test('final worker admission checks the automatic handoff rule again', async (t) => {
-  const h = harness(t);
-  const task = {
-    provider: 'codex' as const,
-    prompt: 'Run inference on CUDA',
-    revision: 'a'.repeat(40),
-    compute: 'auto' as const,
-    automatic: true as const,
-  };
-  assert.throws(() => h.engine.beginHandoff('worker', randomUUID(), task), /Worker unavailable/);
-  assert.deepEqual(h.commands, []);
-  h.host.gpus = [{ ...card, runtime: { backend: 'cuda', driver: true } }];
-  const thread = h.engine.beginHandoff('worker', randomUUID(), task);
-  await until(() => h.commands.length === 1);
-  assert.equal(thread.lastCompute?.use, 'gpu');
 });
 
 test('a different live GPU invalidates both runtime checks until hardware discovery runs again', async () => {

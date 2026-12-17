@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import type { ArcadeCheck } from './check.ts';
+
+const check: ArcadeCheck = async ({ page }) => {
+  const dialog = page.getByRole('dialog', { name: 'Agent Arcade' });
+  const action = (name: string) => dialog.locator('[data-do="' + name + '"]').first();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  assert.equal(
+    await dialog.getByRole('button', { name: /^(Stratos|Tokenwild|Midway Magic|Swarm Survival)$/ }).count(),
+    0,
+  );
+  await button('Aim Relay').click();
+  await button('Aim Relay home').waitFor();
+  assert.match(await action('arena').innerText(), /Carbon Grid/i);
+  await action('library').click();
+  assert.equal(await dialog.locator('#libraryGrid .tile').count(), 24);
+  await action('codes').click();
+  const code = dialog.getByLabel('Six-digit challenge code');
+  await code.fill('123');
+  assert.ok(await action('runCode').isDisabled());
+  await code.fill('001226');
+  const first = await dialog.locator('#preview').innerText();
+  assert.match(first, /Simulated median/);
+  await action('shuffle').click();
+  await code.fill('001226');
+  assert.equal(await dialog.locator('#preview').innerText(), first);
+  await action('close').click();
+  await action('select-17').click();
+  await action('tune').click();
+  assert.equal(await action('pattern-1').getAttribute('aria-pressed'), 'true');
+  await action('pattern-2').click();
+  assert.equal(await dialog.locator('.route img').count(), 1);
+  await action('apply').click();
+  assert.match(await dialog.locator('.style-pick').innerText(), /evasive/i);
+  await action('library').click();
+  await action('select-0').click();
+  await action('tune').click();
+  await dialog.getByLabel('Opening').selectOption('0');
+  await action('apply').click();
+  const canvas = dialog.locator('#game');
+  const locked = () => canvas.evaluate((el) => (el.getRootNode() as ShadowRoot).pointerLockElement === el);
+  // A rejected request must pause the run instead of silently switching to a free desktop cursor.
+  await page.evaluate(() => {
+    const request = Element.prototype.requestPointerLock;
+    Element.prototype.requestPointerLock = () => {
+      Element.prototype.requestPointerLock = request;
+      return Promise.reject(new DOMException('Capture denied', 'SecurityError'));
+    };
+  });
+  await action('play').click();
+  await dialog.getByText(/Could not capture the mouse/).waitFor();
+  await button('Resume').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  assert.ok(await locked());
+  await page.mouse.move(1, 1);
+  await page.mouse.move(1279, 799);
+  assert.ok(await locked());
+  await page.keyboard.press('Escape');
+  await button('Resume').waitFor();
+  assert.ok(!(await locked()));
+  await button('Resume').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  await page.evaluate(() => document.exitPointerLock());
+  await button('Leave run').click();
+
+  await page.setViewportSize({ width: 960, height: 560 });
+  await action('settings').click();
+  const settings = dialog.locator('#layer .settings');
+  const apply = action('apply');
+  const dpi = settings.getByLabel('Mouse DPI');
+  const scale = settings.getByLabel('Sensitivity scale');
+  const sens = settings.getByLabel('Sensitivity', { exact: true });
+  const cm = settings.getByLabel('cm / 360°');
+  const saved = await dpi.inputValue();
+  assert.equal(await cm.inputValue(), '40.8214');
+  assert.ok(!(await apply.isVisible()));
+  await dpi.fill(String(Number(saved) * 2));
+  assert.equal(await cm.inputValue(), '20.4107');
+  assert.equal(await sens.inputValue(), '0.4');
+  await apply.waitFor();
+  assert.ok(await settings.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollTop === 0));
+  await dpi.fill(saved);
+  await apply.waitFor({ state: 'hidden' });
+  await scale.selectOption({ label: 'CS2 / Apex' });
+  assert.ok(Math.abs(Number(await sens.inputValue()) - 14 / 11) < 1e-8);
+  await sens.fill('1');
+  assert.equal(await cm.inputValue(), '51.9545');
+  await scale.selectOption({ label: 'The Finals' });
+  assert.equal(await sens.inputValue(), '22');
+  await sens.fill('45');
+  assert.equal(await cm.inputValue(), '25.4');
+  await cm.fill('28.575');
+  assert.equal(await sens.inputValue(), '40');
+  assert.equal(await settings.locator('#sense').innerText(), '0.04° / count');
+  await dialog.getByLabel('Direct cursor').check();
+  const footerTop = () =>
+    settings.locator('.settings-actions').evaluate((el) => el.getBoundingClientRect().top);
+  const top = await footerTop();
+  await settings.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert.ok(Math.abs((await footerTop()) - top) < 1);
+  await settings.evaluate((el) => (el.scrollTop = 0));
+  // Locator.click scrolls automatically. Hit the visible button with the mouse instead.
+  await apply.waitFor();
+  await settings.locator('.settings-apply').evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
+  const rect = await apply.boundingBox();
+  assert.ok(rect);
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await settings.waitFor({ state: 'detached' });
+  await action('settings').click();
+  assert.equal(await sens.inputValue(), '40');
+  assert.equal(await cm.inputValue(), '28.575');
+  await action('close').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await action('duration').click();
+  await action('seconds-10').click();
+  await action('play').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  assert.ok(await locked());
+  const flick = (x: number, y: number) =>
+    page.evaluate(
+      ([movementX, movementY]) => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY }));
+      },
+      [x, y],
+    );
+  await page.keyboard.press('p');
+  await button('Resume').waitFor();
+  await button('Dock activity').click();
+  await button('Resume Arcade').click();
+  await button('Resume').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  await page.waitForFunction((el) => getComputedStyle(el).cursor === 'none', await canvas.elementHandle());
+  // Overshoot the bottom right corner, then return directly to the first
+  // target. A cursor accumulating movement beyond the edge misses this shot.
+  const area = await canvas.boundingBox();
+  assert.ok(area);
+  const f = area.width / 2 / Math.tan((103 * Math.PI) / 360);
+  await flick(100000, 100000);
+  assert.ok(await locked());
+  await flick(-area.width / 2 - 0.16 * f + 8, -area.height / 2 - 0.128 * f + 8);
+  await page.mouse.down();
+  await page.mouse.up();
+  await dialog.locator('#results').waitFor({ timeout: 18000 });
+  assert.ok(Number(await dialog.locator('.loud').innerText()) > 0);
+  await action('replay').click();
+  await canvas.waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await canvas.waitFor({ state: 'hidden' });
+  await action('boards').click();
+  await dialog.locator('#boards tr.me').waitFor();
+  assert.equal(await dialog.locator('[data-lookup]').count(), 0);
+  await button('All games').click();
+  await button('Aim Relay').click();
+  await dialog.locator('#boards').waitFor();
+  await button('Close game').click();
+  return 'Aim Relay passed its library, settings, mouse capture, aiming, pause, dock, results and replay checks';
+};
+export default check;

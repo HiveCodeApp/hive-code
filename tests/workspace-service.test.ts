@@ -26,7 +26,7 @@ test('isolation survives restart, protects edits and requires a current preview 
     db = join(state, 'project.sqlite');
   mkdirSync(cwd);
   mkdirSync(state, { mode: 0o700 });
-  const git = (...args: string[]) => execFileSync('git', args, { cwd, timeout: 8000 });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, timeout: process.platform === 'win32' ? 30000 : 8000 });
   git('init', '-q');
   writeFileSync(join(cwd, 'readme.md'), 'initial\n');
   git('add', 'readme.md');

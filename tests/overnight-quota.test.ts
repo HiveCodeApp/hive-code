@@ -81,6 +81,7 @@ function fixture(t: TestContext) {
     state,
     send,
     thread,
+    mode: (id: string, mode: 'ask' | 'auto') => engine.setThreadPermission(id, mode),
     create,
     tick,
     asleep,
@@ -223,10 +224,10 @@ test('a held Swarm lead retries its report turn without spawning another team', 
   );
 });
 
-test('an Ask occurrence queued from a one-off Auto schedule raises the compatibility floor', async (t) => {
+test('an Ask occurrence queued from a one-off schedule raises the compatibility floor', async (t) => {
   const f = fixture(t);
   const id = f.create({ at: reset });
-  f.state.ask = true;
+  f.mode(id, 'ask');
   f.state.busy = true;
   await f.tick(reset);
   assert.equal(f.thread(id).schedule, undefined);
@@ -238,9 +239,42 @@ test('an Ask occurrence queued from a one-off Auto schedule raises the compatibi
   } finally {
     db.close();
   }
-  f.state.ask = false;
+  f.mode(id, 'auto');
   f.state.busy = false;
   f.state.reject = false;
   await f.tick();
   assert.equal(f.calls[0].permission, 'ask');
 });
+
+for (const table of ['project_usage', 'project_context'] as const) {
+  test('a failed ' + table + ' read while waking cannot spend an authorized retry', async (t) => {
+    const f = fixture(t);
+    const { id, item } = await f.asleep();
+    assert.ok(f.thread(id).queue[0].quotaRetry?.context);
+    const db = new DatabaseSync(f.db);
+    try {
+      db.exec('ALTER TABLE ' + table + ' RENAME TO temporarily_unavailable');
+      await assert.rejects(f.tick(reset), /could not read this project/i);
+      assert.equal(f.thread(id).status, table === 'project_usage' ? 'sleeping' : 'queued');
+      assert.equal(f.thread(id).queue[0].id, item);
+      assert.equal(f.thread(id).active, undefined);
+      assert.deepEqual(
+        f.calls.map((call) => call.accountId),
+        [work],
+      );
+      db.exec('ALTER TABLE temporarily_unavailable RENAME TO ' + table);
+    } finally {
+      db.close();
+    }
+    // A stopped service cannot resume dispatch behind its owner's back.
+    await f.tick(reset + 1);
+    assert.equal(f.calls.length, 1);
+    await f.restart();
+    await f.tick(reset + 2);
+    assert.deepEqual(
+      f.calls.map((call) => call.accountId),
+      [work, work],
+    );
+    assert.equal(f.thread(id).status, 'idle');
+  });
+}

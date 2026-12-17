@@ -2,20 +2,22 @@ import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Thread } from '../../contracts/src/index.ts';
 import { mixedSession, threadRepositories } from './recent-projects.ts';
+import { moveFiles } from './move-thread.ts';
 import { Store } from './store.ts';
+import { legacyThread } from './legacy-thread.ts';
 
 function movable(t: Thread) {
   return (
     t.provider !== 'demo' &&
     !!t.accountId &&
-    !t.transferId &&
-    !t.handoff &&
+    !t.movingTo &&
     !t.retired &&
     !t.isolated &&
     !t.active &&
     !t.queue.length &&
     !t.schedule &&
     !t.approval &&
+    !t.secretRequest &&
     !t.wakeAt &&
     !t.reviewBatch?.length &&
     ['idle', 'stopped', 'failed'].includes(t.status) &&
@@ -27,6 +29,7 @@ function movable(t: Thread) {
 // for SQLite's atomic commit across attached files. Store reopens in WAL mode.
 export function moveProjectChats(scratch: string, destination: string, repo: string) {
   if (!existsSync(scratch) || destination === scratch) return 0;
+  moveFiles(scratch, destination);
   for (const path of [scratch, destination]) {
     const store = new Store(path);
     try {
@@ -46,7 +49,7 @@ export function moveProjectChats(scratch: string, destination: string, repo: str
     db.exec('BEGIN IMMEDIATE');
     const threads = new Map<string, Thread>();
     for (const row of db.prepare('SELECT id,data FROM source.threads').iterate()) {
-      const t = JSON.parse(String(row.data)) as Thread;
+      const t = legacyThread(JSON.parse(String(row.data)) as Thread);
       if (t.id !== row.id) throw Error('Invalid scratch record');
       threads.set(t.id, t);
     }

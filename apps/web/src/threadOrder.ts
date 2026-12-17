@@ -10,16 +10,19 @@ export function sidebarRows(
   project: string,
   query: string,
   now: number,
+  group: (row: ProjectThread) => string | undefined = (row) => row.project,
 ) {
-  const other = catalog?.threads ?? [];
-  // The desktop move can complete before the open project's next snapshot.
+  const here = new Set(local.map((t) => t.id));
+  // After a move to this computer the catalog can still show the copy until its next refresh.
+  const other = (catalog?.threads ?? []).filter((t) => !t.copy || !here.has(t.id));
+  // A move to another project here can complete before the open project's next snapshot.
   const moved = new Set(other.map((t) => t.id));
   const rows: SidebarThread[] =
     project && !catalog?.projects.some((p) => p.current && p.id === project)
       ? []
       : local.filter((t) => !moved.has(t.id));
   for (const t of other) {
-    if (project && t.project !== project) continue;
+    if (project && group(t) !== project) continue;
     // Closed databases have no engine ticking to wake these rows.
     rows.push(
       t.snoozedUntil && t.snoozedUntil <= now
@@ -61,7 +64,7 @@ function arranged<T extends SidebarThread>(rows: T[], ids?: string[]) {
 
 export function threadGroups<T extends SidebarThread>(threads: T[], order: ThreadOrder = {}) {
   const working = threads
-    .filter((t) => !t.settled && !t.snoozedUntil)
+    .filter((t) => !t.settled)
     .sort((a, b) => Number(active(b)) - Number(active(a)) || newest(a, b));
   return {
     working: [
@@ -74,8 +77,7 @@ export function threadGroups<T extends SidebarThread>(threads: T[], order: Threa
         order.working,
       ),
     ],
-    snoozed: threads.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!),
-    settled: arranged(threads.filter((t) => t.settled && !t.snoozedUntil).sort(newest), order.settled),
+    settled: arranged(threads.filter((t) => t.settled).sort(newest), order.settled),
   };
 }
 
@@ -83,13 +85,12 @@ export function threadGroups<T extends SidebarThread>(threads: T[], order: Threa
 export function placeThread(threads: Thread[], order: ThreadOrder, id: string, drop: ThreadDrop) {
   const { group, anchor, after } = drop;
   const source = threads.find((t) => t.id === id);
-  if (anchor === id || !source || source.snoozedUntil) return;
+  if (anchor === id || !source) return;
   if (group === 'working' && anchor && !!source.pinned !== !!threads.find((t) => t.id === anchor)?.pinned)
     return;
   const rows = threadGroups(threads, order)[group].map((t) => t.id);
   const ids = rows.filter((row) => row !== id);
-  const first =
-    group === 'working' && !source.pinned ? threads.filter((t) => t.pinned && !t.snoozedUntil).length : 0;
+  const first = group === 'working' && !source.pinned ? threads.filter((t) => t.pinned).length : 0;
   const index = anchor ? ids.indexOf(anchor) : first;
   if (index < 0) return;
   ids.splice(index + Number(!!after), 0, id);

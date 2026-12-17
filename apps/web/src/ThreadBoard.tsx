@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { startTransition, useEffect, useState, ViewTransition } from 'react';
 import { ChevronRight, Folder, GitFork } from 'lucide-react';
 import type { Board, BoardThread, WorkspaceFacts } from '../../../packages/contracts/src/coordination.ts';
@@ -13,7 +14,7 @@ export function useThreadBoard(thread: string | undefined, revision: number) {
     async function read(thread: string) {
       let board: Board | undefined;
       try {
-        const response = await fetch('/api/board?thread=' + encodeURIComponent(thread), {
+        const response = await fetch(apiPath('/api/board?thread=') + encodeURIComponent(thread), {
           signal: controller.signal,
         });
         if (response.ok) board = await response.json();

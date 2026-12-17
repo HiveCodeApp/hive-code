@@ -38,7 +38,7 @@ In **Saved memories**, choose the narrowest suitable scope. Write a single conve
 
 A project has room for 48 memories across its four project-specific scopes. Global has a separate 48 entries and requires a private Hive home. A note may contain 800 characters. Pinned notes come first, then the most recently edited. Hive includes up to 4,000 characters of eligible note text per request and skips entries that do not fit.
 
-The queue records identifiers and revisions. Dispatch checks the original project context, target, account and current versions again. Editing, muting, disabling or forgetting a note before dispatch prevents an old grant from using it. Live steering does not add new context. The local demo, scratch space, scheduled tasks, phone-originated requests, paired handoffs and read-only team reviewers do not receive these saved preferences. Reusing an existing provider session may retain information already shared there.
+The queue records identifiers and revisions. Dispatch checks the original project context, target, account and current versions again. Editing, muting, disabling or forgetting a note before dispatch prevents an old grant from using it. Live steering does not add new context. The local demo, scratch space, scheduled tasks, phone-originated requests and read-only team reviewers do not receive these saved preferences. Reusing an existing provider session may retain information already shared there.
 
 ## Change or forget
 
@@ -50,7 +50,7 @@ The queue records identifiers and revisions. Dispatch checks the original projec
 
 ## Suggest a model by task
 
-Open **Settings → Accounts & models → Task preferences**. Enable suggestions and choose a listed model for Code, Debug, Review, Tests, Writing, Research or General. You can add up to eight literal keywords or phrases to a rule. A matching phrase takes priority over the built-in local classifier. The first matching rule for the current provider wins.
+Open **Settings → Threads → Task preferences**. Enable suggestions and choose a listed model for Code, Debug, Review, Tests, Writing, Research or General. You can add up to eight literal keywords or phrases to a rule. A matching phrase takes priority over the built-in local classifier. The first matching rule for the current provider wins.
 
 Suggestions apply to an unscheduled new Normal chat without a saved default model, manual choice or selected profile. Hive checks the connected account’s catalog and shows the task type and suggested model in the composer before you send. **Use provider default** opts out for this draft. You can also pick another model. A missing match leaves the provider default alone. Rules never sign in, switch accounts, buy capacity or send prompts for classification.
 

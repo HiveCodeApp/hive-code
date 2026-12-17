@@ -20,11 +20,13 @@ The tool exits with 0 on success, 1 when it refuses or fails and 2 for a mistype
 | Included                                                              | Not included                                           |
 | --------------------------------------------------------------------- | ------------------------------------------------------ |
 | Threads with their messages, queues, schedules and session references | Provider sign-ins, account profiles and their settings |
-| Command receipts                                                      | Pairing keys, trust records and the browser access key |
-| The event sequence                                                    | Isolated workspaces, leases and their ownership ledger |
+| Command receipts                                                      | Phone keys, trust records and the browser access key   |
+| The event sequence                                                    | Isolated workspaces and their ownership ledger         |
 | Project notes, specialists, agent roles and project memories | Your project's files and Git history                   |
 | Project task preferences and dictation dictionary | Global memory, local voice choice, models and microphone settings |
-| Recent usage figures for the project                                  | Other projects, preferences and device sync folders    |
+| Recent usage figures for the project                                  | Other projects and preferences                         |
+|                                                                       | [Copies of chats on other computers](computers.md#shared-chats), checkpoints and the record of chats that moved |
+|                                                                       | [Saved keys](secrets.md) and anything typed into a key request |
 
 A backup holds your prompts and the agents' replies. Treat it like the project itself. The tool excludes provider credential files. Anything you pasted into a conversation can still appear in a backup. Sign in again after restoring on another machine.
 
@@ -72,6 +74,8 @@ Restore writes a new database file. It never replaces one.
 
 You can also restore to any other new file to inspect a backup without touching Hive's state.
 
+Keep the home's own `library.sqlite` in place when you restore. It stops a chat that has since [moved to another computer](computers.md#moving-a-chat) from running here again. In a new home, an old backup can bring such a chat back, so check it before you continue it.
+
 Restoring starts no work. When Hive next opens that database, it dispatches queued messages, runs overdue schedules and marks previously running threads interrupted. Read the restored threads before you leave Hive unattended.
 
 ## Verification
@@ -81,7 +85,7 @@ Restoring starts no work. When Hive next opens that database, it dispatches queu
 - The file matches the size and SHA-256 in its manifest.
 - It is a self-contained SQLite database with no journal files beside it.
 - SQLite's integrity check passes.
-- The schema version is one this Hive understands (1 to 11). Threads that carry [specialist policies or memory references](specialist.md) require version 11. Older backup tools may reject the optional project settings table even before such a thread is created. Use this version or newer for verification and restore. [Adding a paired agent](task-hardware.md#add-a-paired-agent) requires version 10 on the coordinator. Keep the original machine state to recover deliveries. The project backup excludes the lease ledger, paired device permissions, phone keys and alert tokens. [Calendar repeats, run limits, pauses, saved Ask rules and quota wakes](schedules.md) need version 9. [Ordered agents](swarm.md#run-one-agent-after-another) need at least version 5. [Lead decides](swarm.md#let-the-lead-choose-agents) needs version 6 or later. Multiple prerequisites on one agent need version 7. [Separate team worktrees](workspaces.md#separate-team-worktrees) need version 8. The backup retains the assignments and dependency order. Back up the actual Git changes separately.
+- The schema version is one this Hive understands (1 to 11). Threads that carry [specialist policies or memory references](specialist.md) require version 11. Older backup tools may reject the optional project settings table even before such a thread is created. Use this version or newer for verification and restore. Version 10 came from paired agents, a removed feature. Those backups still restore, and a chat that was still waiting on another computer opens as stopped with its messages intact. The project backup excludes phone keys and alert tokens. [Calendar repeats, run limits, pauses, saved Ask rules and quota wakes](schedules.md) need version 9. [Ordered agents](swarm.md#run-one-agent-after-another) need at least version 5. [Lead decides](swarm.md#let-the-lead-choose-agents) needs version 6 or later. Multiple prerequisites on one agent need version 7. [Separate team worktrees](workspaces.md#separate-team-worktrees) need version 8. The backup retains the assignments and dependency order. Back up the actual Git changes separately.
 - It holds only Hive's tables, with the expected columns and keys. A backup with a trigger, view, extra table or extra index is rejected.
 - Every thread record is readable and matches its key, and the row counts match the manifest.
 

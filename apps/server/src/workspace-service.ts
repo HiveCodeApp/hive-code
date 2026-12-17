@@ -83,9 +83,7 @@ export function workspaceService(
   }
   const previews = new Map<string, { id: string; revision: number; until: number }>();
   function members(id: string) {
-    return engine.list.filter(
-      (t) => t.id === id || (t.parent === id && !t.separateWorkers && !t.pairedRound),
-    );
+    return engine.list.filter((t) => t.id === id || (t.parent === id && !t.separateWorkers));
   }
   function inactiveSince(id: string) {
     return Math.max(0, ...members(id).map((t) => t.updated));
@@ -115,6 +113,7 @@ export function workspaceService(
     return (
       rule?.auto &&
       !closed &&
+      !engine.writeFailed &&
       Math.max(created, inactiveSince(id)) <= now() - rule.days * 86400000 &&
       members(id).every((t) => t.status === 'idle') &&
       (left(id) || !engine.workspaceBlocker(id))
@@ -123,7 +122,7 @@ export function workspaceService(
   // Bound background work even for projects with many retained checkouts.
   let cursor = 0;
   async function sweep() {
-    if (closed || busy || !book || !setting) return;
+    if (closed || engine.writeFailed || busy || !book || !setting) return;
     await enqueue(async () => {
       const rule = setting.read();
       if (!rule.auto) return;
@@ -269,29 +268,42 @@ export function workspaceService(
     release(id: string, move: () => void): Promise<string | null> {
       return enqueue(async () => {
         const item = book?.list().find((entry) => entry.id === id);
-        if (item) {
-          const path = book?.path(id);
-          const found = path && (await inventory({ id, path, base: item.base }, performance.now() + 4000));
-          if (!found) return 'Hive couldn’t check this thread’s worktree, so it stays in this project.';
-          if (found.files.size || found.truncated || found.head !== item.base)
-            return 'This thread’s worktree has changes that would stay behind. Integrate them, then continue in a new thread.';
+        if (!item && engine.list.find((t) => t.id === id)?.isolated)
+          return 'Hive couldn’t check this thread’s worktree, so it stays in this project.';
+        if (item && book) {
+          // The overlap preview filters ignored and generated paths. Reuse the
+          // full cleanup checks before detaching a thread from its workspace.
+          const reason = await book.inspect(id);
+          if (reason) return 'This thread’s worktree may have changes that would stay behind. ' + reason;
         }
         move();
-        // Cleanup applies its own stricter checks. A worktree it keeps stays listed in Storage.
+        // Recheck on removal. If the files changed in between, keep the worktree listed in Storage.
         if (item) await book?.clean(id).catch(() => false);
         return null;
       });
     },
-    acquire(id: string, signal: AbortSignal, fromLead?: string, expectedBase?: string) {
+    acquire(id: string, signal: AbortSignal, fromLead?: string) {
       return enqueue(async () => {
         signal.throwIfAborted();
         if (!book || closed) throw Error('Isolation unavailable');
-        return book.acquire(id, signal, fromLead, expectedBase);
+        return book.acquire(id, signal, fromLead);
       });
+    },
+    /** A worktree for a chat from another computer. Undefined where this project can't have one. */
+    adopt(id: string, snapshot: string, signal: AbortSignal): Promise<string | undefined> {
+      return enqueue(async () => {
+        signal.throwIfAborted();
+        if (!book || closed || !(await book.supported(signal))) return;
+        return book.adopt(id, snapshot, signal);
+      });
+    },
+    rename(from: string, to: string) {
+      book?.rename(from, to);
     },
     request(body: unknown, session: string): Promise<WorkspaceState> {
       return enqueue(async () => {
         const cmd = action.parse(body);
+        if (engine.writeFailed && cmd.kind !== 'list') throw Error('Project storage unavailable');
         const preview = previews.get(session);
         previews.delete(session);
         if (!book || !setting) {
@@ -324,6 +336,7 @@ export function workspaceService(
             } else {
               if (
                 closed ||
+                engine.writeFailed ||
                 blocker ||
                 preview?.id !== id ||
                 preview.until < now() ||
@@ -340,7 +353,6 @@ export function workspaceService(
         }
         const updated = new Map<string, number>();
         for (const thread of engine.list) {
-          if (thread.pairedRound) continue;
           const id = thread.parent && !thread.separateWorkers ? thread.parent : thread.id;
           updated.set(id, Math.max(updated.get(id) ?? 0, thread.updated));
         }

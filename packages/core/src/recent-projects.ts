@@ -37,7 +37,7 @@ function evidence(thread: Thread, query?: Set<string>) {
   }
   match(thread.title);
   for (const m of sample) {
-    if (m.agent || (m.commandId && failed.has(m.commandId))) continue;
+    if (m.agent || m.verdict || (m.commandId && failed.has(m.commandId))) continue;
     const text = query ? m.text.slice(0, 2000) : m.text;
     if (m.role === 'user' || m.role === 'assistant') match(text);
     // Older versions did not record command IDs. Accept clone activity and
@@ -57,10 +57,15 @@ export function threadRepositories(thread: Thread) {
   return [...evidence(thread).repos.keys()];
 }
 
-export function mixedSession(thread: Thread) {
-  return thread.messages.some(
-    (m) => m.role === 'system' && /^(Connected to a new account\.|New provider session\.)/.test(m.text),
+export function accountBoundary(m: Thread['messages'][number]) {
+  return (
+    m.role === 'system' &&
+    /^(Connected to a new account\.|New provider session\.|Account drainage:)/.test(m.text)
   );
+}
+
+export function mixedSession(thread: Thread) {
+  return thread.messages.some(accountBoundary);
 }
 
 type Candidate = { repo: string; chats: number; relevance: number; recent: number };
@@ -81,7 +86,6 @@ function rankProjects(
       (t) =>
         t.id !== current.id &&
         !t.parent &&
-        !t.transferId &&
         !t.isolated &&
         !t.retired &&
         t.provider === current.provider &&
@@ -123,7 +127,7 @@ export function recentRepositories(
 }
 
 export function recentProjects(threads: Thread[], current: Thread, request: string, now: number) {
-  if (!current.scratch || current.parent || current.transferId || current.provider === 'demo') return '';
+  if (!current.scratch || current.parent || current.provider === 'demo') return '';
   const ranked = rankProjects(threads, current, request, now).slice(0, 3);
   if (!ranked.length) return '';
   return [

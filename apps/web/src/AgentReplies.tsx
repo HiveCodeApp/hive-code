@@ -7,9 +7,34 @@ import { MarkdownBody } from './ChatMarkdown';
 import { Elapsed } from './ThreadStatus';
 import type { ToolGroup } from './groupToolActivity';
 import { providerCounts } from './threadAgents';
+import type { Computers } from '../../../packages/contracts/src/computers';
+import { ownerOf } from './computerProjects';
+import { computerName } from './Computers';
+import { RuntimeText } from './RuntimeCheck';
 import './agentReplies.css';
 
 type Agent = Thread | ToolGroup;
+
+export function AgentName({
+  name,
+  elsewhere,
+  computers,
+}: {
+  name: string;
+  elsewhere?: Thread['elsewhere'];
+  computers?: Computers;
+}) {
+  const computer = elsewhere && ownerOf(computers, elsewhere.host);
+  const location = elsewhere ? 'on ' + (computer ? computerName(computer) : 'another computer') : '';
+  return (
+    <span className="agent-name">
+      <strong>{name}</strong>
+      <small className="team-collapse" hidden={!elsewhere} data-tip={location}>
+        <RuntimeText text={location} />
+      </small>
+    </span>
+  );
+}
 
 export function AgentStack({ agents }: { agents: Agent[] }) {
   return (
@@ -47,6 +72,7 @@ function report(agent: Agent) {
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 export function AgentReplies<T extends Agent>({
+  computers,
   agents,
   thread,
   label,
@@ -55,6 +81,7 @@ export function AgentReplies<T extends Agent>({
   controls,
   children,
 }: {
+  computers?: Computers;
   agents: T[];
   thread?: string;
   label?: string;
@@ -107,15 +134,16 @@ export function AgentReplies<T extends Agent>({
                     aria-label={
                       'events' in agent
                         ? 'Open chat with ' + name
-                        : (agent.swarmWorker || agent.pairedRound ? 'Open agent ' : 'Open reviewer ') +
-                          (index + 1) +
-                          ' · ' +
-                          name
+                        : (agent.swarmWorker ? 'Open agent ' : 'Open reviewer ') + (index + 1) + ' · ' + name
                     }
                     data-tip={[name, agent.model && modelName(agent.model)].filter(Boolean).join(' · ')}
                   >
                     <AgentIcon provider={agent.provider} />
-                    <strong>{name}</strong>
+                    <AgentName
+                      name={name}
+                      elsewhere={'events' in agent ? undefined : agent.elsewhere}
+                      computers={computers}
+                    />
                     <small>{names[agent.provider]}</small>
                     <span className="agent-phase">
                       {live && (

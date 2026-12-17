@@ -1,8 +1,18 @@
 import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
+import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
+import { linkShortcut, type LinkTarget } from './terminal-link.ts';
+import {
+  ariaShortcut,
+  createShortcutMatcher,
+  defaultTerminal,
+  formatShortcut,
+  stroke,
+} from '../../../packages/contracts/src/shortcut-keys.ts';
 
 type ConsoleEvent =
-  | { kind: 'state'; title: string; dark: boolean; login: boolean }
+  | { kind: 'state'; title: string; dark: boolean; login: boolean; shortcut?: string[] }
   | { kind: 'data'; value: string }
   | { kind: 'exit'; success: boolean }
   | { kind: 'focus' };
@@ -13,6 +23,7 @@ declare global {
       resize(cols: number, rows: number): void;
       input(value: string): void;
       ack(chars: number): void;
+      link(url: string, target: LinkTarget): void;
       action(kind: 'hide' | 'end'): void;
       listen(callback: (event: ConsoleEvent) => void): void;
     };
@@ -49,8 +60,42 @@ async function init() {
   });
   const fit = new FitAddon();
   terminal.loadAddon(fit);
-  // Process output may contain terminal escapes. Keep links and clipboard access disabled.
+  // Only linkify visible text. Ignore OSC hyperlinks and clipboard commands.
   for (const osc of [8, 52]) terminal.parser.registerOscHandler(osc, () => true);
+  const menu = element('link-menu');
+  const inside = element('inside');
+  const outside = element('outside');
+  terminal.loadAddon(
+    new WebLinksAddon((event, text) => {
+      const url = chatLink(text);
+      if (!url || event.button !== 0 || !event.isTrusted || terminal.hasSelection()) return;
+      const target = linkShortcut(event);
+      if (target) return bridge.link(url, target);
+      const choose = (target: LinkTarget) => {
+        menu.hidePopover();
+        focus();
+        bridge.link(url, target);
+      };
+      inside.onclick = () => choose('hive');
+      outside.onclick = () => choose('external');
+      element('destination').textContent = new URL(url).host;
+      // xterm activates on mouseup. Let the following click finish its native
+      // popover dismissal before showing the chooser.
+      requestAnimationFrame(() => {
+        menu.showPopover();
+        menu.style.left = Math.max(6, Math.min(event.clientX, innerWidth - menu.offsetWidth - 6)) + 'px';
+        const top = event.clientY + 10;
+        menu.style.top =
+          Math.max(
+            6,
+            top + menu.offsetHeight + 6 <= innerHeight ? top : event.clientY - menu.offsetHeight - 10,
+          ) + 'px';
+        inside.focus();
+      });
+    }),
+  );
+  window.addEventListener('blur', () => menu.hidePopover());
+  window.addEventListener('resize', () => menu.hidePopover());
   terminal.open(host);
   fit.fit();
   terminal.onResize(({ cols, rows }) => bridge.resize(cols, rows));
@@ -100,6 +145,10 @@ async function init() {
   };
   element('end').onclick = () => bridge.action('end');
   element('hide').onclick = () => bridge.action('hide');
+  const matcher = createShortcutMatcher<'terminal'>();
+  let shortcut = defaultTerminal;
+  window.addEventListener('blur', matcher.reset);
+  document.addEventListener('pointerdown', matcher.reset);
   document.addEventListener(
     'keydown',
     (event) => {
@@ -108,10 +157,13 @@ async function init() {
         reviewPaste();
         focus();
       }
-      if (event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'Backquote') {
+      const key = stroke(event);
+      if (!key || event.repeat) return;
+      const match = matcher.match(key, { terminal: shortcut });
+      if (match) {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) bridge.action('hide');
+        if (match === 'terminal') bridge.action('hide');
       }
     },
     true,
@@ -127,6 +179,13 @@ async function init() {
   bridge.listen((event) => {
     switch (event.kind) {
       case 'state': {
+        matcher.reset();
+        shortcut = event.shortcut ?? defaultTerminal;
+        const hide = element('hide');
+        hide.title = 'Hide terminal' + (shortcut.length ? ' (' + formatShortcut(shortcut) + ')' : '');
+        const aria = ariaShortcut(shortcut);
+        if (aria) hide.setAttribute('aria-keyshortcuts', aria);
+        else hide.removeAttribute('aria-keyshortcuts');
         signing = event.login;
         element('title').textContent = event.title;
         document.body.classList.toggle('signing', signing);

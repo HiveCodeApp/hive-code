@@ -1,8 +1,11 @@
 import { changeSchedule, timing, validTiming, type ScheduleTiming } from './scheduling.ts';
 import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.ts';
 import { z } from 'zod';
+import { prerequisiteSlots } from './agents.ts';
+import { subscriptionOrder } from './account-drainage.ts';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
+import type { SecretRequest } from './secrets.ts';
 import { profileRef, type Recall, type PersonalPolicy, type ProfileCard } from './personal.ts';
 
 export const threadTitle = z
@@ -14,7 +17,6 @@ export const threadTitle = z
 export const providers = ['demo', 'codex', 'claude'] as const;
 export type Provider = (typeof providers)[number];
 export const maxTurns = 32;
-export const heavySetting = z.number().int().min(1).max(maxTurns).nullable();
 export const concurrencySettings = z.strictObject({
   limit: z.number().int().min(1).max(maxTurns),
   shared: z.boolean(),
@@ -27,9 +29,18 @@ export const autoSettleSettings = z.strictObject({
 });
 export type AutoSettleSettings = z.infer<typeof autoSettleSettings>;
 const id = z.uuid();
-const permissionMode = z.enum(['auto', 'ask']);
+/**
+ * How a thread runs. `ask` asks before edits and commands. `edits` makes file edits without
+ * asking and asks before other actions. `auto` lets the provider approve routine actions.
+ * `full` allows commands and edits without prompts and without a sandbox.
+ */
+export const permissionModes = ['ask', 'edits', 'auto', 'full'] as const;
+export const permissionMode = z.enum(permissionModes);
+export type PermissionMode = z.infer<typeof permissionMode>;
+/** The default for new threads, one thread from now on, or one thread and its running turn. */
 export const permissionChange = z.union([
   permissionMode,
+  z.strictObject({ mode: permissionMode, thread: id }),
   z.strictObject({ mode: permissionMode, thread: id, turn: id }),
 ]);
 const compute = z.enum(['auto', 'cpu', 'gpu']);
@@ -65,6 +76,8 @@ const reviewer = z.strictObject({
   provider,
   accountId: id.optional(),
   model,
+  /** The host that runs this agent, when it isn't the lead's own computer. */
+  computer: z.uuid().lowercase().optional(),
   focus: z
     .string()
     .trim()
@@ -78,7 +91,22 @@ export type ChatMode = z.infer<typeof chatMode>;
 const team = {
   delegate: z.boolean().optional(),
   chatMode: chatMode.optional(),
-  reviewers: z.array(reviewer).min(1).max(maxTurns).optional(),
+  reviewers: z
+    .array(reviewer)
+    .min(1)
+    .max(maxTurns)
+    // An agent on another computer works from the lead's files and reports back. It can't
+    // wait for another agent's report, and none waits for its own.
+    .refine(
+      (list) =>
+        list.every(
+          (r) =>
+            !(r.computer && r.after) &&
+            prerequisiteSlots(r.after ?? []).every((slot) => !list[slot - 1]?.computer),
+        ),
+      'An agent on another computer can’t wait for another agent, and none can wait for it.',
+    )
+    .optional(),
 };
 /** The longest a thread can stay snoozed. */
 export const snoozeLimit = 366 * 86400000;
@@ -88,6 +116,8 @@ export const command = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('create'),
       profile: profileRef.optional(),
+      // Omit for the default in Settings → Threads.
+      permission: permissionMode.optional(),
       attachments: uploads,
       compute: compute.optional(),
       // Omit to inherit the project defaults. These choices can only remove context.
@@ -96,6 +126,8 @@ export const command = z.discriminatedUnion('kind', [
       model,
       effort,
       accountId: id.optional(),
+      // Only an automatic new chat may ask for the reviewed subscription order.
+      drainOrder: subscriptionOrder.optional(),
       reviewAccountId: id.optional(),
       ...team,
       prompt,
@@ -122,13 +154,6 @@ export const command = z.discriminatedUnion('kind', [
   // Hides a thread until a time, or brings it back with null. Its work is unaffected.
   z.strictObject({ kind: z.literal('snooze'), id, until: time.nullable() }),
   z.strictObject({ kind: z.literal('boost'), id, enabled: z.boolean() }),
-  z.strictObject({
-    kind: z.literal('startNow'),
-    id,
-    item: id,
-    skipRecovery: z.literal(true).optional(),
-    overrideCpu: z.literal(true).optional(),
-  }),
   z.strictObject({ kind: z.literal('setCompute'), id, item: id, compute }),
   z.object({
     kind: z.literal('send'),
@@ -140,6 +165,7 @@ export const command = z.discriminatedUnion('kind', [
     mode: z.enum(['queue', 'steer']),
   }),
   z.strictObject({ kind: z.literal('steerQueued'), id, item: id, turn: id }),
+  z.strictObject({ kind: z.literal('steerWaiting'), id, item: id, waitFor: id }),
   z.object({ kind: z.literal('decide'), id, approval: id, accept: z.boolean() }),
   z.strictObject({ kind: z.literal('sleepUntilReset'), id, item: id, at: time }),
   z.object({ kind: z.literal('sleep'), id, at: time.optional() }),
@@ -177,6 +203,8 @@ export type AgentActivity = {
 };
 export type Message = {
   verdict?: true;
+  /** On the line about a move: marks of the work the chat arrived with. */
+  took?: string[];
   attachments?: Attachment[];
   agent?: AgentActivity & { turn: string };
   provider?: Provider;
@@ -189,16 +217,15 @@ export type Message = {
 };
 export type PrerequisiteReport = { slot: number; text: string };
 export type Work = {
-  // Snapshot-only prediction for a queued prompt whose display text was masked.
+  // Scoped to this fresh request. Never inherited by a follow-up or checkpoint.
+  drainOrder?: string[];
+  // Snapshot-only prediction for masked prompts and automatic continuations.
   displayIntent?: ComputeAssignment['intent'];
   recall?: Recall;
   // Set only by the scheduler. Never inferred from user or provider text.
   settleIfEmpty?: true;
   specialistVersion?: number;
   teamReports?: string;
-  // This round was authorized for one account. Keep that scope through
-  // quota pauses, failed lead work and desktop update checkpoints.
-  pairedReports?: true;
   requireAsk?: true;
   // Captured at dispatch so retry and update never substitute a later reply.
   prerequisiteReport?: PrerequisiteReport | PrerequisiteReport[];
@@ -206,10 +233,6 @@ export type Work = {
   attachments?: Attachment[];
   priority?: true;
   compute?: ComputeChoice;
-  automaticHandoff?: true;
-  handoffRoute?: import('../../worker/src/task-proof.ts').TaskRoute;
-  /** Bound to the signed offer. Never accepted from an owner command. */
-  handoffBase?: string;
   id: string;
   prompt: string;
   kind: 'chat' | 'plan' | 'summary' | 'review';
@@ -218,6 +241,9 @@ export type Work = {
   // Queued by Hive when the thread this one waited for finished. The chat
   // shows this line. The prompt itself is never displayed as a user message.
   wake?: string;
+  // A user-selected follow-up takes the place of the automatic wake. Resume
+  // the same agent, including on retry, without starting a second team.
+  steerAfterWait?: true;
   // Only a first turn rejected before session creation may retry the same notes.
   quotaRetry?: {
     accountId?: string;
@@ -229,10 +255,12 @@ export type Work = {
     from: number;
     // First dispatch, including time across updates. Absent in older checkpoints.
     startedAt?: number;
-    permission?: 'auto' | 'ask';
+    permission?: PermissionMode;
     pendingApproval: boolean;
     accountId?: string;
     provider: Provider;
+    /** It began on another computer. No session and no process came along. */
+    moved?: true;
   };
 };
 export type Thread = {
@@ -251,31 +279,29 @@ export type Thread = {
   prerequisite?: string | string[];
   preparing?: Work;
   lastReviewBatch?: string[];
-  handoff?: 'sender' | 'worker';
-  // A supplemental remote agent is always a receipt on the coordinator.
-  // Its assignment has no local queue, workspace or writable continuation.
-  pairedRound?: string;
-  // Historical authority survives an interrupted process. No secret channel
-  // keys, invitation codes, provider credentials or remote paths are stored.
-  paired?: {
-    role: 'sender' | 'worker';
-    proof: import('../../worker/src/task-proof.ts').TaskProof;
-    digest?: string;
-    use?: 'cpu' | 'gpu';
-    delivered?: true;
-    responseEnd?: string;
-    reconciled?: true;
-    // A reply stored outside the conversation is inspection-only. Never used
-    // as continuation context, proof of completion, or permission to retry.
-    recovered?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-    pendingReceipt?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-  };
-  transferId?: string;
   lastCompute?: ComputeAssignment;
   id: string;
   title: string;
   contextPending?: true;
-  scratchHistory?: { accountId: string; provider: Provider; count: number };
+  /**
+   * What Hive tells the first new session after a move to this computer. It goes
+   * when a session starts. Never shown or copied to another computer.
+   */
+  arrivalBrief?: string;
+  /**
+   * This agent runs on another computer, named by its host ID. `there` is its chat
+   * on that computer, once it has one. `done` means its report, or its end, came back.
+   */
+  elsewhere?: { host: string; there?: string; done?: true };
+  scratchHistory?: {
+    accountId?: string;
+    provider: Provider;
+    count: number;
+    /** It came from another computer, with every message. */
+    computer?: true;
+  };
+  // Legacy marker. Earlier accounts’ messages must never be forwarded.
+  drainHistory?: { accountId: string; provider: Provider; count: number };
   provider: Provider;
   model?: string;
   // The reasoning level the owner chose for the lead. Sent to the provider with
@@ -338,8 +364,12 @@ export type Thread = {
     | 'interrupted';
   messages: Message[];
   queue: Work[];
-  active?: Work & { compacting?: true; startedAt: number; permission?: 'auto' | 'ask' };
+  active?: Work & { compacting?: true; startedAt: number; permission?: PermissionMode };
+  /** How this thread runs, chosen when it started. Older threads follow the default. */
+  permission?: PermissionMode;
   approval?: { id: string; text: string };
+  // Keys an agent asked for, while `status` is `approval`. Names and reasons only.
+  secretRequest?: SecretRequest;
   canSteer?: boolean;
   reason?: string;
   wakeAt?: number;
@@ -430,14 +460,23 @@ export type RenderState = {
   blocked: string | null;
 };
 
-export type PoolMachine = {
-  id: string;
-  name: string;
-  lastReportAt: number | null;
-  capabilities: import('../../worker/src/pairing.ts').Capabilities | null;
-  activity: Omit<import('../../worker/src/pairing.ts').MachineActivity, 'sampledAt'> | null;
-};
+// The owner may receive the failed request before the project status event.
+// Show both as one persistent notice until the service restarts.
+export const projectStorageError =
+  'Hive could not save changes. Copy your drafts and check project storage before reopening.';
+
 export interface Snapshot {
+  // A catalog identifies the same project on both the default and named route.
+  hostProjectId?: string;
+  // Paired phones belong to the project that started this service.
+  secondaryProject?: true;
+  // Older hosts don't report these. Count slots until the adapter actually
+  // exits, even if Stop already cleared the turn on the thread.
+  service?: {
+    live: number;
+    writeFailed?: true;
+    update?: 'workspace' | 'hardware' | 'ready';
+  };
   // Changes when the project service is replaced, even on the same port.
   workspaceScope?: string;
   extensions?: import('../../extensions/src/api.ts').ExtensionState;
@@ -451,34 +490,21 @@ export interface Snapshot {
     global: boolean;
   };
   scratchWorkspace?: boolean;
-  handoff?: {
-    deviceId: string;
-    placement?: {
-      allowed: string[];
-      scopes?: Record<string, import('./task-placement.ts').RoutingScope>;
-      costs: Record<string, import('./task-placement.ts').LinkCost>;
-      durations?: import('./task-placement.ts').TaskDurations;
-      separatePython?: true;
-    };
-    state: import('./task-handoff.ts').TaskState | null;
-    uncertain?: import('./task-handoff.ts').UncertainTask[];
-    receiptOnly?: string[];
-  };
   hardware?: HardwareState;
-  wakeConfigured?: string[];
-  machines: PoolMachine[];
   usage: AccountUsage[];
-  permission: 'auto' | 'ask';
+  /** The mode new threads start in. */
+  permission: PermissionMode;
   autoTitles: boolean;
   autoSettle: AutoSettleSettings;
+  // Account drainage, with eligible verified subscriptions in the displayed order.
+  drainage: { enabled: boolean; order: import('./account-drainage.ts').DrainageOrder };
   accounts: Account[];
   checkingAccounts: boolean;
+  /** The host's latest plan limits by account id, read on start and every five minutes. */
+  limits?: Record<string, UsageWindow[]>;
   installed: Provider[];
   desktopLogin: boolean;
   render?: RenderState;
-  trial?: import('./render-trial.ts').TrialState | null;
-  trialReady?: boolean;
-  batch?: import('./render-trial.ts').BatchState;
   encoder: import('../../worker/src/encoder.ts').EncodeResult | 'testing' | null;
   specs: import('../../worker/src/inventory.ts').Inventory | null;
   inventoryStatus: 'collecting' | 'ready' | 'unavailable';
@@ -488,7 +514,6 @@ export interface Snapshot {
   machine: string;
   limit: number;
   sharedTurns?: boolean;
-  heavy?: { configured: number | null; automatic: number; limit: number; capacity: number; active: number };
   coordination?: import('./coordination.ts').CoordinationSettings & {
     /** This project can give a thread its own Git worktree. */
     isolation: boolean;

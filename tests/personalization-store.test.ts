@@ -226,7 +226,7 @@ test('thread grants upgrade any write to schema 11 atomically and never downgrad
   assert.throws(() => store.write([granted], 'update', receipt));
   assert.equal(version(), 1);
   assert.deepEqual(store.read(), [plain]);
-  store.write([granted, { ...plain, id: randomUUID(), pairedRound: randomUUID() }], 'update');
+  store.write([granted, { ...plain, id: randomUUID() }], 'update');
   assert.equal(version(), 11);
   assert.equal(createBackup(file(), file('backup')).schema, 11);
   assert.equal(restoreBackup(file('backup'), file('restored')).schema, 11);

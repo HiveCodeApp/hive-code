@@ -9,7 +9,7 @@ Open **Settings → Extensions**, or choose **Manage extensions** from the [Agen
 | Games → Pulse Pairs | Open the row, choose **Allow and enable**, then **Play**. Match two cards at a time. | A color for the current agent, work mode, number of active turns and a power-saving flag. |
 | Workloads → Parallel planner | Enable it and change the CPU, RAM and disk requirements for one job or the total job limit. | Logical core count, CPU load, total and available memory, disk headroom, active turn count and whether the host can take work. |
 
-Ten bundled games are available by default. Turn a switch off to revoke the corresponding grant. Hive removes a disabled game from the gallery, ends its active session and closes its worker. Closing a planner stops its worker. Disabling the last planner also removes the hardware sample from the extension feed. Agent turns, pending approvals and project files are independent of the library.
+Every bundled game is available by default. Turn a switch off to revoke the corresponding grant. Hive removes a disabled game from the gallery, ends its active session and closes its worker. Closing a planner stops its worker. Disabling the last planner also removes the hardware sample from the extension feed. Agent turns, pending approvals and project files are independent of the library.
 
 The planner estimates how many **additional** jobs fit. Each resource limits the estimate separately. Hive reserves 10% of CPU, the larger of 1 GiB or 10% of RAM, and the larger of 2 GiB or 5% of disk. Active work counts toward the total job limit. A blocked host gets zero slots. This tool never changes machine limits, reserves a slot or starts a process. The [task hardware](task-hardware.md) and [admission](host.md) rules still decide whether to run work.
 
@@ -28,6 +28,17 @@ There is no public directory or remote installation service. Share signed packag
 Use **Install file** again with a newer three-part version. Updates must preserve the package ID, author, kind and signing key, including unsigned status. Review any configuration changes. An enabled package keeps only access already granted. An expansion leaves it disabled until you approve the new request. A disabled package stays disabled.
 
 **Roll back** restores the single previous manifest and consumes the rollback point. An older version cannot recover revoked access. **Uninstall** removes the custom package and its rollback copy. A built-in can be disabled and is updated with Hive. Another window changing the library invalidates open confirmations and pending reviews. An old download link cannot fetch a different version.
+
+## Add a bundled game
+
+A bundled game ships with Hive as trusted code. Add these, and nothing else needs a change:
+
+1. An entry in [packages/extensions/src/games.ts](../packages/extensions/src/games.ts). The manifest schema, the extension library, gallery order, Settings search and the test counts all read this list.
+2. A player at `apps/web/src/rush/games/<game>.tsx` whose default export creates the game's session. Agent Arcade finds it by file name.
+3. A gallery tile at `apps/web/src/rush/tiles/<game>.webp`.
+4. Optionally, a focused browser check at `tests/arcade/<name>.ts`. `pnpm exec tsx tests/rush-browser.ts --<name>` runs it.
+
+`pnpm exec tsx --test tests/arcade-registry.test.ts` confirms each entry has its player and tile. Fonts added as `@fontsource` dependencies are credited in the build's notices automatically.
 
 ## Compatibility kit
 
@@ -73,5 +84,6 @@ The [verification code](../packages/extensions/src/verification.ts) computes the
 - Only code shipped with Hive runs. A [worker](../apps/web/src/extensions.worker.ts) executes the [bounded operations](../packages/extensions/src/runtime.ts) for custom configurations. Ordered replies, shape checks, a 16-request limit and a four-second deadline isolate malformed or stalled operations. Switch games or reopen the planner to create a fresh worker.
 - The [activity event](../packages/extensions/src/api.ts) gives the game renderer a limited status and a pause signal for a lost connection. Without the activity grant it gets a neutral palette, zero active tasks and a low-power setting. No game receives an approval ID, question text, command callback, chat, path, account name or credential through this interface.
 - Existing native games are trusted components inside the active renderer. A render exception can be contained, but a defect that blocks a shared renderer can affect its whole window. The [desktop pop-out](../apps/desktop/src/arcade.ts) uses a separate renderer and temporary session. Its bridge can ask Hive to open the current notice or close the window. Only Hive knows the target thread and can answer an approval.
+- Rush League runs from bundled source. Play in the main window to keep local progress. The detached Arcade has separate temporary storage that disappears when its window closes.
 - [Rooftop Rhythm](hive-rush.md#rooftop-rhythm) keeps imported clips in the player’s local browser profile. Disabling the game preserves those files. Remove them through **My videos**. Only the built-in inline game can ask the owner to prepare a video task from a link. The owner constructs an unsent draft. The game gets no account details, draft text or send permission. The pop-out and installed packages have no draft action.
 - Version 1 supports these two template families. Adding executable code, new template implementations, permission types or a public catalog requires a separate review. See [verification](verification.md#extensions-and-arcade) for the acceptance checks.

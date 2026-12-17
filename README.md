@@ -2,7 +2,7 @@
 
 **Hive** is a home for your coding agents. Run Claude Code and Codex side by side, put them on a team, and keep track of what each one is doing, all on your own computer.
 
-It's built to be dependable. Your work survives restarts, agents can each get their own copy of the project so they don't trip over each other, and in Ask mode they check with you before they act.
+Hive saves conversations and queued work locally. Agents can each get their own copy of the project so they don't trip over each other. In Ask mode they check with you before they act. [Unsent drafts](docs/windows.md#recover-an-unsent-message) have a shorter lifetime, so copy them before quitting.
 
 It also doesn't take itself too seriously. There's an arcade for while your agents work, a mode called Zerg, and bees that fly around while it updates. The engineering is serious. We're trying not to be.
 
@@ -18,7 +18,7 @@ You'll also want [Claude Code](https://code.claude.com/docs) or the [Codex CLI](
 
 ## What it does
 
-- **Runs many threads at once.** Each one can work in [its own Git worktree](docs/workspaces.md), see [what the others are changing](docs/coordination.md) and wait for one to finish.
+- **Runs many threads at once.** Threads in [separate Git worktrees](docs/workspaces.md) can edit the same files in parallel. [See where edits overlap or steer a thread](docs/coordination.md) while it works.
 - **Builds teams.** In [Swarm](docs/swarm.md), several agents split a task and report to a lead. In **Review**, one agent checks another's work. **Zerg** is for when subtlety has failed you.
 - **Keeps you in charge.** Approve commands one by one in Ask mode, steer an agent in the middle of a turn, or stop it.
 - **Waits so you don't have to.** [Schedule work](docs/schedules.md), run it overnight, or sleep until a usage limit resets.
@@ -45,7 +45,7 @@ Hive is an independent project. It is not affiliated with, endorsed by or sponso
 
 ## Before you let it loose
 
-Agents run commands on your computer with your permissions. In **Auto**, the default, they edit files and run ordinary commands without asking. Choose **Ask** in **Settings → General → Permissions** to approve each one. Use projects you trust, keep secrets out of prompts, and read [how far Hive can protect you](docs/guide.md#trust-boundary).
+Agents run commands on your computer with your permissions. In **Auto**, the default, they edit files and run ordinary commands without asking. Choose **Supervised** or **Auto-accept edits** in **Settings → Threads**, or for one chat below the message box, to approve them yourself. Use projects you trust, keep secrets out of prompts, and read [how far Hive can protect you](docs/guide.md#trust-boundary).
 
 ## Join in
 

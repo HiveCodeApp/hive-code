@@ -10,9 +10,9 @@ Live verification used synthetic prompts, disposable workspaces and the host CLI
 
 Each connected account has a dedicated CLI profile. Hive verifies the provider identity before the first confirmation and rechecks it on future turns. An unexpected email or billing type blocks the profile. An Anthropic Console profile must report the key its own sign-in created. Keys from the environment or a helper script are refused. Claude Code can also store a Console sign-in without a key or an email, which Hive shows as unconfirmed and does not use. Each Claude profile sets its own `ANTHROPIC_CONFIG_DIR` beside `CLAUDE_CONFIG_DIR`, so two Console sign-ins never share a folder. Hive fetches visible models using Codex model/list or Claude initialization without sending a user prompt. The same catalogue says which model a Claude alias such as `fable` runs today, since the CLI sometimes names an alias without its version. Hive also reports the reasoning level a model runs at, and sends one only when the owner chose it for that chat. The catalogue lists the levels each model accepts. A chosen level goes to Claude as `--effort` and to Codex as a setting of the thread and of each turn. Claude falls back to the model's default for a level the model lacks and says so in the same settings answer, so the label never repeats a level that was refused. A Codex thread states its level when it opens, and the catalogue gives each model's starting level. A Claude session answers a settings request sent beside the prompt. Before a first turn, Hive asks the Claude CLI once per model, because the starting level differs between models and releases, and keeps the answer for five minutes. None of these checks sends a prompt. The desktop and browser default to Auto. The original probe behavior below describes Ask mode.
 
-Interactive Codex turns use on-request approvals so the reviewer can change mid-turn. **Auto** starts with workspace-write isolation and automatic review. **Ask** starts with read-only isolation and manual review. Hive sends `turn/settings/update` with the current provider thread and turn IDs and checks for `applied`. The reviewer changes for subsequent steps. The sandbox stays fixed, and Codex commands already sent to the user remain pending. Swarm and Zerg workers use the lead’s approval controls. Review mode, legacy read-only agents and standalone probes retain their strict policy.
+Interactive Codex turns use on-request approvals so the reviewer can change mid-turn. **Auto** starts with workspace-write isolation and automatic review. **Auto-accept edits** starts with workspace-write isolation and manual review of anything outside it; Hive accepts file changes inside the project. **Ask** (Supervised) starts with read-only isolation and manual review. **Full access** starts the thread with `danger-full-access` and approval policy `never`; a live switch out of it is refused for that turn. Hive sends `turn/settings/update` with the current provider thread and turn IDs and checks for `applied`. The reviewer changes for subsequent steps. The sandbox stays fixed, and Codex commands already sent to the user remain pending. Swarm and Zerg workers use the lead’s approval controls. Review mode, legacy read-only agents and standalone probes retain their strict policy.
 
-Claude checks the active mode on each tool request. Enabling **Auto** also rechecks pending workspace edits and eligible foreground Claude commands: those inside a confirmed sandbox, and any foreground command on a host that has no sandbox to offer. This change affects the selected turn and the machine default for future turns. Other running threads retain their mode.
+Claude checks the active mode on each tool request. **Auto-accept edits** approves edits to files inside the project and asks about everything else. **Full access** requests no command sandbox and allows every tool, but Hive still declines file paths outside the project. Enabling **Auto** also rechecks pending workspace edits and eligible foreground Claude commands: those inside a confirmed sandbox, and any foreground command on a host that has no sandbox to offer. This change affects the selected turn and the machine default for future turns. Other running threads retain their mode.
 
 ## Entry point
 
@@ -63,6 +63,20 @@ Neither adapter passes a bypass flag, and neither ever answers "approve for the 
 - `--setting-sources ""` and `--strict-mcp-config`: user, project and local settings are not loaded, so their allow rules, hooks and MCP servers cannot approve or run anything. An inline `--settings` adds `ask` rules for `Bash`, `Edit`, `Write`, `NotebookEdit`, `WebFetch` and `WebSearch` and sets `disableAllHooks`.
 - Any tool call with a path outside the workspace is denied without asking. `Read`, `Glob`, `Grep` and `LS` inside the workspace are allowed without asking. Everything else goes to `approve`.
 - A gated tool that returns a successful result with no recorded decision stops the run with `policy`. This is a detection after the fact, in case a future CLI version ignores the inline settings.
+
+## Private key requests
+
+An interactive turn that can edit files is offered Hive's two [key tools](secrets.md) over streamable HTTP on loopback. Read-only runs and reviewers are not.
+
+| | Codex | Claude Code |
+| --- | --- | --- |
+| Address and token | `mcp_servers.hive_keys` in the `config` of `thread/start` and `thread/resume`, over stdin | `--mcp-config` with a file in a new folder only this user can open, deleted after the turn |
+| Permission | `default_tools_approval_mode: approve` for this server only. If the CLI asks anyway, the adapter accepts these two tools and declines every other elicitation. | The adapter allows these two tools when the CLI asks. Other tools keep their usual rules. |
+| Waiting | `tool_timeout_sec` of seven days | `timeout` of seven days |
+
+Without `approve`, Codex in **Auto** sends the call to its own reviewer, which can refuse it before the owner sees anything. While a call waits, Hive also sends a comment every 15 seconds to keep the connection active.
+
+Checked on 2026-12-16 with the versions above, throwaway profiles and a scripted local model in place of the provider. No account was used. Both CLIs listed and called the tools in Auto and Ask, resumed the session with a new token, ended the wait when the turn was stopped, and held a single call open for 16 minutes. Longer waits, live models and Windows were not tested.
 
 ## Limits to know about
 

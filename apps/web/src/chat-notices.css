@@ -107,6 +107,22 @@
 .chat-notice > [role='status'] button:not(.gold):hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 10%, var(--inset));
 }
+.chat-notice .thread-wait {
+  flex: 1;
+}
+.thread-wait > span {
+  flex: 1 1 152px;
+  min-width: 0;
+}
+.chat-notice .thread-wait > span button:not(.gold) {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+}
 .notice-close {
   position: sticky;
   top: 0;
@@ -233,15 +249,6 @@
 .chat-notice-icon {
   align-self: flex-start;
 }
-.queue-progress {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
-  fill: none;
-  stroke: var(--graph);
-  stroke-linecap: round;
-  stroke-width: 2px;
-}
 .queue-copy {
   display: contents;
 }
@@ -287,13 +294,6 @@
   padding: 7px;
   color: var(--muted);
 }
-.queue-controls .queue-start {
-  font-size: 12px;
-  min-height: 30px;
-  padding-inline: 9px;
-  border-radius: 8px;
-  white-space: nowrap;
-}
 @container notification (width >= 330px) {
   .queue-status:not([data-resuming]) {
     grid-template-columns: auto 1fr auto;
@@ -329,15 +329,11 @@
     padding-inline: 6px;
     white-space: nowrap;
   }
-  .queue-controls .queue-start svg,
   .chat-notice .voice-actions svg {
     display: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .queue-progress circle {
-    transition: stroke-dashoffset 340ms cubic-bezier(0.22, 0.75, 0.25, 1);
-  }
   .queue-status button,
   .chat-notice :is([role='status'], .voice-row) button {
     transition:

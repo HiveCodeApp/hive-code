@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import type { Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -44,10 +45,6 @@ function targets(state: Snapshot, scope: MemoryScope) {
         !t.schedule &&
         !t.scratch &&
         !t.retired &&
-        !t.transferId &&
-        !t.handoff &&
-        !t.paired &&
-        !t.pairedRound &&
         !t.personal?.skip &&
         (scope !== 'swarm' || t.workingSwarm),
     )
@@ -144,14 +141,17 @@ export function MemorySetting({ state }: { state: Snapshot }) {
     setBusy(true);
     confirm(undefined);
     try {
-      const response = await fetch(shared ? '/api/personal/global' : '/api/personal/memory', {
-        signal,
-        ...(action && {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(action),
-        }),
-      });
+      const response = await fetch(
+        shared ? apiPath('/api/personal/global') : apiPath('/api/personal/memory'),
+        {
+          signal,
+          ...(action && {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(action),
+          }),
+        },
+      );
       if (!response.ok) {
         const reason = await response.json().catch(() => undefined);
         if (!signal.aborted)
@@ -441,7 +441,7 @@ export function MemorySetting({ state }: { state: Snapshot }) {
           text={
             (state.personal?.context === false
               ? 'Project context is off. Enable it to use memories here.'
-              : 'Demos, scheduled runs and paired tasks skip memories.') +
+              : 'Demos and scheduled runs skip memories.') +
             ' Earlier chats, provider sessions and backups may keep copies.'
           }
         />

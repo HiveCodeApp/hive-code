@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import type { Offer, Patch } from './feed.ts';
+import { PreviewError, type Offer, type Patch } from './feed.ts';
 import { previewSigner, readManifest } from './manifest.ts';
 
 const repo = 'HiveCodeApp/hive-code-private';
@@ -18,8 +18,7 @@ const env = () => ({
   GH_DEBUG: '',
 });
 
-/** A problem the person can fix. The message is shown as it is. */
-export class PreviewError extends Error {}
+export { PreviewError };
 
 function cli() {
   const dirs = [

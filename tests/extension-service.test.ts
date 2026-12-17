@@ -11,6 +11,7 @@ import { demo } from '../packages/core/src/demo.ts';
 import type { Library, PackageReview } from '../packages/extensions/src/api.ts';
 import { extensionExport, issueReport } from '../packages/extensions/src/api.ts';
 import { bundledExtensions, optionalExtensions } from '../packages/extensions/src/bundled.ts';
+import { arcadeGames } from '../packages/extensions/src/games.ts';
 import { extensionBytes, parseManifest } from '../packages/extensions/src/manifest.ts';
 import { openRegistry } from '../packages/extensions/src/registry.ts';
 import { digestManifest, fingerprint, signManifest } from '../packages/extensions/src/verification.ts';
@@ -266,10 +267,14 @@ test('a permission increase stops the game, and disabling it leaves a live demo 
 test('optional games and the limited hardware sample follow their own grants', async (ctx) => {
   const host = await fixture(ctx);
   const initial = (await host.state()).extensions!;
-  assert.equal(initial.games.length, 10);
-  assert.deepEqual(initial.games.find((game) => game.id === 'hive.stratos')?.game, {
+  assert.equal(initial.games.length, arcadeGames.length);
+  assert.deepEqual(initial.games.find((game) => game.id === 'hive.rush-league')?.game, {
     template: 'bundled',
-    game: 'stratos',
+    game: 'league',
+  });
+  assert.deepEqual(initial.games.find((game) => game.id === 'hive.aim-relay')?.game, {
+    template: 'bundled',
+    game: 'aim',
   });
   assert.deepEqual(initial.games.find((game) => game.id === 'hive.rooftop-rhythm')?.game, {
     template: 'bundled',
@@ -287,7 +292,7 @@ test('optional games and the limited hardware sample follow their own grants', a
   assert.equal(initial.sample, undefined);
   await host.library({ kind: 'enable', id: pulse, revision: 0, grants: ['activity'] });
   const arcade = (await host.state()).extensions!;
-  assert.equal(arcade.games.length, 11);
+  assert.equal(arcade.games.length, arcadeGames.length + 1);
   assert.equal(arcade.games.find((g) => g.id === pulse)?.activity, true);
   assert.equal(arcade.sample, undefined);
   await host.request('extensions', { kind: 'enable', id: planner, revision: 1, grants: ['activity'] }, 409);

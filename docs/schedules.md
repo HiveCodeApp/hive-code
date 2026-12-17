@@ -36,7 +36,7 @@ A follow-up, steering or explicitly returning a check to Working keeps it there.
 
 ## Wait for a usage reset
 
-After a quota pause, **Sleep until reset** offers a single retry on the same profile when Hive has a recent, explicit limit and a future reset time. Where multiple windows are exhausted, Hive uses the latest known reset. If a fresh exhausted window has no reset time, use the moon to choose a wake time or stay paused.
+After a quota pause, **Sleep until reset** offers a single retry on the same profile when Hive has a recent, explicit limit and a future reset time. Where multiple windows are exhausted, Hive uses the latest known reset. If a fresh exhausted window has no reset time, the thread stays paused until you continue it.
 
 Hive checks recorded limits at wake and again before dispatch. If the original account is still connecting or a machine is busy, the retry stays tied to that account and queue item across restarts. A new limit blocks it until another decision. Removing the sleeping retry leaves future occurrences intact. A follow-up already in the queue still waits for the chosen wake time. A retry that hits quota again waits for another decision. No automatic account switch or paid fallback is requested. A reported reset does not guarantee capacity.
 

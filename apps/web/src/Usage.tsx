@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { accountLabel, accountPlan } from './accountLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -32,14 +33,29 @@ function change(update: () => void) {
   });
 }
 
+// Claude's extra usage is billed separately and is not a plan limit.
+const paid = /(?:^|[ ._-])(?:overage|paid|credits?)(?:$|[ ._-])/i;
+
 function currentWindows(rows: UsageWindow[], now: number) {
-  return [...rows]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+  const sorted = rows.filter((w) => !paid.test(w.label)).sort((a, b) => b.updatedAt - a.updatedAt);
+  return sorted
     .filter(
-      (w, i, sorted) =>
+      (w, i) =>
         sorted.findIndex((r) => r.label === w.label) === i &&
         (w.resetsAt ? w.resetsAt > now : now - w.updatedAt < dayMs),
     )
+    .map((w) => {
+      if (w.usedPercent != null) return w;
+      // Claude's turns report only a status. Keep the percentage last read for the same window.
+      const read = sorted.find(
+        (r) =>
+          r.label === w.label &&
+          r.usedPercent != null &&
+          (!r.resetsAt || !w.resetsAt || r.resetsAt === w.resetsAt) &&
+          (r.resetsAt ? r.resetsAt > now : now - r.updatedAt < dayMs),
+      );
+      return read ? { ...w, usedPercent: read.usedPercent, resetsAt: w.resetsAt ?? read.resetsAt } : w;
+    })
     .sort((a, b) => (a.resetsAt ?? Infinity) - (b.resetsAt ?? Infinity));
 }
 
@@ -190,7 +206,7 @@ function useHiveUsage(open: boolean, project: AccountUsage[], accounts: Account[
     request.current = controller;
     let result: HiveUsage | null = null;
     try {
-      const response = await fetch('/api/usage', { signal: controller.signal });
+      const response = await fetch(apiPath('/api/usage'), { signal: controller.signal });
       if (response.ok) result = await response.json();
     } catch {
       // Keep the last successful aggregate, or fall back to the project snapshot on first load.
@@ -259,12 +275,14 @@ export function UsageButton({
   accounts,
   chosen,
   usage,
+  limits: hostLimits,
   manage,
   project,
 }: {
   accounts: Account[];
   chosen?: Account;
   usage: AccountUsage[];
+  limits?: Record<string, UsageWindow[]>;
   manage: () => void;
   project?: string;
 }) {
@@ -272,7 +290,7 @@ export function UsageButton({
   const [id, select] = useState('');
   const [scope, setScope] = useState('all');
   const [range, setRange] = useState(7);
-  const [tab, setTab] = useState('Tokens');
+  const [tab, setTab] = useState('Limits');
   const modal = useModal(() => show(false));
   const { data, reports, refresh, refreshing, failed, stale } = useHiveUsage(open, usage, accounts);
   const primary = chosen ?? accounts[0];
@@ -294,14 +312,17 @@ export function UsageButton({
   function windowsFor(account: Account) {
     if (account.billing === 'api') return [];
     const windows = (list?: AccountUsage[]) => list?.find((u) => u.accountId === account.id)?.windows ?? [];
-    return currentWindows([...windows(usage), ...windows(data?.usage), ...(reports[account.id] ?? [])], now);
+    return currentWindows(
+      [
+        ...windows(usage),
+        ...windows(data?.usage),
+        ...(hostLimits?.[account.id] ?? []),
+        ...(reports[account.id] ?? []),
+      ],
+      now,
+    );
   }
   const used = primary && windowsFor(primary).find((w) => w.usedPercent != null);
-  const tip = used
-    ? 'Usage · ' + primary.label + ' · ' + used.label + ' · ' + fmt(used.usedPercent!) + '% used'
-    : primary?.billing === 'api'
-      ? 'Usage · API billing'
-      : 'Usage and limits';
   const report = scope === 'all' && data ? data.usage : usage;
   const start = new Date(now - (range - 1) * dayMs).toISOString().slice(0, 10);
   const today = new Date(now).toISOString().slice(0, 10);
@@ -318,14 +339,14 @@ export function UsageButton({
     <>
       <button
         className="utility usage-button"
-        data-tip={tip}
+        data-tip="Usage"
         aria-label="Usage"
         aria-haspopup="dialog"
         onClick={() => {
           select('');
           setScope('all');
           setRange(7);
-          setTab('Tokens');
+          setTab('Limits');
           show(true);
         }}
       >
@@ -352,7 +373,7 @@ export function UsageButton({
                     chooseTab(limits ? 'Tokens' : 'Limits');
                   }}
                 >
-                  {['Tokens', 'Limits'].map((name) => (
+                  {['Limits', 'Tokens'].map((name) => (
                     <button
                       key={name}
                       role="tab"

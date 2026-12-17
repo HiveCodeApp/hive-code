@@ -1,4 +1,5 @@
 export const noticeTitle = 'Hive · Third-party notices';
+export const licenseFile = 'assets/hive-license.txt';
 export const noticeDivider = '\n\n----------------------------------------\n\n';
 export type Notice = { name: string; version: string; license: string; text: string };
 

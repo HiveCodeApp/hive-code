@@ -1,3 +1,4 @@
+import { apiPath } from './api';
 import { useEffect, useState } from 'react';
 import type { ModelOption, Snapshot } from '../../../packages/contracts/src/index.ts';
 import { dictionarySchema, type ProfileCard } from '../../../packages/contracts/src/personal.ts';
@@ -48,7 +49,7 @@ function useProjectDocument<T>(
     window.addEventListener(event, updated);
     async function load() {
       try {
-        const r = await fetch('/api/personal/' + name, { signal });
+        const r = await fetch(apiPath('/api/personal/') + name, { signal });
         if (r.ok && apply(await r.json())) return;
       } catch {
         /* Retry a transient startup failure without interrupting typing. */
@@ -99,7 +100,7 @@ export function specialistOptions(profiles: ProfileCard[], accountId?: string, m
       description:
         unavailable ||
         [
-          p.access === 'read-only' ? 'Read-only' : p.access === 'ask' ? 'Ask' : 'Machine permissions',
+          p.access === 'read-only' ? 'Read-only' : p.access === 'ask' ? 'Supervised' : 'Thread settings',
           p.access === 'read-only' || !p.maxAgents
             ? 'Solo'
             : 'Up to ' + p.maxAgents + (p.maxAgents === 1 ? ' agent' : ' agents'),

@@ -101,8 +101,6 @@ function Wheel({
 }
 
 export function TimeDialog({
-  sleep,
-  snooze,
   schedule,
   manager,
   modal,
@@ -110,8 +108,6 @@ export function TimeDialog({
   pending,
   error,
 }: {
-  sleep: boolean;
-  snooze?: boolean;
   schedule?: Schedule;
   manager?: ScheduleManager;
   modal: ModalControls;
@@ -159,12 +155,7 @@ export function TimeDialog({
   }
   const toggleEditor = () => startTransition(() => setEditing(!editing));
   return (
-    <Modal
-      title={
-        snooze ? 'Snooze until' : sleep ? 'Sleep thread' : manager ? 'Scheduled task' : 'Schedule message'
-      }
-      modal={modal}
-    >
+    <Modal title={manager ? 'Scheduled task' : 'Schedule message'} modal={modal}>
       <ViewTransition default="thread-move">
         <div className="time-picker">
           {manager && !editing ? (
@@ -202,78 +193,74 @@ export function TimeDialog({
                   />
                 </label>
               </div>
-              <div className="time-wheels" role="group" aria-label={sleep ? 'Wake time' : 'Start time'}>
+              <div className="time-wheels" role="group" aria-label="Start time">
                 <Wheel label="Hour" min={1} values={hours} index={hour} change={setHour} />
                 <span aria-hidden>:</span>
                 <Wheel label="Minute" values={minutes} index={minute} change={setMinute} />
                 <Wheel label="AM or PM" values={['AM', 'PM']} index={period} change={setPeriod} />
               </div>
-              {!sleep && (
-                <>
+              <div className="setting-line">
+                Repeat
+                <Dropdown
+                  aria-label="Repeat"
+                  value={interval ?? ''}
+                  onChange={(value) => repeat((value as Schedule['interval']) || undefined)}
+                  options={[...intervals]}
+                />
+              </div>
+              <div className="schedule-expand" data-open={calendar} inert={!calendar}>
+                <div>
                   <div className="setting-line">
-                    Repeat
+                    Time zone
                     <Dropdown
-                      aria-label="Repeat"
-                      value={interval ?? ''}
-                      onChange={(value) => repeat((value as Schedule['interval']) || undefined)}
-                      options={[...intervals]}
+                      aria-label="Time zone"
+                      value={zone}
+                      onChange={(value) => setZone(value)}
+                      options={zones}
                     />
                   </div>
-                  <div className="schedule-expand" data-open={calendar} inert={!calendar}>
-                    <div>
-                      <div className="setting-line">
-                        Time zone
-                        <Dropdown
-                          aria-label="Time zone"
-                          value={zone}
-                          onChange={(value) => setZone(value)}
-                          options={zones}
-                        />
-                      </div>
-                    </div>
+                </div>
+              </div>
+              <div className="schedule-expand" data-open={!!interval} inert={!interval}>
+                <div>
+                  <label className="setting-line">
+                    {manager ? 'Runs left' : 'Total runs'}
+                    <input
+                      className="run-count"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Unlimited"
+                      maxLength={3}
+                      value={count}
+                      aria-invalid={badCount}
+                      onChange={(e) => {
+                        if (/^\d*$/.test(e.target.value)) setCount(e.target.value);
+                      }}
+                    />
+                  </label>
+                  <div className="schedule-next">
+                    {upcoming.length ? (
+                      upcoming.map((label, i) => (
+                        <div className="schedule-when" key={i}>
+                          <span>{i ? 'Then' : 'Next'}</span>
+                          {label}
+                        </div>
+                      ))
+                    ) : (
+                      <span>
+                        {badCount
+                          ? 'Use 1–365 runs or leave blank for unlimited.'
+                          : 'Choose a future start time.'}
+                      </span>
+                    )}
+                    <small>
+                      {calendar
+                        ? 'Clock changes skip missing times and run repeated times once.'
+                        : 'Fixed intervals can shift local time when clocks change.'}
+                    </small>
                   </div>
-                  <div className="schedule-expand" data-open={!!interval} inert={!interval}>
-                    <div>
-                      <label className="setting-line">
-                        {manager ? 'Runs left' : 'Total runs'}
-                        <input
-                          className="run-count"
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="Unlimited"
-                          maxLength={3}
-                          value={count}
-                          aria-invalid={badCount}
-                          onChange={(e) => {
-                            if (/^\d*$/.test(e.target.value)) setCount(e.target.value);
-                          }}
-                        />
-                      </label>
-                      <div className="schedule-next">
-                        {upcoming.length ? (
-                          upcoming.map((label, i) => (
-                            <div className="schedule-when" key={i}>
-                              <span>{i ? 'Then' : 'Next'}</span>
-                              {label}
-                            </div>
-                          ))
-                        ) : (
-                          <span>
-                            {badCount
-                              ? 'Use 1–365 runs or leave blank for unlimited.'
-                              : 'Choose a future start time.'}
-                          </span>
-                        )}
-                        <small>
-                          {calendar
-                            ? 'Clock changes skip missing times and run repeated times once.'
-                            : 'Fixed intervals can shift local time when clocks change.'}
-                        </small>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
+                </div>
+              </div>
               {invalid && !valid ? (
                 <div role="alert">
                   {badCount
@@ -286,25 +273,9 @@ export function TimeDialog({
               <div className="time-actions">
                 <button
                   disabled={pending}
-                  onClick={() =>
-                    snooze
-                      ? modal.dismiss()
-                      : manager
-                        ? toggleEditor()
-                        : sleep || schedule
-                          ? save()
-                          : modal.dismiss()
-                  }
+                  onClick={() => (manager ? toggleEditor() : schedule ? save() : modal.dismiss())}
                 >
-                  {snooze
-                    ? 'Cancel'
-                    : sleep
-                      ? 'Sleep indefinitely'
-                      : manager
-                        ? 'Back'
-                        : schedule
-                          ? 'Remove schedule'
-                          : 'Cancel'}
+                  {manager ? 'Back' : schedule ? 'Remove schedule' : 'Cancel'}
                 </button>
                 <button
                   className="gold"
@@ -314,7 +285,7 @@ export function TimeDialog({
                     save({ at, interval, timeZone, runs });
                   }}
                 >
-                  {snooze ? 'Snooze' : sleep ? 'Set wake time' : manager ? 'Save timing' : 'Set schedule'}
+                  {manager ? 'Save timing' : 'Set schedule'}
                 </button>
               </div>
             </>

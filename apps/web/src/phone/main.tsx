@@ -1,3 +1,4 @@
+import { permissionLabels } from '../permissionLabels';
 import { DraftTextarea } from '../DraftField';
 import {
   createContext,
@@ -41,8 +42,11 @@ import type {
   PhoneThread,
 } from '../../../../packages/contracts/src/phone.ts';
 import Markdown from 'react-markdown';
+import { ProjectFilter, ClosedProject, projectRows, type Projects } from './Projects';
 import { Alerts } from './Alerts';
 import { ComputerVoice } from './ComputerVoice';
+import { ChatActivity } from '../ChatActivity';
+import { turnActivity, workspacePreparation } from '../groupToolActivity';
 import { Mark } from '../Mark';
 import { useDictation } from '../Dictation';
 import { forget, invoke, links, pair, PhoneError, type Link } from './keyring';
@@ -88,6 +92,16 @@ function Back({ label, go, disabled }: { label: string; go: () => void; disabled
     <button className="icon" aria-label={label} disabled={disabled} onClick={go}>
       <ArrowLeft />
     </button>
+  );
+}
+function ComputerLabel({ link }: { link: Link }) {
+  return (
+    <span>
+      <b>{link.all ? link.machine : link.project}</b>
+      <small>
+        {link.all ? 'All projects' : link.machine} · {access(link)}
+      </small>
+    </span>
   );
 }
 function Pairing({
@@ -181,19 +195,14 @@ function Pairing({
             ) : (
               <>
                 <h1>Computers</h1>
-                <p>Choose a paired project.</p>
+                <p>Choose a connection.</p>
                 <div className="device-list">
                   {items.map((link) => (
                     <article key={link.audience + link.id}>
                       <div className="row">
                         <button className="device" disabled={busy} onClick={() => choose(link)}>
                           <Monitor />
-                          <span>
-                            <b>{link.project}</b>
-                            <small>
-                              {link.machine} · {access(link)}
-                            </small>
-                          </span>
+                          <ComputerLabel link={link} />
                           <ChevronRight />
                         </button>
                         <button
@@ -229,7 +238,7 @@ function Pairing({
                 </div>
                 <button className="primary" onClick={() => change(() => add(true))}>
                   <Plus />
-                  Pair another project
+                  Add a connection
                 </button>
               </>
             )}
@@ -251,7 +260,15 @@ function teamLabel(t: PhoneThread) {
   const title = mode[0].toUpperCase() + mode.slice(1);
   return t.agents ? title + ' · ' + t.agents + (t.agents === 1 ? ' agent' : ' agents') : title;
 }
-function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) => void }) {
+function ThreadRow({
+  thread,
+  open,
+  project,
+}: {
+  project?: string;
+  thread: PhoneThread;
+  open: (id: string) => void;
+}) {
   const { id, title, model, provider, updated } = thread;
   return (
     <ViewTransition default="move">
@@ -260,6 +277,7 @@ function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) =
         <span className="grow">
           <b>{title}</b>
           <small>
+            {project && <span className="thread-project">{project}</span>}
             <span className={'phase ' + thread.status}>{status[thread.status]}</span>
             <span>
               {thread.parent ? 'Agent · ' : ''}
@@ -275,19 +293,28 @@ function ThreadRow({ thread, open }: { thread: PhoneThread; open: (id: string) =
 }
 
 function Threads({
+  projects,
   snapshot,
+  drafts,
   open,
   start,
   disabled,
 }: {
   snapshot: PhoneSnapshot;
+  drafts?: () => void;
   open: (id: string) => void;
+  projects?: Projects;
   start: () => void;
   disabled: boolean;
 }) {
   const [search, searchFor] = useState('');
   const match = search.trim().toLocaleLowerCase();
-  const threads = snapshot.threads.filter((t) => t.title.toLocaleLowerCase().includes(match));
+  const current = projects?.current;
+  const names = new Map(projects?.rows.map((p) => [p.id, p.name]));
+  const threads = snapshot.threads.filter(
+    (t) => (!current || t.project === current.id) && t.title.toLocaleLowerCase().includes(match),
+  );
+  const limited = snapshot.total > snapshot.threads.length;
   const active = (t: PhoneThread) => ['running', 'waiting', 'queued'].includes(t.status);
   const groups: [string, PhoneThread[]][] = [
     ['Needs you', threads.filter((t) => t.question)],
@@ -305,7 +332,13 @@ function Threads({
           </button>
         )}
       </div>
-      {(snapshot.threads.length > 6 || search) && (
+      {drafts && (
+        <button className="phone-drafts" onClick={drafts}>
+          Unsent drafts <ChevronRight />
+        </button>
+      )}
+      {projects && <ProjectFilter {...projects} />}
+      {current?.open !== false && (snapshot.threads.length > 6 || search) && (
         <label className="filter">
           <Search />
           <input
@@ -317,10 +350,12 @@ function Threads({
           />
         </label>
       )}
-      {!threads.length ? (
+      {projects && current && !current.open ? (
+        <ClosedProject key={current.id} projects={projects} disabled={disabled} />
+      ) : !threads.length ? (
         <div className="empty">
           <CircleDot />
-          <b>{match ? 'No matching threads' : 'No threads yet'}</b>
+          <b>{match ? 'No matching threads' : limited ? 'No recent threads' : 'No threads yet'}</b>
           {!match && (
             <p>
               {snapshot.accounts.length
@@ -341,7 +376,12 @@ function Threads({
                   </h2>
                   <div className="rows">
                     {items.map((t) => (
-                      <ThreadRow key={t.id} thread={t} open={open} />
+                      <ThreadRow
+                        key={t.id}
+                        thread={t}
+                        open={open}
+                        project={t.project && names.get(t.project)}
+                      />
                     ))}
                   </div>
                 </div>
@@ -349,16 +389,30 @@ function Threads({
             ),
         )
       )}
-      {snapshot.total > snapshot.threads.length && (
+      {limited && current?.open !== false && (
         <p className="aside">
-          Showing {snapshot.threads.length} of {snapshot.total} threads.
+          {current || match ? 'Filtering' : 'Showing'} {snapshot.threads.length} of {snapshot.total} threads.
         </p>
       )}
     </section>
   );
 }
 
-function Patch({ link, id, back, online }: { link: Link; id: string; back: () => void; online: boolean }) {
+function Patch({
+  link,
+  id,
+  project,
+  back,
+  online,
+  revoked,
+}: {
+  link: Link;
+  id: string;
+  project?: string;
+  back: () => void;
+  online: boolean;
+  revoked: () => void;
+}) {
   const [file, select] = useState<string>();
   const [attempt, retry] = useState(0);
   const [response, result] = useState<PhoneChanges>(),
@@ -369,20 +423,21 @@ function Patch({ link, id, back, online }: { link: Link; id: string; back: () =>
     const { signal } = controller;
     fail('');
     result(undefined);
-    void invoke<PhoneChanges>(link, { kind: 'changes', id, file }, signal)
+    void invoke<PhoneChanges>(link, { kind: 'changes', id, project, file }, signal)
       .then((res) => {
         if (!signal.aborted) change(() => result(res));
       })
       .catch((e) => {
-        if (!signal.aborted)
-          fail(
-            e instanceof PhoneError && e.status === 404
-              ? 'No preview available. Check the Git workspace on the computer.'
-              : errorText(e),
-          );
+        if (signal.aborted) return;
+        if (e instanceof PhoneError && e.status === 403) return revoked();
+        fail(
+          e instanceof PhoneError && e.status === 404
+            ? 'No preview available. Check the Git workspace on the computer.'
+            : errorText(e),
+        );
       });
     return () => controller.abort();
-  }, [file, link, id, online, attempt]);
+  }, [file, link, id, project, online, attempt, revoked]);
   return (
     <>
       <div className="row titlebar">
@@ -463,6 +518,7 @@ function useArmed(active: boolean) {
 const Drafts = createContext(new Map<string, Draft>());
 function Composer({
   id,
+  projectName,
   target,
   link,
   offer,
@@ -476,6 +532,7 @@ function Composer({
   team,
 }: {
   id: string;
+  projectName?: string;
   target: string;
   link?: Link;
   offer?: string;
@@ -495,7 +552,7 @@ function Composer({
   const draft = stored?.text ?? '';
   const changed = !!stored && stored.destination !== destination;
   function write(text: string, dictated = stored?.dictated) {
-    const next = text ? { text, destination, dictated } : undefined;
+    const next = text ? { text, destination, dictated, projectName } : undefined;
     if (next) drafts.set(id, next);
     else drafts.delete(id);
     render(next);
@@ -538,7 +595,8 @@ function Composer({
             </span>
           ) : (
             <span>
-              The task or settings changed. Check the account, mode and permissions before sending this draft.
+              The task or settings changed. Check the project, account, mode and permissions before sending
+              this draft.
             </span>
           )}
           <button
@@ -621,6 +679,7 @@ function Composer({
 }
 
 function NewThread({
+  projects,
   snapshot,
   send,
   live,
@@ -630,6 +689,7 @@ function NewThread({
   machine,
 }: {
   machine: string;
+  projects?: Projects;
   snapshot: PhoneSnapshot;
   send: Send;
   live: boolean;
@@ -641,6 +701,9 @@ function NewThread({
   const [swarm, setSwarm] = useState(false);
   const account = snapshot.accounts.find((a) => a.stamp === picked);
   const stamp = swarm ? account?.swarmStamp : account?.stamp;
+  const project = projects?.current;
+  const destination = projects ? project && stamp && project.id + '.' + stamp : stamp;
+  const available = !projects || (project?.open && !project.writeFailed);
   const show = (a: PhoneAccount) =>
     a.provider === 'demo' ? a.label : providers[a.provider] + ' · ' + a.label;
   return (
@@ -650,6 +713,38 @@ function NewThread({
         <h1>New thread</h1>
       </div>
       <div className="scroll new-form">
+        {projects && (
+          <ViewTransition>
+            <div className="project-choice">
+              <label>
+                Project
+                <select
+                  aria-label="Project"
+                  disabled={busy}
+                  value={project?.id ?? ''}
+                  onChange={(e) => {
+                    const id = e.currentTarget.value;
+                    change(() => projects.choose(id));
+                  }}
+                >
+                  <option value="" disabled>
+                    Choose a project
+                  </option>
+                  {projects.rows.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                      {!row.open && ' · Closed'}
+                      {row.writeFailed && ' · Can’t save'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {project && !project.open && (
+                <ClosedProject key={project.id} projects={projects} disabled={!live} />
+              )}
+            </div>
+          </ViewTransition>
+        )}
         <label>
           Run with
           <select
@@ -708,18 +803,20 @@ function NewThread({
         </ViewTransition>
       </div>
       <Composer
-        key={stamp}
+        key={destination}
         id="new"
-        target={account ? show(account) : 'New thread'}
-        destination={stamp}
-        disabled={!live || !stamp}
+        projectName={project?.name}
+        target={[project?.name, account ? show(account) : 'New thread'].filter(Boolean).join(' · ')}
+        destination={destination}
+        disabled={!live || !stamp || !available}
         team={swarm ? 'Swarm' : undefined}
         delivery={delivery}
-        permission={snapshot.permission === 'ask' ? 'Ask' : 'Auto'}
+        permission={permissionLabels[snapshot.permission]}
         submit={(text) =>
-          account && stamp
+          account && stamp && available
             ? send({
                 kind: 'create',
+                ...(project && { project: project.id }),
                 provider: account.provider,
                 accountId: account.id,
                 prompt: text,
@@ -775,6 +872,7 @@ function Question({
 }
 function Conversation({
   thread: t,
+  projectName,
   link,
   snapshot,
   back,
@@ -788,6 +886,7 @@ function Conversation({
 }: {
   open: (id: string) => void;
   thread: PhoneDetail;
+  projectName?: string;
   link: Link;
   snapshot: PhoneSnapshot;
   back: () => void;
@@ -799,115 +898,139 @@ function Conversation({
   control: boolean;
 }) {
   const [stopping, confirm] = useState<string>();
-  const log = useRef<HTMLDivElement>(null),
-    bottom = useRef(true);
+  const [following, follow] = useState(true);
+  const log = useRef<HTMLDivElement>(null);
+  // A banner can shorten the viewport before new messages arrive. Keep the
+  // same reading edge in both snapshots, even on a receipt-only update.
   useLayoutEffect(() => {
-    if (log.current && bottom.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [t.messages, t.approval]);
+    if (log.current && following) log.current.scrollTop = log.current.scrollHeight;
+  });
+  useLayoutEffect(() => {
+    const area = log.current;
+    const activity = area?.querySelector('.chat-activity');
+    if (!area || !activity || !following) return;
+    // The activity row keeps growing after the last snapshot. Follow its
+    // actual height until the reader chooses an earlier part of the log.
+    const observer = new ResizeObserver(() => {
+      area.scrollTop = area.scrollHeight;
+    });
+    observer.observe(activity);
+    return () => observer.disconnect();
+  }, [following]);
+  const messages = t.messages.filter((message) => !workspacePreparation(message));
   const canRead = t.workspace === 'isolated' || t.workspace === 'project';
-  const mode = t.restricted === 'read-only' ? 'Read-only' : t.permission === 'ask' ? 'Ask' : 'Auto';
-  const assigned = t.restricted ? mode : snapshot.permission === 'ask' ? 'Ask' : 'Auto';
+  const mode = t.restricted === 'read-only' ? 'Read-only' : permissionLabels[t.permission];
   return (
     <>
-      <div className="row titlebar">
-        <Back label="Threads" go={back} disabled={busy} />
-        <div className="grow">
-          <h1>{t.title}</h1>
-          <small>
-            <span className={'phase ' + t.status}>{status[t.status]}</span> ·{' '}
-            {t.model || providers[t.provider]}
-            {t.account ? ' · ' + t.account : ''}
-          </small>
-        </div>
-        {canRead && (
-          <button className="icon" aria-label="Changes" onClick={files} disabled={busy}>
-            <FileDiff />
-          </button>
-        )}
-        {t.stop && (
-          <button
-            className="icon"
-            aria-label="Stop work"
-            disabled={!live}
-            onClick={() => change(() => confirm(t.stop))}
-          >
-            <Square size={16} fill="currentColor" />
-          </button>
-        )}
-      </div>
-      <div
-        className="log scroll"
-        ref={log}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          bottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < 45;
-        }}
-      >
-        {teamLabel(t) && (
-          <p className="aside">
-            {teamLabel(t)}
-            {t.chatMode === 'swarm' || t.chatMode === 'zerg' ? ' · This computer coordinates the team.' : ''}
-          </p>
-        )}
-        {t.truncated && (
-          <p className="aside">
-            Showing the latest messages. Open Hive on your computer for the full thread.
-          </p>
-        )}
-        {t.messages.map((message) => (
-          <article key={message.id} className={'message ' + message.role}>
-            {message.role !== 'system' && (
-              <small>
-                {message.role === 'user'
-                  ? 'You'
-                  : message.model || (message.provider ? providers[message.provider] : 'Assistant')}
-                <time>{time(message.at)}</time>
-              </small>
-            )}
-            {message.role === 'assistant' ? (
-              <div dir="auto" className="reply">
-                <Markdown
-                  skipHtml
-                  components={{
-                    // Do not embed external media, navigate away, or request owner routes.
-                    a: ({ children }) => <span>{children}</span>,
-                    img: ({ alt }) => <span>{alt || '[Image]'}</span>,
-                  }}
-                >
-                  {message.text}
-                </Markdown>
-              </div>
-            ) : (
-              <div dir="auto">{message.text}</div>
-            )}
-          </article>
-        ))}
-        {t.parent && (
-          <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
-            <ArrowLeft />
-            Team lead
-          </button>
-        )}
-        {!!t.team?.length && (
-          <div className="team" role="group" aria-label="Team members">
-            {t.team.map((child, i) => (
-              <ViewTransition key={child.id} default="move">
-                <button
-                  aria-label={'Open agent ' + (i + 1) + ' · ' + status[child.status]}
-                  onClick={() => open(child.id)}
-                  disabled={busy}
-                >
-                  <span className={'dot ' + child.status} />
-                  <span>{child.title}</span>
-                  <small className={'phase ' + child.status}>{status[child.status]}</small>
-                </button>
-              </ViewTransition>
-            ))}
+      <ViewTransition default="move">
+        <div className="row titlebar">
+          <Back label="Threads" go={back} disabled={busy} />
+          <div className="grow">
+            {projectName && <div className="chat-project">{projectName}</div>}
+            <h1>{t.title}</h1>
+            <small>
+              <span className={'phase ' + t.status}>{status[t.status]}</span> ·{' '}
+              {t.model || providers[t.provider]}
+              {t.account ? ' · ' + t.account : ''}
+            </small>
           </div>
-        )}
-        {t.reason && <p className="aside">{t.reason}</p>}
-        {!!t.queued && <p className="aside">{t.queued} queued</p>}
-      </div>
+          {canRead && (
+            <button className="icon" aria-label="Changes" onClick={files} disabled={busy}>
+              <FileDiff />
+            </button>
+          )}
+          {t.stop && (
+            <button
+              className="icon"
+              aria-label="Stop work"
+              disabled={!live}
+              onClick={() => change(() => confirm(t.stop))}
+            >
+              <Square size={16} fill="currentColor" />
+            </button>
+          )}
+        </div>
+      </ViewTransition>
+      <ViewTransition default={following ? 'phone-log-end' : 'phone-log-start'}>
+        <div
+          className="log scroll"
+          ref={log}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow(el.scrollHeight - el.clientHeight - el.scrollTop < 45);
+          }}
+        >
+          {teamLabel(t) && (
+            <p className="aside">
+              {teamLabel(t)}
+              {t.chatMode === 'swarm' || t.chatMode === 'zerg'
+                ? ' · This computer coordinates the team.'
+                : ''}
+            </p>
+          )}
+          {t.truncated && (
+            <p className="aside">
+              Showing the latest messages. Open Hive on your computer for the full thread.
+            </p>
+          )}
+          {messages.map((message) => (
+            <article key={message.id} className={'message ' + message.role}>
+              {message.role !== 'system' && (
+                <small>
+                  {message.role === 'user'
+                    ? 'You'
+                    : message.model || (message.provider ? providers[message.provider] : 'Assistant')}
+                  <time>{time(message.at)}</time>
+                </small>
+              )}
+              {message.role === 'assistant' ? (
+                <div dir="auto" className="reply">
+                  <Markdown
+                    skipHtml
+                    components={{
+                      // Do not embed external media, navigate away, or request owner routes.
+                      a: ({ children }) => <span>{children}</span>,
+                      img: ({ alt }) => <span>{alt || '[Image]'}</span>,
+                    }}
+                  >
+                    {message.text}
+                  </Markdown>
+                </div>
+              ) : (
+                <div dir="auto">{message.text}</div>
+              )}
+            </article>
+          ))}
+          <ChatActivity
+            phase={live && t.status === 'running' ? turnActivity(t.messages.at(-1)) : undefined}
+          />
+          {t.parent && (
+            <button className="lead" disabled={busy} onClick={() => open(t.parent!)}>
+              <ArrowLeft />
+              Team lead
+            </button>
+          )}
+          {!!t.team?.length && (
+            <div className="team" role="group" aria-label="Team members">
+              {t.team.map((child, i) => (
+                <ViewTransition key={child.id} default="move">
+                  <button
+                    aria-label={'Open agent ' + (i + 1) + ' · ' + status[child.status]}
+                    onClick={() => open(child.id)}
+                    disabled={busy}
+                  >
+                    <span className={'dot ' + child.status} />
+                    <span>{child.title}</span>
+                    <small className={'phase ' + child.status}>{status[child.status]}</small>
+                  </button>
+                </ViewTransition>
+              ))}
+            </div>
+          )}
+          {t.reason && <p className="aside">{t.reason}</p>}
+          {!!t.queued && <p className="aside">{t.queued} queued</p>}
+        </div>
+      </ViewTransition>
       <ViewTransition>
         <div className="dock">
           {stopping && stopping === t.stop ? (
@@ -942,20 +1065,15 @@ function Conversation({
             <Composer
               key={t.destination}
               id={t.id}
-              target={t.title}
+              projectName={projectName}
+              target={[projectName, t.title].filter(Boolean).join(' · ')}
               link={link}
               offer={control ? snapshot.voice : undefined}
               destination={t.destination}
               team={teamLabel(t)}
               disabled={!live}
               delivery={delivery}
-              permission={
-                t.steer && mode !== assigned
-                  ? 'Live ' + mode + ' · Queue ' + assigned
-                  : t.steer
-                    ? mode
-                    : assigned
-              }
+              permission={mode}
               steer={!!t.steer && !!t.queue}
               onlySteer={!t.queue}
               submit={(prompt, mode) => {
@@ -965,13 +1083,7 @@ function Conversation({
             />
           ) : (
             <p className="aside">
-              {!control
-                ? 'Watch access · Read only'
-                : t.pairedAgent
-                  ? 'Paired assignment · Files stay on the worker'
-                  : t.workspace === 'peer'
-                    ? 'Running on a paired computer'
-                    : 'Continue this task on the computer.'}
+              {!control ? 'Watch access · Read only' : 'Continue this task on the computer.'}
             </p>
           )}
         </div>
@@ -980,9 +1092,61 @@ function Conversation({
   );
 }
 
+function UnsentDrafts({
+  threads,
+  back,
+  leave,
+}: {
+  threads?: PhoneThread[];
+  back: () => void;
+  leave?: () => void;
+}) {
+  const drafts = useContext(Drafts);
+  return (
+    <>
+      <div className="row titlebar">
+        <Back label="Back from drafts" go={back} />
+        <h1>Unsent drafts</h1>
+      </div>
+      <section className="scroll saved-input">
+        {leave ? (
+          <section className="card confirm">
+            <b>Leave this computer?</b>
+            <p>Leaving clears the drafts below from this phone. Copy any text you want to keep.</p>
+            <div className="row">
+              <button onClick={back}>Stay</button>
+              <button className="negative" onClick={leave}>
+                Discard and leave
+              </button>
+            </div>
+          </section>
+        ) : (
+          <p>Copy any text you need before you leave this computer or reload the page.</p>
+        )}
+        {[...drafts].map(([id, draft]) => (
+          <label key={id}>
+            <bdi>
+              {draft.projectName && draft.projectName + ' · '}
+              {id === 'new' ? 'New thread' : threads?.find((t) => t.id === id)?.title || 'Thread'}
+            </bdi>
+            <textarea
+              readOnly
+              rows={4}
+              value={draft.text}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+        ))}
+      </section>
+    </>
+  );
+}
+
 function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   const {
     drafts,
+    project,
+    remember,
     selected,
     open,
     connection,
@@ -995,9 +1159,43 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
     unknown,
     dismiss,
     delivered,
+    revoked: lostAccess,
   } = useProject(link);
   const [newChat, create] = useState(false);
+  // An update or a write failure removes action stamps, including the one
+  // that renders a thread's composer. Keep the local text within reach.
+  const [review, showDrafts] = useState<'copy' | 'leave'>();
+  const canRecover = link.role === 'control' && drafts.size > 0 && connection !== 'revoked';
+  useEffect(() => {
+    if (!canRecover) showDrafts(undefined);
+  }, [canRecover]);
+  const computers = () => {
+    // Typing updates the local map without having to rerender the project.
+    if (drafts.size) change(() => showDrafts('leave'));
+    else leave();
+  };
   const [diff, files] = useState(false);
+  const [filter, filterBy] = useState('');
+  const rows = projectRows(snapshot?.projects ?? []);
+  const filtered = rows.find((p) => p.id === filter);
+  const projects: Projects | undefined = link.all
+    ? {
+        link,
+        rows,
+        refresh: check,
+        revoked: lostAccess,
+        current: newChat ? rows.find((p) => p.id === project) : filtered,
+        choose: newChat ? remember : filterBy,
+      }
+    : undefined;
+  const writeFailed = snapshot?.writeFailed || (!selected && projects?.current?.writeFailed);
+  function start() {
+    change(() => {
+      if (projects && filtered) remember(filtered.id);
+      else if (projects && !rows.some((p) => p.id === project) && rows.length === 1) remember(rows[0].id);
+      create(true);
+    });
+  }
   useEffect(() => {
     if (selected) create(false);
     else files(false);
@@ -1015,14 +1213,9 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
   const canWrite = link.role === 'control';
   const header = (
     <header>
-      <button className="computer" disabled={busy} onClick={leave} aria-label="Computers">
+      <button className="computer" disabled={busy} onClick={computers} aria-label="Computers">
         <Mark />
-        <span>
-          <b>{link.project}</b>
-          <small>
-            {link.machine} · {access(link)}
-          </small>
-        </span>
+        <ComputerLabel link={link} />
         <ChevronDown size={16} />
       </button>
       {snapshot?.alerts.enabled && (
@@ -1057,7 +1250,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         {icon}
         <h1>{title}</h1>
         {help}
-        <button onClick={leave} disabled={busy}>
+        <button onClick={computers} disabled={busy}>
           Computers
         </button>
       </div>
@@ -1070,12 +1263,26 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         'Access revoked',
         <p>This key no longer has access. Pair again on your computer to reconnect.</p>,
       );
+    if (review && canRecover)
+      return (
+        <UnsentDrafts
+          threads={snapshot?.threads}
+          back={() => change(() => showDrafts(undefined))}
+          leave={review === 'leave' && !busy ? leave : undefined}
+        />
+      );
     if (connection === 'away')
       return center(
         <Monitor />,
-        'Open this project',
+        link.all ? 'Computer unavailable' : 'Open this project',
         <p>
-          Switch to {link.project} on {link.machine} to reconnect.
+          {link.all ? (
+            <>Check your connection to {link.machine}.</>
+          ) : (
+            <>
+              Switch to {link.project} on {link.machine} to reconnect.
+            </>
+          )}
         </p>,
       );
     if (connection === 'waiting')
@@ -1090,7 +1297,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
             {fingerprint(link)}
           </code>
           <p>
-            {access(link)} access to {link.project}
+            {access(link)} access to {link.all ? 'every project on this computer' : link.project}
           </p>
         </>,
       );
@@ -1112,16 +1319,19 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         return (
           <div className="empty">
             <Back label="Threads" go={back} />
-            Opening thread…
+            <ChatActivity phase="Loading" />
           </div>
         );
       if (diff)
         return (
           <Patch
+            key={detail.project}
             link={link}
             id={selected}
+            project={detail.project}
             back={() => change(() => files(false))}
             online={connection === 'live'}
+            revoked={lostAccess}
           />
         );
       return (
@@ -1130,6 +1340,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
           key={selected}
           link={link}
           thread={detail}
+          projectName={detail.project && rows.find((p) => p.id === detail.project)?.name}
           snapshot={snapshot}
           live={live}
           busy={busy}
@@ -1145,6 +1356,7 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
       return (
         <NewThread
           machine={link.machine}
+          projects={projects}
           snapshot={snapshot}
           send={send}
           live={live}
@@ -1154,7 +1366,18 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
         />
       );
     return (
-      <Threads snapshot={snapshot} open={open} start={() => change(() => create(true))} disabled={!live} />
+      <Threads
+        snapshot={snapshot}
+        open={open}
+        projects={projects}
+        start={start}
+        disabled={!live}
+        drafts={
+          canRecover && !snapshot.draining && !writeFailed
+            ? () => change(() => showDrafts('copy'))
+            : undefined
+        }
+      />
     );
   }
   return (
@@ -1163,21 +1386,41 @@ function Workspace({ link, leave }: { link: Link; leave: () => void }) {
       <ViewTransition>
         <div className="banners">
           {offline && (
-            <div className="banner">
-              Actions paused until Hive reconnects.
-              <button aria-label="Retry connection" onClick={check}>
-                <RefreshCw />
-              </button>
-            </div>
+            <ViewTransition default="move">
+              <div className="banner">
+                Actions paused until Hive reconnects.
+                <button aria-label="Retry connection" onClick={check}>
+                  <RefreshCw />
+                </button>
+              </div>
+            </ViewTransition>
           )}
-          {snapshot?.draining && <div className="banner">Hive is preparing an update.</div>}
+          {(snapshot?.draining || writeFailed) && (
+            <ViewTransition default="move">
+              <div className="banner" role={writeFailed ? 'alert' : 'status'}>
+                <span>
+                  {writeFailed
+                    ? 'Hive couldn’t save. Work stopped in this project. Check storage on the computer.'
+                    : 'Hive is preparing an update.'}
+                </span>
+                {canRecover && !review && (
+                  <button onClick={() => change(() => showDrafts('copy'))}>Drafts</button>
+                )}
+              </div>
+            </ViewTransition>
+          )}
           {(notice || unknown) && !revoked && (
-            <div className="banner" role={notice === 'Delivery confirmed.' && !unknown ? 'status' : 'alert'}>
-              {unknown ? 'Delivery unconfirmed. Check the thread before sending again.' : notice}
-              <button aria-label="Dismiss message" onClick={dismiss}>
-                <X />
-              </button>
-            </div>
+            <ViewTransition default="move">
+              <div
+                className="banner"
+                role={notice === 'Delivery confirmed.' && !unknown ? 'status' : 'alert'}
+              >
+                {unknown ? 'Delivery unconfirmed. Check the thread before sending again.' : notice}
+                <button aria-label="Dismiss message" onClick={dismiss}>
+                  <X />
+                </button>
+              </div>
+            </ViewTransition>
           )}
         </div>
       </ViewTransition>

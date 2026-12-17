@@ -23,10 +23,15 @@ import {
 } from '../../../packages/contracts/src/projects';
 import type { DesktopBridge } from '../../../packages/contracts/src/updates';
 import { Modal, useModal } from './Tools';
+import { openComputer } from './Computers';
+import type { Computers } from '../../../packages/contracts/src/computers';
+import { alsoElsewhere, OtherComputers, SavedHeading, useComputerProjects } from './OtherComputers';
+import { alsoOn, repoKey, type ComputerProjectList } from '../../../packages/contracts/src/computer-projects';
 import './projects.css';
 
 export function ProjectPicker({
   desktop,
+  computers,
   accounts,
   selected,
   startHere,
@@ -34,6 +39,7 @@ export function ProjectPicker({
   close,
 }: {
   desktop: DesktopBridge;
+  computers?: Computers;
   accounts: Account[];
   selected?: string;
   startHere?: () => void;
@@ -169,6 +175,21 @@ export function ProjectPicker({
   const recent = choices?.recent ?? [];
   const hasSaved = saved.some((p) => matches(p.repo || p.name));
   const hasRecent = recent.some((p) => matches(p.repo));
+  const others = (useComputerProjects(computers) ?? []).filter((l) => !l.current);
+  const elsewhere = alsoElsewhere(others);
+  const here = new Set(saved.flatMap((p) => repoKey(p.repo) ?? []));
+  async function openElsewhere(list: ComputerProjectList, project: { id: string }) {
+    if (busy || finding || !confirmSwitch()) return;
+    setBusy(true);
+    fail('');
+    try {
+      await openComputer(list.id, project.id);
+    } catch (error) {
+      fail((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const title = creating ? 'Create project' : startHere ? 'Projects' : 'Open project';
   function toggleCreate() {
     if (busy || finding) return;
@@ -206,7 +227,7 @@ export function ProjectPicker({
     if (!selectedAccount)
       return chooseAccount
         ? 'Choose an account below to ask an agent.'
-        : 'Connect an agent in Accounts to help find or create a project.';
+        : 'Connect an account in Settings → Providers to help find or create a project.';
     return (
       'Ask agent sends your search and candidate names to ' +
       (selectedAccount.provider === 'codex' ? 'Codex' : 'Claude') +
@@ -299,7 +320,7 @@ export function ProjectPicker({
                 ? 'Send your search and candidate names to ' + accountLabel(selectedAccount)
                 : chooseAccount
                   ? 'Choose an account below'
-                  : 'Connect an agent in Accounts'
+                  : 'Connect an account in Settings → Providers'
             }
           >
             <Sparkles size={15} />
@@ -344,25 +365,35 @@ export function ProjectPicker({
               </button>
             </div>
           </div>
-          <div className="project-match" hidden={!hasSaved}>
-            <div>
-              <h3>Saved projects</h3>
-            </div>
-          </div>
+          <SavedHeading name={others.length ? 'This PC' : undefined} hidden={!hasSaved} />
           {saved.map((p) => (
-            <div key={p.id} className="project-match" hidden={!matches(p.repo || p.name)}>
-              <div>
-                <button
-                  disabled={busy || finding || (p.current && !startHere)}
-                  onClick={() => open({ kind: 'saved', id: p.id })}
-                >
-                  {p.repo ? <GitFork size={16} /> : <Folder size={16} />}
-                  <b>{p.repo || p.name}</b>
-                  {p.current ? <small>Current</small> : <ArrowRight size={15} />}
-                </button>
+            <ViewTransition key={p.id} default="thread-move">
+              <div className="project-match" hidden={!matches(p.repo || p.name)}>
+                <div className="host-row">
+                  <button
+                    disabled={busy || finding || (p.current && !startHere)}
+                    onClick={() => open({ kind: 'saved', id: p.id })}
+                  >
+                    {p.repo ? <GitFork size={16} /> : <Folder size={16} />}
+                    <span>
+                      <b>{p.repo || p.name}</b>
+                      {elsewhere(p.repo).length > 0 && <small>{alsoOn(elsewhere(p.repo))}</small>}
+                    </span>
+                    {p.current ? <small>Current</small> : <ArrowRight size={15} />}
+                  </button>
+                </div>
               </div>
-            </div>
+            </ViewTransition>
           ))}
+          <OtherComputers
+            lists={others}
+            live
+            here={here}
+            hereName="This PC"
+            matches={matches}
+            busy={busy || finding}
+            choose={(list, p) => void openElsewhere(list, p)}
+          />
           <ViewTransition name="project-folders">
             <div className="project-match" hidden={!folders.length || (!term && !!startHere && !creating)}>
               <div>

@@ -151,7 +151,8 @@ try {
       window.sent = [];
       const process = {platform:'win32', arch:'x64'};
       const require = () => ({
-        ipcRenderer: {send: (...args) => window.sent.push(args), on: () => {}},
+        webFrame: {getZoomFactor: () => 1},
+        ipcRenderer: {sendSync: () => undefined, send: (...args) => window.sent.push(args), on: () => {}},
         contextBridge: {exposeInMainWorld: () => {}}
       });
       ${preload}

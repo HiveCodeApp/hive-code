@@ -8,7 +8,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { demo, type Adapter } from '../packages/core/src/demo.ts';
 import { Engine, redact } from '../packages/core/src/engine.ts';
-import { AdmissionGate } from '../packages/worker/src/admission.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import { command, type Command, type Provider } from '../packages/contracts/src/index.ts';
 
@@ -24,6 +23,7 @@ function harness(
   ctx: { after: (fn: () => Promise<void>) => void },
   run: Adapter = demo(1),
   autoTitles?: () => boolean,
+  connected?: (provider: Provider, id?: string) => boolean,
 ) {
   const cwd = mkdtempSync(join(tmpdir(), 'hive-test-'));
   let now = 1000;
@@ -33,6 +33,7 @@ function harness(
     available: ['demo', 'codex', 'claude'] as Provider[],
     run,
     autoTitles,
+    connected,
     blocked: (n: number) => (n ? 'slot full' : null),
     now: () => now,
   };
@@ -54,114 +55,6 @@ function harness(
     },
   };
 }
-test('Start now rechecks immediately, prioritizes only the selected head and replays safely', async (ctx) => {
-  const calls: string[] = [];
-  const h = harness(ctx, async ({ prompt, signal }) => {
-    calls.push(prompt);
-    await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
-  });
-  const first = h.cmd(create('running'));
-  h.cmd(create('earlier'));
-  const id = h.cmd(create('priority'));
-  h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'follow-up' });
-  h.engine.tick();
-  const waiting = h.engine.list[2];
-  const [head, follow] = waiting.queue;
-  const start = command.parse({ kind: 'startNow', id, item: head.id });
-  assert.throws(() => h.cmd({ kind: 'startNow', id, item: follow.id }), /no longer first/);
-  h.cmd(start);
-  assert.deepEqual(calls, ['running']);
-  assert.equal(head.priority, true);
-  assert.equal(waiting.reason, 'slot full');
-  h.cmd({ kind: 'stop', id: first });
-  await sleep(0);
-  await h.restart();
-  const key = randomUUID();
-  const restored = h.engine.list.find((t) => t.id === id)!;
-  assert.equal(restored.queue[0].priority, true);
-  assert.equal(h.engine.command(key, start), id);
-  assert.equal(h.engine.command(key, start), id);
-  assert.throws(() => h.cmd(start), /no longer first/);
-  assert.deepEqual(calls, ['running', 'priority']);
-  assert.equal(restored.active?.priority, undefined);
-  assert.deepEqual(restored.queue.map((q) => q.id), [follow.id]);
-  assert.equal(restored.reason, undefined);
-});
-
-test('Start anyway skips only the selected turn’s healthy recovery wait for one attempt', async (ctx) => {
-  const gate = new AdmissionGate({ limit: 2 });
-  let sample = syntheticSample({ cpuPercent: 95 });
-  const calls: string[] = [];
-  const e = new Engine({
-    cwd: tmpdir(),
-    db: ':memory:',
-    available: ['demo'],
-    blocked: (active) => gate.assess(sample, active),
-    run: async ({ prompt, signal }) => {
-      calls.push(prompt);
-      await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
-    },
-  });
-  ctx.after(() => e.close());
-  e.command(randomUUID(), create('earlier'));
-  const id = e.command(randomUUID(), create('selected'));
-  const [other, selected] = e.list;
-  const start = { kind: 'startNow', id, item: selected.queue[0].id } as const;
-  const override = command.parse({ ...start, skipRecovery: true });
-  e.tick();
-  sample = syntheticSample({ sampledAt: sample.sampledAt + 1 });
-  e.command(randomUUID(), start);
-  assert.match(selected.reason!, /recovering/);
-  // Pressure returned between seeing the banner and clicking it.
-  sample = syntheticSample({ memoryAvailable: 0 });
-  e.command(randomUUID(), override);
-  assert.match(selected.reason!, /memory pressure/);
-  sample = syntheticSample({ sampledAt: sample.sampledAt + 1 });
-  e.tick();
-  assert.match(selected.reason!, /recovering/);
-  assert.deepEqual(calls, []);
-  const key = randomUUID();
-  e.command(key, override);
-  e.command(key, override);
-  e.tick();
-  assert.deepEqual(calls, ['selected']);
-  assert.match(other.reason!, /recovering/);
-  gate.setLimit(1);
-  e.command(randomUUID(), { ...start, id: other.id, item: other.queue[0].id, skipRecovery: true });
-  assert.match(other.reason!, /job limit reached/);
-  assert.deepEqual(calls, ['selected']);
-});
-
-test('Start now respects account, project and update gates', async (ctx) => {
-  let connected = true;
-  const e = new Engine({
-    cwd: tmpdir(),
-    db: ':memory:',
-    available: ['codex'],
-    blocked: () => null,
-    connected: () => connected,
-    run: async ({ signal }) =>
-      new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true })),
-  });
-  ctx.after(() => e.close());
-  const chat = { kind: 'create', prompt: 'edit', provider: 'codex', accountId: randomUUID() } as const;
-  e.command(randomUUID(), chat);
-  e.tick();
-  const id = e.command(randomUUID(), chat);
-  const t = e.list[1];
-  const start = () => e.command(randomUUID(), { kind: 'startNow', id, item: t.queue[0].id });
-  e.setDraining(true);
-  assert.throws(start, /updating/);
-  e.setDraining(false);
-  connected = false;
-  start();
-  assert.match(t.reason!, /connected account/);
-  connected = true;
-  start();
-  assert.match(t.reason!, /shared project writer/);
-  assert.equal(t.status, 'queued');
-});
-
 test('settling preserves queued work across restart and sending reopens the thread', async (ctx) => {
   const h = harness(ctx);
   const id = h.cmd(create('Keep working'));
@@ -304,6 +197,40 @@ test('steering and queue withdrawal are independent', async (ctx) => {
   assert.ok(t.messages.some((m) => m.text.includes('Steering received: new goal')));
   assert.equal(t.queue.length, 0);
 });
+test('a disconnected account cannot receive direct or queued steering on its live turn', async (ctx) => {
+  const accountId = randomUUID();
+  let online = true;
+  const seen: string[] = [];
+  const h = harness(
+    ctx,
+    async ({ onSteer, signal }) => {
+      onSteer(async (text) => {
+        seen.push(text);
+      });
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+    },
+    undefined,
+    (p, id) => online && p === 'codex' && id === accountId,
+  );
+  const id = h.cmd({ kind: 'create', provider: 'codex', accountId, prompt: 'Hold' });
+  h.engine.tick();
+  const t = h.engine.list[0];
+  await until(() => !!t.canSteer);
+  h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'Keep queued' });
+  const queued = { kind: 'steerQueued', id, item: t.queue[0].id, turn: t.active!.id } as const;
+  const key = randomUUID();
+  online = false;
+  assert.throws(() => h.cmd({ kind: 'send', id, mode: 'steer', prompt: 'Do not deliver' }), /Connect/);
+  assert.throws(() => h.engine.command(key, queued), /Connect/);
+  assert.equal(h.engine.commandResult(key), null);
+  assert.equal(t.queue[0].id, queued.item);
+  assert.deepEqual(seen, []);
+  online = true;
+  h.engine.command(key, queued);
+  await until(() => seen.length === 1);
+  assert.deepEqual(seen, ['Keep queued']);
+});
+
 test('a quota retry cannot receive delayed steering or permission edits from the old attempt', async (ctx) => {
   for (const switchAccount of [false, true]) {
     const accountId = randomUUID(),
@@ -923,3 +850,45 @@ test('title lines stay out of streamed replies and delegated review prompts', as
   await until(() => h.engine.list[1].status === 'idle');
   assert.doesNotMatch(calls[1], /HIVE_TITLE|password/);
 });
+
+for (const timed of [false, true]) {
+  test((timed ? 'timed wake' : 'manual wake') + ' after failure holds follow-ups for review', async (ctx) => {
+    const calls: string[] = [];
+    const h = harness(ctx, async ({ prompt, emit }) => {
+      calls.push(prompt);
+      if (calls.length === 1) throw Error('Stopped after a partial change');
+      emit({ type: 'text', text: 'Done' });
+    });
+    const id = h.cmd(create('Check the first change'));
+    h.engine.tick();
+    await until(() => h.engine.list[0].status === 'failed');
+    const failed = h.engine.list[0].lastFailed!.id;
+    h.cmd({ kind: 'sleep', id, at: timed ? 5000 : undefined });
+    h.cmd({ kind: 'send', id, mode: 'queue', prompt: 'Start the second change' });
+    await h.restart();
+    const t = h.engine.list[0];
+    assert.equal(t.status, 'sleeping');
+    assert.throws(() => h.cmd({ kind: 'retry', id }), /Cannot retry/);
+    if (timed) h.advance(4001);
+    else h.cmd({ kind: 'resume', id });
+    h.engine.tick();
+    assert.equal(t.status, 'interrupted');
+    assert.equal(t.wakeAt, undefined);
+    assert.equal(t.lastFailed?.id, failed);
+    assert.equal(t.queue.length, 1);
+    assert.deepEqual(calls, ['Check the first change']);
+    // An explicit decision can retry the first turn or proceed to the later work.
+    h.cmd({ kind: timed ? 'resume' : 'retry', id });
+    h.engine.tick();
+    if (!timed) {
+      await until(() => t.status === 'queued');
+      h.engine.tick();
+    }
+    await until(() => t.status === 'idle');
+    assert.deepEqual(calls, [
+      'Check the first change',
+      ...(!timed ? ['Check the first change'] : []),
+      'Start the second change',
+    ]);
+  });
+}

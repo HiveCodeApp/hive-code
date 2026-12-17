@@ -62,6 +62,7 @@ try {
       ready:(cols,rows)=>actions.push(['ready',cols,rows]),
       resize:(cols,rows)=>actions.push(['resize',cols,rows]),
       input:value=>actions.push(['input',value]),ack:value=>actions.push(['ack',value]),
+      link:(url,target)=>actions.push(['link',url,target]),
       action:value=>actions.push([value]),listen:fn=>window.receive=fn
     };
   `);
@@ -80,6 +81,50 @@ try {
   await panel.keyboard.press('x');
   await until("actions.some(a=>a[0]==='input'&&a[1]==='x')");
   await panel.screenshot({ path: join(tmpdir(), 'hive-terminal-surface.png') });
+  const url = 'http://localhost:3000/preview?mode=demo#test';
+  await panel.evaluate(String.raw`receive({kind:'data',value:'\r\n${url}.'})`);
+  const row = panel.locator('.xterm-rows > div').filter({ hasText: url });
+  const screen = panel.locator('.xterm-screen');
+  const point = { x: 32, y: (await row.boundingBox())!.y - (await screen.boundingBox())!.y + 7 };
+  await screen.hover({ position: point });
+  const menu = panel.locator('#link-menu:popover-open');
+  await panel.locator('#link-menu').evaluate((el) => {
+    el.addEventListener(
+      'transitionstart',
+      () => {
+        for (const animation of el.getAnimations()) animation.currentTime = 70;
+        el.dataset.mid = getComputedStyle(el).opacity;
+      },
+      { once: true },
+    );
+  });
+  await screen.click({ position: point });
+  await menu.waitFor();
+  assert.equal(await menu.locator('strong').textContent(), 'localhost:3000');
+  await until(
+    "document.querySelector('#link-menu').dataset.mid > 0 && document.querySelector('#link-menu').dataset.mid < 1",
+  );
+  await panel.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await panel.evaluate("actions.some(a=>a[0]==='link')"), false);
+  for (const name of ['Open in Hive', 'Default browser']) {
+    point.x += 16;
+    await screen.click({ position: point });
+    await menu.getByRole('button', { name }).click();
+  }
+  point.x += 16;
+  await screen.click({ position: point, modifiers: ['Control'] });
+  await screen.click({ position: point, modifiers: ['Control', 'Shift'] });
+  assert.deepEqual(
+    await panel.evaluate("actions.filter(a=>a[0]==='link')"),
+    ['hive', 'external', 'hive', 'external'].map((target) => ['link', url, target]),
+  );
+  await panel.emulateMedia({ reducedMotion: 'reduce' });
+  await screen.click({ position: point });
+  await menu.waitFor();
+  assert.equal(await menu.evaluate((el) => el.getAnimations().length), 0);
+  await panel.keyboard.press('Escape');
+  await panel.emulateMedia({ reducedMotion: 'no-preference' });
   await panel.setViewportSize({ width: 740, height: 240 });
   await until("actions.some(a=>a[0]==='resize')");
   await panel.evaluate(`receive({kind:'state',title:'ChatGPT sign-in',dark:false,login:true})`);
@@ -104,13 +149,21 @@ try {
   await until("actions.some(a=>a[0]==='input'&&a[1].includes('line 2'))");
   await panel.keyboard.press('Control+Backquote');
   await until("actions.some(a=>a[0]==='hide')");
+  await panel.evaluate(
+    `receive({kind:'state',title:'ChatGPT sign-in',dark:false,login:true,shortcut:['Ctrl+J','H']})`,
+  );
+  await panel.keyboard.press('Control+Backquote');
+  await panel.keyboard.press('Control+j');
+  assert.equal(await panel.evaluate("actions.filter(a=>a[0]==='hide').length"), 1);
+  await panel.keyboard.press('h');
+  await until("actions.filter(a=>a[0]==='hide').length===2");
   await panel.evaluate('receive({kind:"exit",success:false})');
   await panel.getByText('Sign-in incomplete').waitFor();
   await panel.getByLabel('Close terminal').click();
   assert.ok(await panel.evaluate("actions.some(a=>a[0]==='end')"));
   assert.deepEqual(errors, []);
   console.log(
-    'Desktop settings, project layout, terminal input, paste controls, resize, exit and motion passed',
+    'Desktop settings, project layout, terminal links, input, paste controls, resize, exit and motion passed',
   );
 } finally {
   await browser.close();

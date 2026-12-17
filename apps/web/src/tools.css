@@ -59,8 +59,7 @@
   margin-top: 3px;
   font-size: 10.5px;
 }
-.utility,
-.pool-toggle {
+.utility {
   color: var(--muted);
   width: 32px;
   height: 34px;
@@ -68,14 +67,7 @@
   flex: none;
   position: relative;
 }
-.pool-toggle {
-  width: 21px;
-}
-.pool-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-.utility:hover,
-.pool-toggle:hover {
+.utility:hover {
   color: inherit;
 }
 .usage-button {
@@ -403,7 +395,6 @@ dialog[open] {
   border-top: 0;
   padding-top: 0;
 }
-.default-model,
 .chat-font,
 .settle-timing .dropdown {
   min-width: 0;

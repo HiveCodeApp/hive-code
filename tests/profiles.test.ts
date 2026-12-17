@@ -48,11 +48,21 @@ test('a detected CLI and a pending profile cannot authorize a live turn', async 
     assert.equal(pending.accounts[0].id, id);
     assert.equal(pending.accounts[0].connected, false);
     assert.equal(pending.accounts[0].verified, false);
+    const rename = { kind: 'rename', id, label: 'Office' };
+    assert.equal((await app.post('accounts', rename, false)).status, 401);
+    assert.equal((await app.post('accounts', { ...rename, billing: 'api' })).status, 409);
+    assert.equal((await app.post('accounts', { ...rename, label: 'x'.repeat(49) })).status, 409);
+    assert.equal((await app.post('accounts', rename)).status, 200);
+    assert.deepEqual((await app.state()).accounts, [{ ...pending.accounts[0], label: 'Office' }]);
+    const duplicate = await app.post('accounts', { ...add, label: 'office' });
+    assert.equal(duplicate.status, 409);
+    assert.match(await duplicate.json(), /already in use/);
     assert.equal((await app.post('accounts', { kind: 'confirm', id })).status, 409);
     const command = { kind: 'create', provider: 'codex', accountId: id, prompt: 'offline' };
     const submit = () => app.post('command', { key: randomUUID(), command });
     assert.equal((await submit()).status, 409);
     assert.equal((await app.post('accounts', { kind: 'remove', id })).status, 200);
+    assert.equal((await app.post('accounts', rename)).status, 409);
     assert.equal((await submit()).status, 409);
     assert.deepEqual((await app.state()).threads, []);
   } finally {
@@ -74,7 +84,8 @@ test('permission and title preferences require a session and survive a desktop r
     assert.equal((await app.post('permission', 'ask', false)).status, 401);
     assert.equal((await app.post('permission', 'ask')).status, 200);
     assert.equal((await app.post('permission', 'unsupported')).status, 400);
-    assert.equal((await app.post('permission', { mode: 'auto', thread: randomUUID() })).status, 400);
+    assert.equal((await app.post('permission', { mode: 'auto', thread: randomUUID() })).status, 409);
+    assert.equal((await app.post('permission', { mode: 'any', thread: randomUUID() })).status, 400);
     assert.equal(
       (await app.post('permission', { mode: 'auto', thread: randomUUID(), turn: randomUUID() })).status,
       409,

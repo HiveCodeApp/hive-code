@@ -1,5 +1,5 @@
-// Exercise the owner tab against a real loopback service. Only the command
-// transport is interrupted. Recovery reads always reach the actual service.
+// Exercise the owner tab against a real loopback service. Delay snapshots
+// and drop command replies. Recovery reads always reach the actual service.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -241,6 +241,7 @@ try {
   assert.equal(app.threads().length, 4);
   await reviewed.click();
   await message.fill('');
+  await page.waitForFunction(() => sessionStorage.getItem('hive.composer.v1') === null);
 
   // A property inherited from Object.prototype must never become a draft.
   await page.evaluate(() => history.replaceState(null, '', '#constructor'));
@@ -251,9 +252,76 @@ try {
   await message.press('Enter');
   assert.ok(await send.isDisabled());
   assert.equal(keys.length, 10);
+  await message.fill('');
+
+  // The create receipt can open the editor before its first thread snapshot.
+  // No extra keystroke or navigation should be necessary to save this draft.
+  await button('New thread').click();
+  await button('Chat mode · Normal').waitFor();
+  await checkpoint(() => message.fill('Open this chat before its snapshot arrives'));
+  const early = 'A follow-up written while the chat is loading';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const stateURL = app.origin + '/api/state';
+  await page.route(stateURL, async (route) => {
+    await held;
+    await route.continue();
+  });
+  let id: string;
+  try {
+    const [response] = await Promise.all([page.waitForResponse(app.origin + '/api/command'), send.click()]);
+    assert.equal(response.status(), 200);
+    id = await response.json();
+    await page.waitForURL(app.origin + '/#' + id);
+    await draftIs('');
+    await page.waitForFunction(() => sessionStorage.getItem('hive.composer.v1') === null);
+    await message.fill(early);
+    assert.equal(await page.locator('[data-thread-id="' + id + '"]').count(), 0);
+    assert.ok(await send.isDisabled());
+  } finally {
+    release();
+    await page.unroute(stateURL);
+  }
+  await done.waitFor();
+  await page.waitForFunction(() => sessionStorage.getItem('hive.composer.v1') !== null);
+  await privateStorage(early);
+  const beforeRetry = keys.length;
+  await page.reload();
+  await done.waitFor();
+  await draftIs(early);
+  assert.equal(new URL(page.url()).hash, '#' + id);
+  assert.equal(keys.length, beforeRetry, 'Reload submitted the early follow-up');
+
+  // The command commits and auto-settles before a manual retry. Replaying
+  // the receipt produces no new activity or move back to Working.
+  const preference = await page.request.post(app.origin + '/api/auto-settle', {
+    headers: { origin: app.origin },
+    data: { enabled: true, minutes: 0 },
+  });
+  assert.equal(preference.status(), 200);
+  const row = page.locator('nav .thread-row[data-thread-id="' + id + '"]');
+  delivery = 'after';
+  await send.click();
+  await unconfirmed.waitFor();
+  await row.locator('.chosen').waitFor();
+  await page.locator('nav [data-status="settled"] .chosen').waitFor();
+  assert.equal(keys.length, beforeRetry + 2);
+  delivery = 'normal';
+  await send.click();
+  await draftIs('');
+  assert.equal(keys.length, beforeRetry + 3);
+  assert.ok(keys.slice(beforeRetry).every((key) => key === keys[beforeRetry]));
+  const thread = app.threads().find((t) => t.id === id)!;
+  assert.equal(thread.messages.filter((m) => m.role === 'user' && m.text === early).length, 1);
+  assert.equal(thread.settled, true);
+  await row.hover();
+  await row.getByRole('button', { name: 'Move to Working' }).click();
+  await page.locator('nav #working-threads [data-thread-id="' + id + '"]').waitFor();
   assert.deepEqual(issues, []);
   console.log(
-    'Owner reload passed for locked drafts, receipt recovery, explicit retry and lost attachments.',
+    'Owner reload passed for locked drafts, receipts, early follow-ups, settled retries and attachments.',
   );
 } finally {
   await browser?.close();

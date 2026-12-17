@@ -223,3 +223,114 @@
     }
   }
 }
+.host-name,
+.host-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.host-name {
+  font-size: 13px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.host-picker .project-hint {
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+.host-picker .project-results {
+  height: auto;
+  max-height: calc(42dvh + 40px);
+}
+.host-row button:first-child {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.host-row button:last-child:not(:first-child) {
+  width: 36px;
+  justify-content: center;
+}
+.host-row span {
+  flex: 1;
+  min-width: 0;
+}
+.host-row b,
+.host-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.host-row small {
+  margin-top: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.host-row small[data-waiting='true'] {
+  color: var(--accent-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app[data-browser-project] {
+    animation: enter-project 200ms ease-out;
+  }
+  @keyframes enter-project {
+    from {
+      opacity: 0;
+    }
+  }
+  .host-row small {
+    transition: color 160ms ease;
+  }
+}
+.host-picker .host-row button:disabled[data-current='true'] {
+  opacity: 1;
+  cursor: default;
+}
+.host-picker .host-row button:last-child:not(:first-child) {
+  color: var(--muted);
+}
+.saved-heading span {
+  overflow-wrap: anywhere;
+}
+.other-computer h3 {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.other-computer h3 span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.other-computer h3 small {
+  margin-left: auto;
+  max-width: 60%;
+  text-align: right;
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.other-empty {
+  display: block;
+  padding: 2px 8px 8px;
+  color: var(--muted);
+}
+.host-row button > small {
+  flex: none;
+  margin-top: 0;
+}
+.other-computer button[data-unavailable='true'] {
+  color: var(--muted);
+  opacity: 1;
+  background: transparent;
+}
+.project-scratch small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.project-scratch small[data-waiting='true'] {
+  color: var(--accent-text);
+}
+.project-scratch small + svg:last-child {
+  margin-left: 0;
+}

@@ -4,6 +4,7 @@ export type Link = {
   name: string;
   machine: string;
   project: string;
+  all?: boolean;
   fingerprint: string;
   role: 'control' | 'watch';
 };
@@ -99,7 +100,7 @@ function text(value: unknown, max: number): value is string {
 // extra server field into browser storage.
 function parseLink(input: unknown): Link {
   if (!input || typeof input !== 'object') throw invalidResponse();
-  const { id, audience, name, machine, project, fingerprint, role } = input as Partial<Link>;
+  const { id, audience, name, machine, project, fingerprint, role, all } = input as Partial<Link>;
   if (
     typeof id !== 'string' ||
     !/^[A-Za-z0-9_-]{43}$/.test(id) ||
@@ -108,12 +109,13 @@ function parseLink(input: unknown): Link {
     !text(name, 64) ||
     !text(machine, 255) ||
     !text(project, 4096) ||
+    (all !== undefined && typeof all !== 'boolean') ||
     typeof fingerprint !== 'string' ||
     !/^[a-f\d]{12}$/.test(fingerprint) ||
     (role !== 'control' && role !== 'watch')
   )
     throw invalidResponse();
-  return { id, audience, name, machine, project, fingerprint, role };
+  return { id, audience, name, machine, project, fingerprint, role, ...(all !== undefined && { all }) };
 }
 
 function base64url(data: ArrayBuffer) {
@@ -171,6 +173,7 @@ export async function forget(link: Link): Promise<void> {
     const key = 'hive.phone.' + link.audience + '.' + link.id;
     localStorage.removeItem(key + '.thread');
     localStorage.removeItem(key + '.receipt');
+    localStorage.removeItem(key + '.project');
   } catch {
     /* The key is already removed. */
   }

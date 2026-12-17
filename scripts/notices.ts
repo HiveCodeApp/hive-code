@@ -26,6 +26,7 @@ const notices = ['NOTICE', 'NOTICE.txt', 'NOTICE.md', 'ThirdPartyNotices.txt'];
 const limit = 1024 * 1024;
 const onnxLicense = '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c';
 const onnxNotices = 'e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc';
+const lucideLicense = '1e7290b35280a048667bbf0ebabac1c7fd52a75300e8b2946ac165715997f2bc';
 
 function inside(dir: string, file: string) {
   const path = relative(dir, file);
@@ -92,11 +93,18 @@ export function createNotices(root: string) {
     }
     if (!attribution) throw Error('Missing license for ' + name + '@' + pkg.version);
     const notice = [attribution, extra].filter(Boolean).join('\n\n');
-    const item = component(name, pkg.version, pkg.license, notice);
+    add(name, pkg.version, pkg.license, notice);
+    visited.set(folder, name);
+  }
+  function add(name: string, version: string, license: string, notice: string) {
+    const item = component(name, version, license, notice);
     const earlier = packages.get(item.purl);
     if (earlier && earlier.notice !== notice) throw Error('Conflicting attribution for ' + name);
     packages.set(item.purl, { item, notice });
-    visited.set(folder, name);
+  }
+  function includeAimRelayIcons() {
+    // These SVG paths are embedded in the source, outside the installed dependency graph.
+    add('lucide', '0.468.0', 'ISC', read(join(root, 'third-party', 'lucide', 'LICENSE'), lucideLicense));
   }
   function track(id: string) {
     const path = resolve(
@@ -163,5 +171,5 @@ export function createNotices(root: string) {
     }
     return { text, inventory: JSON.stringify(catalog, null, 2) + '\n' };
   }
-  return { include, track, emit };
+  return { include, includeAimRelayIcons, track, emit };
 }

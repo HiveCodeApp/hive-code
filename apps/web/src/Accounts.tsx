@@ -1,7 +1,21 @@
+import { apiPath } from './api';
 import { accountPlan } from './accountLabel';
 import { RuntimeText } from './RuntimeCheck';
+import { finishTransition } from './Tools';
 import { AccountIcon } from './AccountIcon';
-import { useState, useEffect } from 'react';
+import {
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  ViewTransition,
+  type Ref,
+  type ReactNode,
+} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,7 +31,7 @@ import {
 import type { Account, Snapshot, Provider } from '../../../packages/contracts/src/index.ts';
 export const names: Record<Provider, string> = { codex: 'ChatGPT', claude: 'Claude', demo: 'Local demo' };
 export async function accountAction(body: unknown) {
-  const r = await fetch('/api/accounts', {
+  const r = await fetch(apiPath('/api/accounts'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -33,84 +47,186 @@ export function AgentIcon({ provider }: { provider: Provider }) {
     </span>
   );
 }
+export function changePanel(update: () => void) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) update();
+  else {
+    finishTransition();
+    startTransition(update);
+  }
+}
+
+function defaultLabel(provider: Account['provider'], accounts: Account[]) {
+  const used = new Set(accounts.filter((a) => a.provider === provider).map((a) => a.label.toLowerCase()));
+  let number = used.size + 1;
+  while (used.has((names[provider] + ' ' + number).toLowerCase())) number++;
+  return names[provider] + ' ' + number;
+}
+
+function RenameAccount({
+  account,
+  busy,
+  save,
+}: {
+  account: Account;
+  busy: boolean;
+  save: (label: string) => void;
+}) {
+  const [draft, setDraft] = useState(account.label);
+  const label = draft.trim();
+  return (
+    <form
+      className="rename-account"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (label && label !== account.label) save(label);
+      }}
+    >
+      <label>
+        Account name
+        <input value={draft} maxLength={48} readOnly={busy} onChange={(e) => setDraft(e.target.value)} />
+      </label>
+      <button className="gold" disabled={busy || !label || label === account.label}>
+        Save name
+      </button>
+    </form>
+  );
+}
+
 export function Accounts({
   state,
+  selectAccount,
   done,
+  adding,
   first,
+  computer,
+  offline = false,
+  settings,
 }: {
   state: Snapshot;
-  done: (account?: Account) => void;
+  selectAccount: (account: Account) => void;
+  done?: () => void;
+  adding?: boolean;
   first: boolean;
+  computer?: ReactNode;
+  offline?: boolean;
+  settings?: { back: Ref<() => boolean>; searching: boolean };
 }) {
   const [selected, select] = useState(''),
-    [provider, choose] = useState<Account['provider']>(),
+    [added, remember] = useState<Account>(),
+    [step, setStep] = useState<Account['provider'] | 'providers' | undefined>(
+      adding ? 'providers' : undefined,
+    ),
     [api, setApi] = useState(false),
     [label, name] = useState(''),
-    [busy, wait] = useState(false),
+    [pending, wait] = useState(false),
     [error, fail] = useState(''),
     [command, show] = useState(''),
     [remove, check] = useState(false),
     [signing, sign] = useState(false);
-  const item = state.accounts.find((a) => a.id === selected);
-  const connected = state.accounts.filter((a) => a.connected);
-  const back = () => {
-    select('');
-    choose(undefined);
-    setApi(false);
-    name('');
-    show('');
-    sign(false);
-    check(false);
-    fail('');
+  const provider = step === 'providers' ? undefined : step;
+  const busy = pending || offline;
+  const desktop = window.hiveDesktop;
+  const remote =
+    desktop?.computers && desktop.computer && desktop.computer !== 'local' ? desktop.computer : undefined;
+  const embedded = !!settings;
+  const body = useRef<HTMLDivElement>(null);
+  const returnTo = useRef('');
+  // Each host refresh allocates a new array. Only defer actual account changes
+  // so unrelated snapshots cannot interrupt navigation with another transition.
+  const snapshot = useMemo(() => state.accounts, [JSON.stringify(state.accounts)]);
+  const deferred = useDeferredValue(snapshot);
+  const accounts = matchMedia('(prefers-reduced-motion: reduce)').matches ? state.accounts : deferred;
+  // The add response can precede the account snapshot. Keep the sign-in screen
+  // mounted until the host publishes the new profile.
+  const current = accounts.find((a) => a.id === selected);
+  const item = current ?? added;
+  useEffect(() => {
+    if (current && added) remember(undefined);
+  }, [current, added]);
+  const connected = accounts.some((a) => a.connected);
+  const back = () =>
+    changePanel(() => {
+      select('');
+      remember(undefined);
+      setStep(provider ? 'providers' : undefined);
+      setApi(false);
+      name('');
+      show('');
+      sign(false);
+      check(false);
+      fail('');
+    });
+  const goBack = () => {
+    if (!(item || step)) return false;
+    if (!pending) {
+      if (remove) changePanel(() => check(false));
+      else back();
+    }
+    return true;
   };
+  // Native close requests can also arrive without a key press.
+  useImperativeHandle(settings?.back, () => goBack, [item?.id, step, pending, remove]);
+  useLayoutEffect(() => {
+    const root = body.current;
+    if (!root?.getClientRects().length) return;
+    if (provider && state.installed.includes(provider)) return; // Account name receives autofocus.
+    if (item || provider) {
+      root.querySelector<HTMLElement>('h1, h3')?.focus();
+    } else if (step || returnTo.current) {
+      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-target]'));
+      const target = rows.find((row) => row.dataset.target === returnTo.current);
+      (
+        target ?? root.querySelector<HTMLButtonElement>(step ? '.connect-row' : '[data-target="add"]')
+      )?.focus();
+      returnTo.current = step ? 'add' : '';
+    }
+  }, [item?.id, step]);
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
     wait(true);
-    fail('');
+    if (error) changePanel(() => fail(''));
     try {
       await fn();
     } catch (e) {
-      fail((e as Error).message);
+      changePanel(() => fail((e as Error).message));
     } finally {
       wait(false);
     }
   };
   const start = async (id: string) => {
+    if (remote) {
+      const result = await desktop!.computers!.act({ kind: 'sign-in', id: remote, account: id });
+      if (!result.ok) throw Error(result.reason);
+      changePanel(() => sign(true));
+      return;
+    }
     if (state.desktopLogin) {
       try {
         await accountAction({ kind: 'login', id });
-        sign(true);
+        changePanel(() => sign(true));
         return;
       } catch {
         /* Offer the terminal route. */
       }
     }
-    show(await accountAction({ kind: 'instructions', id }));
+    const instruction = await accountAction({ kind: 'instructions', id });
+    changePanel(() => show(instruction));
   };
-  useEffect(() => {
-    if (!signing || !selected || item?.verified || item?.mismatch || item?.unconfirmed) return;
-    const timer = setTimeout(
-      () =>
-        void run(async () => {
-          await accountAction({ kind: 'verify', id: selected });
-        }),
-      4000,
-    );
-    return () => clearTimeout(timer);
-  }, [signing, selected, item?.verified, item?.mismatch, item?.unconfirmed, busy]);
   const submit = () =>
     void run(async () => {
       if (!provider) return;
-      const id = await accountAction({
-        kind: 'add',
-        ...(provider === 'claude' && api && { billing: 'api' }),
+      const profile = {
+        ...(provider === 'claude' && api && { billing: 'api' as const }),
         provider,
-        label:
-          label.trim() ||
-          names[provider] + ' ' + (state.accounts.filter((a) => a.provider === provider).length + 1),
+        label: label.trim() || defaultLabel(provider, state.accounts),
+      };
+      const id = await accountAction({ kind: 'add', ...profile });
+      returnTo.current = id;
+      changePanel(() => {
+        remember({ ...profile, id, connected: false, verified: false });
+        select(id);
+        setStep(undefined);
       });
-      select(id);
-      choose(undefined);
       await start(id);
     });
   const signInTarget =
@@ -123,30 +239,55 @@ export function Accounts({
         ? 'Finish signing in'
         : provider
           ? 'Connect ' + names[provider]
-          : first
-            ? 'Connect your first account'
-            : 'Accounts';
+          : step === 'providers'
+            ? 'Choose a provider'
+            : first && !connected
+              ? 'Connect your first account'
+              : 'Accounts';
+  const Heading = embedded ? 'h3' : 'h1';
   return (
-    <main className="account-screen">
-      <div className="account-body">
-        {item || provider ? (
-          <button className="previous" onClick={back} disabled={busy}>
-            <ArrowLeft size={15} /> Accounts
+    <ViewTransition default="account-panel">
+      <div
+        ref={body}
+        className={embedded ? 'account-body provider-settings' : 'account-body'}
+        onKeyDown={(event) => {
+          // Chromium may make repeated dialog cancel events non-cancelable.
+          // Consume Escape here while it still belongs to a nested account view.
+          if (
+            event.key !== 'Escape' ||
+            event.nativeEvent.isComposing ||
+            !event.currentTarget.contains(event.target as Node) ||
+            !goBack()
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        {item || step ? (
+          <button className="previous" onClick={back} disabled={pending}>
+            <ArrowLeft size={15} /> {provider ? 'Providers' : 'Accounts'}
           </button>
         ) : (
-          <div className="setup-mark">
-            <span />
-            Account setup
-          </div>
+          !embedded && (
+            <div className="setup-mark">
+              <span />
+              Account setup
+            </div>
+          )
         )}
-        <h1>{title}</h1>
+        <Heading tabIndex={-1}>
+          {settings?.searching && <span>Providers / </span>}
+          {title}
+        </Heading>
+        {computer}
         {item ? (
           <>
             <div className="profile-summary">
               <AccountIcon account={item} />
               <div>
                 <b>{item.label}</b>
-                <small>{item.email || names[item.provider]}</small>
+                <small>{[names[item.provider], item.email].filter(Boolean).join(' · ')}</small>
               </div>
               {accountPlan(item) && <strong data-billing={item.billing}>{accountPlan(item)}</strong>}
             </div>
@@ -175,7 +316,8 @@ export function Accounts({
                   onClick={() =>
                     void run(async () => {
                       await accountAction({ kind: 'confirm', id: item.id });
-                      done({ ...item, connected: true });
+                      back();
+                      selectAccount({ ...item, connected: true });
                     })
                   }
                 >
@@ -186,7 +328,9 @@ export function Accounts({
               <p>
                 {signing
                   ? 'Follow the terminal and browser prompts. Hive checks your sign-in automatically.'
-                  : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
+                  : remote
+                    ? 'Open a terminal to sign in on this computer.'
+                    : 'Sign in with the official CLI on this machine. Your password stays with the provider.'}
               </p>
             )}
             {!item.connected && (
@@ -202,29 +346,43 @@ export function Accounts({
                     </button>
                   </div>
                 )}
-                {!item.verified && (
+                {remote && !item.verified && (
                   <button
                     className="gold primary"
+                    disabled={busy}
+                    onClick={() => void run(() => start(item.id))}
+                  >
+                    Sign in
+                  </button>
+                )}
+                {!item.verified && (
+                  <button
+                    className={remote ? undefined : 'gold primary'}
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
                         await accountAction({ kind: 'verify', id: item.id });
-                        sign(true);
+                        changePanel(() => sign(true));
                       })
                     }
                   >
-                    {busy ? 'Checking…' : 'Check sign-in'}
+                    <RuntimeText text={pending ? 'Checking…' : 'Check sign-in'} />
                   </button>
                 )}
-                <button disabled={busy} onClick={() => void run(() => start(item.id))}>
-                  {item.verified ? 'Use another login' : 'Start sign-in again'}
-                  <ExternalLink size={14} />
-                </button>
-                {!command && (
+                {(!remote || item.verified) && (
+                  <button disabled={busy} onClick={() => void run(() => start(item.id))}>
+                    {item.verified ? 'Use another login' : 'Start sign-in again'}
+                    <ExternalLink size={14} />
+                  </button>
+                )}
+                {!remote && !command && (
                   <button
                     disabled={busy}
                     onClick={() =>
-                      void run(async () => show(await accountAction({ kind: 'instructions', id: item.id })))
+                      void run(async () => {
+                        const text = await accountAction({ kind: 'instructions', id: item.id });
+                        changePanel(() => show(text));
+                      })
                     }
                   >
                     {state.desktopLogin ? 'Show manual command' : 'Use terminal'}
@@ -232,10 +390,23 @@ export function Accounts({
                 )}
               </>
             )}
+            <RenameAccount
+              key={item.id}
+              account={item}
+              busy={busy}
+              save={(label) =>
+                void run(async () => {
+                  await accountAction({ kind: 'rename', id: item.id, label });
+                  back();
+                })
+              }
+            />
             {remove ? (
               <div className="remove-account">
                 Threads using this account will pause. CLI files stay on this machine.
-                <button onClick={() => check(false)}>Keep</button>
+                <button autoFocus onClick={() => changePanel(() => check(false))}>
+                  Keep
+                </button>
                 <button
                   disabled={busy}
                   onClick={() =>
@@ -249,7 +420,7 @@ export function Accounts({
                 </button>
               </div>
             ) : (
-              <button className="subtle" onClick={() => check(true)}>
+              <button className="subtle" onClick={() => changePanel(() => check(true))}>
                 <Trash2 size={14} />
                 Remove from Hive
               </button>
@@ -297,7 +468,7 @@ export function Accounts({
                   />
                 </label>
                 <button className="gold primary" disabled={busy} type="submit">
-                  <RuntimeText text={busy ? 'Preparing sign-in…' : 'Sign in with ' + signInTarget} />
+                  <RuntimeText text={pending ? 'Preparing sign-in…' : 'Sign in with ' + signInTarget} />
                   <ArrowRight size={16} />
                 </button>
               </form>
@@ -315,41 +486,85 @@ export function Accounts({
               </>
             )}
           </>
+        ) : step === 'providers' ? (
+          <>
+            <p>You can connect more than one account from the same provider.</p>
+            <div className="add-providers">
+              {(['codex', 'claude'] as const).map((p) => (
+                <button
+                  className="connect-row"
+                  key={p}
+                  data-target={p}
+                  onClick={() => {
+                    returnTo.current = p;
+                    changePanel(() => setStep(p));
+                  }}
+                >
+                  <AgentIcon provider={p} />
+                  <span>
+                    {names[p]}
+                    <small>{p === 'codex' ? 'via Codex CLI' : 'via Claude Code'}</small>
+                  </span>
+                  <ChevronRight size={17} />
+                </button>
+              ))}
+            </div>
+          </>
         ) : (
           <>
-            {state.accounts.map((a) => (
-              <button key={a.id} className="connect-row" onClick={() => select(a.id)}>
+            {!accounts.length && <p>Sign in with ChatGPT or Claude. You can add multiple accounts.</p>}
+            {accounts.map((a) => (
+              <button
+                key={a.id}
+                className="connect-row"
+                data-target={a.id}
+                onClick={() => {
+                  returnTo.current = a.id;
+                  changePanel(() => select(a.id));
+                }}
+              >
                 <AccountIcon account={a} />
                 <span>
                   {a.label}
                   <small>
-                    {names[a.provider]} · {a.billing === 'api' && 'API billing · '}
-                    {a.email || 'Finish setup'}
+                    {[names[a.provider], accountPlan(a), a.email, a.connected ? 'Connected' : 'Finish setup']
+                      .filter(Boolean)
+                      .join(' · ')}
                   </small>
                 </span>
                 <AgentIcon provider={a.provider} />
-                {a.connected ? <CircleCheck size={16} color="#397957" /> : <ChevronRight size={16} />}
+                {embedded ? (
+                  <>
+                    <span className="manage-label">{a.connected ? 'Manage' : 'Continue'}</span>
+                    <ChevronRight size={16} />
+                  </>
+                ) : a.connected ? (
+                  <CircleCheck size={16} color="#397957" />
+                ) : (
+                  <ChevronRight size={16} />
+                )}
               </button>
             ))}
-            {(['codex', 'claude'] as const).map((p) => (
-              <button className="connect-row" key={p} onClick={() => choose(p)}>
-                <AgentIcon provider={p} />
-                <span>
-                  {state.accounts.length ? 'Add ' : ''}
-                  {names[p]}
-                  <small>{p === 'codex' ? 'via Codex CLI' : 'via Claude Code'}</small>
-                </span>
-                {state.accounts.length ? <Plus size={17} /> : <ChevronRight size={17} />}
-              </button>
-            ))}
-            <button className="skip" onClick={() => done()}>
-              {first && !connected.length ? 'Try the local demo' : 'Back to workspace'}{' '}
-              <ArrowRight size={15} />
+            <button
+              className={connected ? 'connect-row add-provider' : 'gold primary'}
+              data-target="add"
+              onClick={() => changePanel(() => setStep('providers'))}
+            >
+              <Plus size={17} /> Add provider
             </button>
+            {done && (
+              <button
+                className={first && connected ? 'gold primary' : 'skip'}
+                onClick={() => changePanel(done)}
+              >
+                {first ? (connected ? 'Continue to workspace' : 'Try the local demo') : 'Back to workspace'}
+                <ArrowRight size={15} />
+              </button>
+            )}
           </>
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-    </main>
+    </ViewTransition>
   );
 }

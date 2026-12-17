@@ -10,6 +10,7 @@ import {
   ViewTransition,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Gamepad2,
@@ -27,43 +28,20 @@ import type { ArcadeFrame } from '../../../../packages/extensions/src/popout.ts'
 import { useDialogSurface, useModal } from '../Tools';
 import type { Flight } from './activity';
 import { ArcadeActivity } from './ArcadeActivity';
-import { routes, Run } from './course';
-import { circuit } from './circuit';
-import { LockRun } from './lock';
-import { SwarmRun } from './SwarmRun';
-import { Tour } from './midway/tour';
+import { ownsAimLock, releaseAimLock } from './pointer';
 import { ArcadeSound } from './sound';
 import { gameArt } from './tiles';
-import type { StratosSession } from './stratos/Stratos';
-import type { AimSession } from './aim/AimRelay';
-import type { VaultRun } from './vault/run';
-import type { FloeSession } from './floe/FloeFox';
-import type { RhythmRun } from './rhythm/run';
-import type { Race } from './FlightDeck';
+import type { DraftVideo, Game, GameProps, Player, RollModule } from './games/player';
 import './rush.css';
 
-type RollModule = typeof import('./FlightDeck') | null | undefined;
 const PairsGame = lazy(() => import('./PairsGame'));
-const Circuit = lazy(() => import('./SignalLink'));
-const LockShift = lazy(() => import('./LockShift'));
-const SwarmSurvival = lazy(() => import('./SwarmSurvival'));
-const Stratos = lazy(() => import('./stratos/Stratos'));
-const AimRelay = lazy(() => import('./aim/AimRelay'));
-const Midway = lazy(() => import('./midway/Midway'));
-const VaultTanks = lazy(() => import('./vault/VaultTanks'));
-const FloeFox = lazy(() => import('./floe/FloeFox'));
-const RooftopRhythm = lazy(() => import('./rhythm/RooftopRhythm'));
-
-type GameProps = { flight: Flight; held: boolean; sound: ArcadeSound };
-type DraftVideo = (link: string) => void;
-type Game = {
-  key: string;
-  slot: GameSlot;
-  prepare?: (flight: Flight, roll: RollModule) => void;
-  cancel?: () => void;
-  dispose?: () => void;
-  play: (props: GameProps, roll: RollModule, draftVideo?: DraftVideo) => ReactNode;
-};
+// Each bundled game has its own player module, named after its key in
+// packages/extensions/src/games.ts.
+const players = Object.fromEntries(
+  Object.entries(import.meta.glob<{ default: Player }>('./games/*.tsx', { eager: true })).map(
+    ([path, mod]) => [path.slice('./games/'.length, -'.tsx'.length), mod.default],
+  ),
+);
 
 function createGame(slot: GameSlot, key: string): Game {
   const { game } = slot;
@@ -75,78 +53,21 @@ function createGame(slot: GameSlot, key: string): Game {
       play: ({ flight, held }) => <PairsGame session={session} flight={flight} held={held} />,
     };
   }
-  switch (game.game) {
-    case 'rhythm': {
-      const session: { run?: RhythmRun } = {};
-      return {
-        key,
-        slot,
-        play: (props, _, draftVideo) => (
-          <RooftopRhythm session={session} draftVideo={draftVideo} {...props} />
-        ),
-      };
-    }
-    case 'floe': {
-      const session: FloeSession = {};
-      return { key, slot, play: (props) => <FloeFox session={session} {...props} /> };
-    }
-    case 'roll': {
-      const race: Race = { run: new Run(routes.findIndex((r) => r.precision)), paused: false, eco: false };
-      return {
-        slot,
-        key,
-        prepare: (activity, roll) => roll?.warmUp(race, activity),
-        cancel: () => race.warm?.cancel(),
-        play: (props, roll) => {
-          if (roll === null) return <p role="alert">Couldn’t load Agent Roll. Try reopening the arcade.</p>;
-          if (!roll) return <p role="status">Loading game…</p>;
-          return <roll.default race={race} {...props} />;
-        },
-      };
-    }
-    case 'signal': {
-      const network = circuit();
-      return { key, slot, play: (props) => <Circuit session={network} {...props} /> };
-    }
-    case 'lock': {
-      const locks = new LockRun();
-      return { key, slot, play: (props) => <LockShift run={locks} {...props} /> };
-    }
-    case 'survival': {
-      const swarm = new SwarmRun();
-      return { key, slot, play: (props) => <SwarmSurvival run={swarm} {...props} /> };
-    }
-    case 'midway': {
-      const tour = new Tour();
-      return { key, slot, play: (props) => <Midway tour={tour} {...props} /> };
-    }
-    case 'stratos': {
-      const session: StratosSession = {};
-      return {
-        key,
-        slot,
-        play: (props) => <Stratos session={session} {...props} />,
-        dispose: () => {
-          session.current?.dispose();
-          session.current = undefined;
-        },
-      };
-    }
-    case 'aim': {
-      const aim: AimSession = {};
-      return { key, slot, play: (props) => <AimRelay session={aim} {...props} /> };
-    }
-    case 'vault': {
-      const session: { run?: VaultRun } = {};
-      return { key, slot, play: (props) => <VaultTanks session={session} {...props} /> };
-    }
-  }
+  const player = players[game.game];
+  if (player) return player(slot, key);
+  return { key, slot, play: () => <p role="alert">This game isn’t available in this version of Hive.</p> };
 }
 
 // Hold on to a board while navigating. A revoked or replaced extension loses
 // its session immediately. Unrelated catalog changes keep other games alive.
 function useGames(slots: GameSlot[], open: boolean) {
   const [library, change] = useState<{ signature: string; games: Game[] }>({ signature: '', games: [] });
+  const active = useRef<Game[]>([]);
+  useLayoutEffect(() => {
+    for (const game of active.current) if (!library.games.includes(game)) game.dispose?.();
+    active.current = library.games;
+  }, [library.games]);
+  useLayoutEffect(() => () => active.current.forEach((game) => game.dispose?.()), []);
   const signature = JSON.stringify(slots);
   if ((open || library.games.length) && signature !== library.signature) {
     const games = slots.map((slot) => {
@@ -175,6 +96,7 @@ function Gallery({
   choose: (game: Game) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const pressed = useRef<HTMLButtonElement | null>(null);
   // The selected game claims its prepared frame in its layout effect.
   // Release any unused GPU resources after that handoff.
   useEffect(() => () => games.forEach((game) => game.cancel?.()), [games]);
@@ -216,10 +138,24 @@ function Gallery({
         {results.map((game) => (
           <ViewTransition key={game.key} default="arcade-tile">
             <button
+              type="button"
               onPointerEnter={() =>
                 game.prepare?.(gameEvent(game.slot.activity, activity, false).flight, roll)
               }
               onFocus={() => game.prepare?.(gameEvent(game.slot.activity, activity, false).flight, roll)}
+              // Complete a left mouse press on the same tile even if the
+              // desktop drops the following click. Touch keeps native scrolling.
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button === 0) pressed.current = e.currentTarget;
+              }}
+              onPointerLeave={() => (pressed.current = null)}
+              onPointerCancel={() => (pressed.current = null)}
+              onPointerUp={(e) => {
+                if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                const tile = pressed.current;
+                pressed.current = null;
+                if (tile === e.currentTarget) choose(game);
+              }}
               onClick={() => choose(game)}
             >
               <span {...gameArt(game.slot.game)} aria-hidden />
@@ -295,14 +231,6 @@ export function ArcadePlayer({
   error?: string;
 }) {
   const games = useGames(frame.games, open);
-  const previousGames = useRef<Game[]>([]);
-  useLayoutEffect(() => {
-    for (const entry of previousGames.current) {
-      if (!games.includes(entry)) entry.dispose?.();
-    }
-    previousGames.current = games;
-  }, [games]);
-  useLayoutEffect(() => () => previousGames.current.forEach((game) => game.dispose?.()), []);
   const [sound] = useState(() => new ArcadeSound());
   const [key, select] = useState('');
   const [query, search] = useState('');
@@ -340,6 +268,22 @@ export function ArcadePlayer({
   }, [held, open, selected, sound]);
   useLayoutEffect(() => {
     if (!open) return;
+    // A pending request can arrive after the old game's listeners are gone.
+    const release = () => releaseAimLock();
+    const check = () => {
+      if (document.pointerLockElement && (held || !selected?.usesPointerLock || !ownsAimLock())) release();
+    };
+    check();
+    document.addEventListener('pointerlockchange', check);
+    window.addEventListener('pagehide', release);
+    return () => {
+      document.removeEventListener('pointerlockchange', check);
+      window.removeEventListener('pagehide', release);
+      release();
+    };
+  }, [open, selected, held]);
+  useLayoutEffect(() => {
+    if (!open) return;
     const quiet = () => sound.stop();
     window.addEventListener('blur', quiet);
     return () => {
@@ -360,8 +304,22 @@ export function ArcadePlayer({
     };
   }, [open, dialog]);
   if (!open) return null;
-  const fullLabel = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
-  return (
+  // The header has one size button. F11 reaches fullscreen from the main window.
+  const windowed = detached || fullscreen;
+  const sizeLabel = fullscreen
+    ? 'Exit fullscreen'
+    : detached
+      ? 'Fullscreen'
+      : large
+        ? 'Fit to window'
+        : 'Expand game';
+  const toggleFullscreen = () => {
+    if (fullscreen) void document.exitFullscreen().catch(() => {});
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  };
+  // The launcher lives inside the draggable Windows title bar. Keep the
+  // dialog and its input targets outside that region and its header styles.
+  return createPortal(
     <dialog
       className={
         'tool-dialog rush-dialog' +
@@ -371,6 +329,11 @@ export function ArcadePlayer({
       data-library={!selected}
       {...surface}
       aria-label="Agent Arcade"
+      onKeyDown={(e) => {
+        if (e.key !== 'F11' || !document.fullscreenEnabled) return;
+        e.preventDefault();
+        if (!e.repeat) toggleFullscreen();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         void dismiss();
@@ -395,6 +358,9 @@ export function ArcadePlayer({
             <Gamepad2 size={20} />
           )}
           <strong title={selected?.slot.name}>{selected?.slot.name ?? 'Agent Arcade'}</strong>
+          {detached && selected?.temporarySaves && (
+            <small title="Closing this window clears its progress">Temporary saves</small>
+          )}
           <ArcadeActivity
             frame={frame}
             review={(revision) => (detached ? review(revision) : void dismiss(() => review(revision)))}
@@ -429,25 +395,16 @@ export function ArcadePlayer({
               <PanelBottom size={16} />
             </button>
           )}
-          {!detached && !fullscreen && (
+          {(!windowed || document.fullscreenEnabled) && (
             <button
-              data-tip={large ? 'Fit to window' : 'Expand game'}
-              aria-label={large ? 'Fit to window' : 'Expand game'}
-              onClick={() => expand(!large)}
+              data-tip={sizeLabel}
+              aria-label={sizeLabel}
+              onClick={windowed ? toggleFullscreen : () => expand(!large)}
             >
-              {large ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-          )}
-          {(detached || large || fullscreen) && document.fullscreenEnabled && (
-            <button
-              aria-label={fullLabel}
-              data-tip={fullLabel}
-              onClick={() => {
-                if (fullscreen) void document.exitFullscreen().catch(() => {});
-                else void document.documentElement.requestFullscreen().catch(() => {});
-              }}
-            >
-              {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              <span className="rush-size" data-grown={fullscreen || (large && !detached)} aria-hidden>
+                <Maximize2 size={16} />
+                <Minimize2 size={16} />
+              </span>
             </button>
           )}
           <button data-tip="Close game" aria-label="Close game" onClick={() => void dismiss()}>
@@ -470,7 +427,7 @@ export function ArcadePlayer({
                     roll={roll}
                     draftVideo={
                       draftVideo && !held && !detached
-                        ? (link) => void dismiss(() => draftVideo(link))
+                        ? (link, id) => void dismiss(() => draftVideo(link, id))
                         : undefined
                     }
                   />
@@ -497,6 +454,7 @@ export function ArcadePlayer({
           </div>
         </div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

@@ -81,8 +81,7 @@ function history(
     updatedAt: Math.max(current?.updatedAt ?? 0, now),
   };
 }
-const exclude = (t: Thread) =>
-  !!(t.handoff || t.paired || t.pairedRound || t.transferId || t.schedule || t.scratch);
+const exclude = (t: Thread) => !!(t.schedule || t.scratch);
 type Reader = { provider: Provider; accountId?: string; model?: string };
 function draftMemory(
   current: MemoryBook,

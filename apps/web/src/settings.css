@@ -178,7 +178,7 @@
 .settings-item :is(.settings-link, .link-toggle, .machine-list button):hover {
   background: var(--inset);
 }
-.settings-item:has(> :is(.settings-link, .machine-list, .device-link)) {
+.settings-item:has(> :is(.settings-link, .machine-list)) {
   padding: 8px;
 }
 .settings-item .link-body {
@@ -264,9 +264,6 @@
   }
   .settings-item .setting-line {
     flex-wrap: wrap;
-  }
-  .settings-item .default-model {
-    max-width: 100%;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -361,19 +358,6 @@
     height: 0;
     opacity: 0;
   }
-}
-
-.heavy-tasks .segments button {
-  min-width: 30px;
-  min-height: 30px;
-  justify-content: center;
-  padding: 6px;
-}
-.heavy-tasks output {
-  min-width: 2ch;
-  text-align: center;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 
 .color-mode .segments,
@@ -485,4 +469,167 @@
   .chat-sample[aria-hidden] + .chat-sample {
     animation: runtime-in 140ms ease-out both;
   }
+}
+
+.health-trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+.health-trigger {
+  min-width: 0;
+}
+.health-details {
+  padding: 8px 10px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.health-details dl {
+  margin: 0;
+}
+.health-details dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 3px 0;
+}
+.health-details dt {
+  flex: none;
+  color: var(--muted);
+}
+.health-details dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.health-hold {
+  margin: 8px 0 0;
+  color: var(--accent-text);
+}
+.health-drafts,
+.health-share {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.health-drafts > [role='group'] {
+  max-height: min(150px, 26dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 5px -5px 0;
+}
+.health-drafts button {
+  width: 100%;
+  padding: 7px 6px;
+  gap: 9px;
+  text-align: left;
+}
+.health-drafts button > span {
+  min-width: 0;
+  flex: 1;
+}
+.health-drafts .runtime-copy {
+  grid-template-columns: minmax(0, 1fr);
+}
+.health-drafts .runtime-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.health-drafts svg {
+  color: var(--muted);
+}
+.health-share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.health-share small {
+  flex: 1 1 220px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.health-share button {
+  padding: 8px 11px;
+  gap: 7px;
+  border: 1px solid var(--line);
+}
+@media (width <= 540px) {
+  .health-details dl > div {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .health-details dd {
+    text-align: left;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .health-trigger > svg:last-child {
+    transition: transform 180ms ease-out;
+  }
+}
+
+.settings-item:has(> .provider-settings):not([hidden]) + .settings-item:has(.account-drainage) {
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 83%, var(--inset));
+}
+.drainage-order {
+  grid-column: 1 / -1;
+}
+.drainage-order[inert] {
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-item:has(> .provider-settings):not([hidden]) + .settings-item:has(.account-drainage) {
+    view-transition-name: match-element;
+    view-transition-class: account-panel;
+  }
+  .drainage-order {
+    transition: opacity 170ms ease;
+  }
+}
+.drainage-order h4,
+.drainage-order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.drainage-order h4 {
+  margin: 18px 0 6px;
+}
+.drainage-order .provider-icon {
+  width: 22px;
+  height: 22px;
+}
+.drainage-order ol {
+  padding: 0;
+  margin: 0;
+}
+.drainage-order li {
+  background: color-mix(in srgb, var(--surface) 83%, var(--inset));
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.drainage-order li > span:first-child {
+  width: 2ch;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.drainage-order li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.drainage-order button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--inset);
 }

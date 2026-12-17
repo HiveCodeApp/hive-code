@@ -704,7 +704,7 @@
   color: var(--aqua);
   font-size: clamp(24px, min(5.4cqw, 10cqh), 70px);
 }
-.rr-feedback:is([data-rating='Miss'], [data-rating='Offbeat']) > .runtime-copy {
+.rr-feedback:is([data-rating='Miss'], [data-rating='Offbeat'], [data-rating='Dropped']) > .runtime-copy {
   color: #ff857e;
 }
 .rr-feedback[data-count='true'] > .runtime-copy {
@@ -713,9 +713,6 @@
 }
 .rr[data-track='video'] .rr-play {
   background: linear-gradient(#0e0c2877, #0e0c2815 66%);
-}
-.rr-video[data-visible='true'] ~ .rr-play .rr-board {
-  background: linear-gradient(#100e29ad, #18143773 60%, #0c0b21ab);
 }
 .rr[data-track='video']:not([data-phase='menu']) .rr-dj {
   opacity: 0;

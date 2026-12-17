@@ -1,4 +1,4 @@
-import { Dropdown } from './Dropdown';
+import { apiPath } from './api';
 import { useState } from 'react';
 import { Check, Gauge, Square, Trash2 } from 'lucide-react';
 import type { RenderState, Snapshot } from '../../../packages/contracts/src/index.ts';
@@ -73,51 +73,20 @@ function preview(state: Snapshot, render: RenderState, input: RenderPlanInput) {
       measuredAt: latest?.measuredAt ?? null,
     },
   ];
-  // Pool membership already excludes revoked or unapproved devices. Stale activity is null.
-  for (const { id, capabilities, activity, lastReportAt } of state.machines) {
-    if (!activity || !capabilities || !lastReportAt) continue;
-    hosts.push({
-      id,
-      local: false,
-      trusted: true,
-      ageMs: now - lastReportAt,
-      ...activity,
-      memoryTotal: capabilities.memoryBytes,
-      samples: capabilities.render?.samples ?? [],
-      measuredAt: capabilities.render?.measuredAt ?? null,
-    });
-  }
   return planRender(input, hosts, now);
 }
 
 function Estimate({ state, render }: { state: Snapshot; render: RenderState }) {
-  const [values, set] = useState({
-    seconds: '60',
-    inputMB: '100',
-    outputMB: '30',
-    uploadMbps: '',
-    downloadMbps: '',
-  });
-  const [policy, choose] = useState('balanced');
+  const [values, set] = useState({ seconds: '60', inputMB: '100', outputMB: '30' });
   const [gpu, requireGpu] = useState(false);
-  const peers = state.machines;
-  const named = (id: string) =>
-    id === 'local' ? 'This computer' : (peers.find((m) => m.id === id)?.name ?? 'Former machine');
-  const pinned = peers.some((p) => p.id === policy);
-  const profile = policy === 'local-only' || policy === 'fastest' ? policy : 'balanced';
-  const localOnly = profile === 'local-only' || !peers.length;
   const fields = [
     ['seconds', 'Length', 'sec', 86400],
     ['inputMB', 'Source', 'MB', 1e6],
     ['outputMB', 'Output', 'MB', 1e6],
-    ['uploadMbps', 'Upload', 'Mbps', 1e5],
-    ['downloadMbps', 'Download', 'Mbps', 1e5],
   ] as const;
   const valid = fields.every(
     ([key, , , max]) =>
-      (values[key] !== '' || key.endsWith('Mbps')) &&
-      +values[key] >= (key === 'seconds' ? 0.01 : 0) &&
-      +values[key] <= max,
+      values[key] !== '' && +values[key] >= (key === 'seconds' ? 0.01 : 0) && +values[key] <= max,
   );
   const result =
     valid &&
@@ -125,11 +94,10 @@ function Estimate({ state, render }: { state: Snapshot; render: RenderState }) {
       seconds: +values.seconds,
       inputMB: +values.inputMB,
       outputMB: +values.outputMB,
-      uploadMbps: +values.uploadMbps,
-      downloadMbps: +values.downloadMbps,
-      profile,
+      uploadMbps: 0,
+      downloadMbps: 0,
+      profile: 'local-only',
       needsGpu: gpu,
-      pinnedHostId: pinned ? policy : undefined,
     });
   const scale = result ? Math.max(1, ...result.estimates.map((e) => e.predictedMs)) : 1;
   const field = (index: number) => {
@@ -167,66 +135,30 @@ function Estimate({ state, render }: { state: Snapshot; render: RenderState }) {
         {field(1)}
         {field(2)}
       </div>
-      {peers.length > 0 && (
-        <>
-          <div className="encode-fields">
-            <label>
-              Placement
-              <Dropdown
-                aria-label="Placement"
-                value={pinned ? policy : profile}
-                onChange={choose}
-                options={[
-                  { value: 'balanced', label: 'Balanced' },
-                  { value: 'fastest', label: 'Fastest' },
-                  { value: 'local-only', label: 'Local only' },
-                  { heading: 'Pin to machine', options: peers.map((m) => ({ value: m.id, label: m.name })) },
-                ]}
-              />
-            </label>
-            {!localOnly && (
-              <>
-                {field(3)}
-                {field(4)}
-              </>
-            )}
-          </div>
-          {!localOnly && <small>Enter expected link speeds to include file transfers.</small>}
-        </>
-      )}
       {!result ? (
-        <p>Enter a duration up to 24 hours and nonnegative sizes and speeds within the field limits.</p>
+        <p>Enter a duration up to 24 hours and nonnegative sizes within the field limits.</p>
       ) : (
         <div className="encode-results">
-          {result.estimates.map((e) => {
-            const transfer = e.inputTransferMs + e.outputReturnMs;
-            const winner = e.hostId === result.chosen;
-            return (
-              <div key={e.hostId} className="encode-result">
-                <div className="encode-row">
-                  <strong>
-                    {winner && <Check size={14} aria-label="Recommended" />}
-                    {named(e.hostId)}
-                  </strong>
-                  <b>≈ {duration(e.predictedMs)}</b>
-                </div>
-                <div className="encode-track" aria-hidden="true">
-                  <i style={{ width: (e.processingMs / scale) * 100 + '%' }} />
-                  <i style={{ width: (transfer / scale) * 100 + '%' }} />
-                </div>
-                <small>
-                  {codecNames[result.codecs[e.hostId]]} · {duration(e.processingMs)} encode
-                  {transfer > 0 && ' + ' + duration(transfer) + ' transfer'}
-                  {e.uncertaintyMs > 0 && ' · ±' + duration(e.uncertaintyMs)}
-                </small>
+          {result.estimates.map((e) => (
+            <div key={e.hostId} className="encode-result">
+              <div className="encode-row">
+                <strong>
+                  {e.hostId === result.chosen && <Check size={14} aria-label="Recommended" />}
+                  This computer
+                </strong>
+                <b>≈ {duration(e.predictedMs)}</b>
               </div>
-            );
-          })}
-          {result.decision === 'prefer-local' && (
-            <small>The expected savings are too small to justify moving the files.</small>
-          )}
+              <div className="encode-track" aria-hidden="true">
+                <i style={{ width: (e.processingMs / scale) * 100 + '%' }} />
+              </div>
+              <small>
+                {codecNames[result.codecs[e.hostId]]} · {duration(e.processingMs)} encode
+                {e.uncertaintyMs > 0 && ' · ±' + duration(e.uncertaintyMs)}
+              </small>
+            </div>
+          ))}
           {result.rejected.map(({ hostId, reasons }) => {
-            if ((pinned && hostId !== policy) || (localOnly && hostId !== 'local')) return null;
+            if (hostId !== 'local') return null;
             const why = reasons.join(' ');
             const message =
               hostId === 'local' && render.blocked
@@ -239,26 +171,16 @@ function Estimate({ state, render }: { state: Snapshot; render: RenderState }) {
                       ? 'Waiting for active agents to finish.'
                       : why.includes('no GPU') || why.includes('unverified')
                         ? 'No verified GPU timing.'
-                        : why.includes('speed')
-                          ? 'Enter transfer speeds above.'
-                          : reasons[0];
+                        : reasons[0];
             return (
               <small key={hostId}>
-                <b>{named(hostId)}</b> · {message}
+                <b>This computer</b> · {message}
               </small>
             );
           })}
-          {!localOnly &&
-            peers
-              .filter((m) => !m.activity && (!pinned || m.id === policy))
-              .map((m) => (
-                <small key={m.id}>
-                  <b>{m.name}</b> · Waiting for a live report.
-                </small>
-              ))}
         </div>
       )}
-      <small>Preview only. Estimates scale a 720p test clip. No files move and no job starts.</small>
+      <small>Preview only. Estimates scale a 720p test clip. No job starts.</small>
     </section>
   );
 }
@@ -279,7 +201,7 @@ export function RenderPlanner({
     fail('');
     send(true);
     try {
-      const response = await fetch('/api/render', {
+      const response = await fetch(apiPath('/api/render'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(kind),
@@ -314,10 +236,7 @@ export function RenderPlanner({
           )}
         </button>
       </div>
-      <small>
-        FFmpeg tests a generated 3-second clip. If you share machine reports, they’ll include timings and
-        output sizes.
-      </small>
+      <small>FFmpeg tests a generated 3-second clip on this computer.</small>
       <div role="status">
         {error ||
           (!online
@@ -327,9 +246,7 @@ export function RenderPlanner({
               : render.blocked || statusText[render.status])}
       </div>
       {render.latest && <Timings record={render.latest} />}
-      {online && !busy && (render.latest || state.machines.some((m) => m.capabilities?.render)) && (
-        <Estimate state={state} render={render} />
-      )}
+      {online && !busy && render.latest && <Estimate state={state} render={render} />}
       {render.latest && (
         <button
           className="clear-timings"
