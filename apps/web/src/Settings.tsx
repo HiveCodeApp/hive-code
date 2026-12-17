@@ -318,6 +318,7 @@ export function SettingsModal({
   computers,
   showComputers,
   hostProjects,
+  scratch,
   machines,
   health,
   online,
@@ -339,6 +340,8 @@ export function SettingsModal({
   computers?: Computers;
   showComputers?: boolean;
   hostProjects?: boolean;
+  /** Scratch chats stay on their computer, so there is nothing to share. */
+  scratch?: boolean;
   machines: ReactNode;
   health: ReactNode;
   turnMode?: Snapshot['permission'];
@@ -447,7 +450,7 @@ export function SettingsModal({
       items: [
         {
           keywords: 'Keep on this PC computer sharing copies',
-          control: (computers || hostProjects) && <ProjectSharing />,
+          control: (computers || hostProjects) && !scratch && <ProjectSharing />,
         },
       ],
     },

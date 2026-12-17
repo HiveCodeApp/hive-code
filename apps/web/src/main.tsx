@@ -3780,6 +3780,7 @@ function App() {
           computers={computers}
           showComputers={settings === 'computers'}
           hostProjects={!!sidebar.host}
+          scratch={sidebar.projects.find((p) => p.current)?.id === scratchProject}
           version={version}
           library={settings === 'library'}
           extensions={settings === 'extensions'}

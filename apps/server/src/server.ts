@@ -854,7 +854,9 @@ export async function serve(
       const session = req.headers.cookie?.match(/(?:^|; )hive=([a-f0-9]{64})(?:;|$)/)?.[1];
       // Copies and bundles can be large, so these read their own bodies, with their own limits.
       if (path.startsWith(libraryPrefix)) {
-        if (route) return send(404, 'Not found');
+        // Settings asks about the project it shows: the tab's, or the window's own.
+        const sharing = path === libraryPrefix + 'share' && (route?.project ?? main?.id);
+        if (route && !sharing) return send(404, 'Not found');
         if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
         if (!library) return send(404, 'Not found');
         if (req.method === 'POST' && (draining || closed)) return send(503, 'Update pending');
@@ -869,7 +871,7 @@ export async function serve(
         res.once('close', () => left.abort());
         const reply = await library.respond(
           req.method ?? '',
-          path,
+          sharing ? path + '/' + sharing : path,
           req.method === 'POST'
             ? // Reading can stop early, and the refusal still has to reach the other side.
               { read: req.iterator({ destroyOnReturn: false }), json: type === 'application/json' }

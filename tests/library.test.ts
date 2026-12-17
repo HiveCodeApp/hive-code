@@ -358,8 +358,9 @@ test('a project kept on its computer takes its copies and files back', async (t)
   await until(() => existsSync(bare) && git(bare, 'for-each-ref', '--format=%(refname)'));
   await until(async () => (await pc.copies()).length === 2);
 
-  assert.deepEqual((await server.call('library/share/' + garden)).body, { shared: true });
-  assert.deepEqual((await server.call('library/share/' + garden, { shared: false })).body, { shared: false });
+  // Settings names the project the way every tab request does.
+  assert.deepEqual((await server.call('library/share', undefined, garden)).body, { shared: true });
+  assert.deepEqual((await server.call('library/share', { shared: false }, garden)).body, { shared: false });
   assert.equal((await server.sidebar()).projects.find((p) => p.id === garden)!.shared, false);
   assert.ok(!('shared' in (await server.sidebar()).projects.find((p) => p.id === 'scratch')!));
   assert.equal((await ask(server.http, 'GET', `copy/${host}/${id}`)).status, 404);
@@ -372,7 +373,7 @@ test('a project kept on its computer takes its copies and files back', async (t)
   // The choice survives a restart and can be undone.
   await server.restart();
   assert.ok(!(await manifest(server)).entries.some((entry) => entry.id === id));
-  await server.call('library/share/' + garden, { shared: true });
+  await server.call('library/share', { shared: true }, garden);
   await until(async () => (await pc.copies()).length === 2);
   assert.equal((await server.call('library/share/' + 'a'.repeat(64), { shared: false })).status, 404);
   assert.equal((await server.call('library/share/' + garden, { shared: 'no' })).status, 400);
