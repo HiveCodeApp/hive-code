@@ -158,10 +158,25 @@ try {
         return last.bottom <= dock.top && last.bottom > 0;
       });
       await input.fill('');
-      await log.evaluate((el) => {
-        el.scrollTop = 0;
-      });
+      await Promise.all([
+        page.waitForFunction(() => {
+          const arrow = document.querySelector('.scroll-to-end');
+          if (!arrow) return false;
+          const opacity = Number(getComputedStyle(arrow).opacity);
+          return opacity > 0 && opacity < 1;
+        }),
+        log.evaluate((el) => {
+          el.scrollTop = 0;
+        }),
+      ]);
       await jump.waitFor();
+      assert.ok(
+        await jump.evaluate((el) => {
+          const dock = el.closest('.bottom')!;
+          const bounds = el.getBoundingClientRect();
+          return !el.closest('.composer') && bounds.bottom < dock.getBoundingClientRect().top;
+        }),
+      );
       assert.equal(await log.evaluate((el) => el.scrollTop), 0);
       // Reflow between the jump and its queued scroll event, as when a reply
       // finishes or a font loads. Chromium delivers scroll before ResizeObserver.

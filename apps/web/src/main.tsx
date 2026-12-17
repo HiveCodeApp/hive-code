@@ -1331,15 +1331,33 @@ function App() {
       }),
     [pickerReady, showProjects],
   );
-  const voiceTarget = dictating && destination !== selected && (
+  const dictatingHere = dictating && destination === selected;
+  const detached = dictating && !dictatingHere;
+  const voiceTarget = detached && (
     <div className="voice-target" role="status">
-      Dictating to {state?.threads.find((thread) => thread.id === destination)?.title ?? 'New thread'}
+      <span>
+        Dictating to{' '}
+        {state?.threads.find((thread) => thread.id === destination)?.title ??
+          (destination ? 'Original thread' : 'New thread')}
+      </span>
+      {!showAccounts && (!destination || state?.threads.some((thread) => thread.id === destination)) && (
+        <button type="button" onClick={() => navigate(destination)}>
+          Return
+        </button>
+      )}
     </div>
+  );
+  const recorder = dictating ? (
+    <ViewTransition name="thread-dictation" default="thread-move">
+      {controls}
+    </ViewTransition>
+  ) : (
+    controls
   );
   const floatingVoice = dictating && (
     <div className="voice-overlay">
       {voiceTarget}
-      {controls}
+      {recorder}
     </div>
   );
   const viewCopy = (row?: ProjectThread) => {
@@ -1362,7 +1380,7 @@ function App() {
     editThread(id);
     if (
       !switchingComputer &&
-      !!id !== !!selected &&
+      (!!id !== !!selected || (dictating && id !== selected)) &&
       matchMedia('(prefers-reduced-motion: no-preference)').matches
     ) {
       startTransition(() => {
@@ -1760,7 +1778,8 @@ function App() {
   if (!state) return loading;
   const accounts = state.accounts.filter((a) => a.connected && !a.mismatch && !a.unconfirmed);
   const newThread = () => {
-    if (canSwitch) {
+    // Keep the recorder on this project while opening a separate draft.
+    if (canSwitch && !dictating) {
       if (pickerReady) showProjects('projects');
       return;
     }
@@ -2129,7 +2148,7 @@ function App() {
     )
       return;
     if (needsAccount) return openAccounts();
-    if (dictating || !hasDraft || pending || savingPermission || !online) return;
+    if (dictatingHere || !hasDraft || pending || savingPermission || !online) return;
     if (showTeam) {
       if (reviewIssue) return fail(reviewIssue);
       if (
@@ -2671,8 +2690,8 @@ function App() {
           )}
           <button
             aria-label="New thread"
-            aria-haspopup={canSwitch ? 'dialog' : undefined}
-            disabled={canSwitch && !pickerReady}
+            aria-haspopup={canSwitch && !dictating ? 'dialog' : undefined}
+            disabled={canSwitch && !workspaceReady}
             aria-keyshortcuts={ariaShortcut(shortcuts.newThread)}
             data-tip={shortcutTip('New thread', shortcuts.newThread)}
             onClick={newThread}
@@ -3268,7 +3287,7 @@ function App() {
                   !!reviewRequired ||
                   !!attachments.files.length ||
                   pending ||
-                  dictating
+                  dictatingHere
                 }
                 choose={(v) => {
                   write(v);
@@ -3360,6 +3379,21 @@ function App() {
             />
           )}
           <div className="bottom" ref={measureDock} inert={state.checkingAccounts || loadingHistory}>
+            <button
+              className="scroll-to-end"
+              hidden={!showJump}
+              inert={!showJump}
+              data-tip="Scroll to end"
+              aria-label="Scroll to end"
+              onClick={() => {
+                follow.current = true;
+                if (log.current) followToEnd(log.current);
+                setShowJump(false);
+              }}
+            >
+              <ArrowDown size={16} />
+            </button>
+            <ViewTransition default="thread-move">{(detached || t?.retired) && floatingVoice}</ViewTransition>
             {t && (
               <KeyRequests
                 key={t.id}
@@ -3391,7 +3425,6 @@ function App() {
             )}
             {t?.retired ? (
               <div className="strip">
-                {floatingVoice}
                 Workspace retired · History only
                 <button onClick={newThread}>New thread</button>
                 {moveDraft}
@@ -3471,7 +3504,6 @@ function App() {
                       />
                     )}
                   </div>
-                  {voiceTarget}
                   <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
                     <div className="context-conflict" role="status">
                       <RuntimeText
@@ -3521,7 +3553,7 @@ function App() {
                       />
                     )}
                     {summarizing && <span className="muted">Read-only summary</span>}
-                    {!t?.parent && !dictating && hasDraft && (
+                    {!t?.parent && !dictatingHere && hasDraft && (
                       <TaskHardware
                         key={'hardware:' + selected}
                         state={state}
@@ -3694,20 +3726,6 @@ function App() {
                         </div>
                       </ViewTransition>
                     )}
-                    {showJump && (
-                      <button
-                        className="scroll-to-end"
-                        data-tip="Scroll to end"
-                        aria-label="Scroll to end"
-                        onClick={() => {
-                          follow.current = true;
-                          if (log.current) followToEnd(log.current);
-                          setShowJump(false);
-                        }}
-                      >
-                        <ArrowDown size={16} />
-                      </button>
-                    )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
                     <div className="composer-project-slot">
@@ -3734,7 +3752,7 @@ function App() {
                       )}
                     </div>
                     <div className="end">
-                      <ContextMeter thread={t} hidden={dictating} />
+                      <ContextMeter thread={t} hidden={dictatingHere} />
                       {t && activeThread && mode === 'persistent' && hasDraft && (
                         <button
                           aria-label="Stop goal"
@@ -3744,9 +3762,9 @@ function App() {
                           <Square size={14} />
                         </button>
                       )}
-                      {!dictating && <AttachButton insert={attachments.insert} />}
-                      {controls}
-                      {!dictating && (
+                      {!dictatingHere && <AttachButton insert={attachments.insert} />}
+                      {!detached && recorder}
+                      {!dictatingHere && (
                         <button
                           key={stopThread ? 'stop' : 'send'}
                           className="submit"
@@ -3855,6 +3873,7 @@ function App() {
           </ThreadPanel>
         )}
       </ChatWorkspace>
+      {copyRow && floatingVoice}
       {timeOpen && (!t || managing) && (
         <TimeDialog
           schedule={managing ? scheduleChoice(managing) : t ? undefined : schedule}

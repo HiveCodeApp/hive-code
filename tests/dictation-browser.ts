@@ -47,6 +47,10 @@ try {
     if (shots)
       await page.screenshot({ path: join(shots, 'hive-dictation-' + name + '.png'), animations: 'disabled' });
   };
+  await page.addInitScript(`window.hiveDesktop = {
+    projects: async () => ({scratch:false,saved:[],recent:[]}),
+    draftsChanged: () => {}
+  }`);
   await page.clock.install();
   await page.goto(origin);
   await button('Try the local demo').click();
@@ -335,6 +339,27 @@ try {
   await finished('');
   await mic.click();
   await page.locator('.wide .voice-send:enabled').waitFor();
+  assert.equal(await sendVoice.innerText(), '');
+  assert.equal(await stop.innerText(), '');
+  const source = page.url();
+  const moving = () =>
+    page.waitForFunction(() => {
+      const width = parseFloat(
+        getComputedStyle(document.documentElement, '::view-transition-group(thread-dictation)').width,
+      );
+      return width > 380 && width < 640;
+    });
+  await Promise.all([moving(), button('New thread').click()]);
+  const floating = page.locator('.bottom > .voice-overlay');
+  await floating.locator('.mini .voice-accept').waitFor();
+  assert.equal(await page.locator('.composer .speech-session').count(), 0);
+  assert.ok(await sendVoice.isDisabled());
+  await input.fill('An independent draft');
+  assert.ok(await button('Send').isEnabled());
+  await Promise.all([moving(), floating.getByRole('button', { name: 'Return' }).click()]);
+  await page.waitForURL(source);
+  await page.locator('.composer .wide .voice-send:enabled').waitFor();
+  assert.equal(await floating.count(), 0);
   await script.evaluate((s) => {
     s.tail = 'Another message.';
   });

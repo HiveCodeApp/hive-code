@@ -599,7 +599,8 @@ try {
         return (
           log.bottom > composer.bottom &&
           message.bottom > composer.top &&
-          !!document.elementFromPoint(log.left + 3, composer.top + 10)?.closest('.log')
+          // The sidebar divider now owns the first five pixels of the desktop margin.
+          !!document.elementFromPoint(log.left + 7, composer.top + 10)?.closest('.log')
         );
       }),
       'Conversation scrolls behind the composer and its open margins remain interactive',
