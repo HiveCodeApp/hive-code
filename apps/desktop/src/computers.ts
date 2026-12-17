@@ -102,6 +102,11 @@ export type ComputersOptions = {
   /** Counts for This PC, which has no connection. */
   local: () => { name: string; host?: string; working: number; waiting: number };
   notify: () => void;
+  /**
+   * Whether Hive may update this computer by itself now, such as when no chat is moving
+   * to or from it. Absent means never: the owner updates it from the list.
+   */
+  mayUpdate?: (id: string) => boolean;
   /** A connection is ready. The signal ends with it. */
   connected?: (id: string, host: string, upstream: Upstream, signal: AbortSignal) => void;
   /** Tests replace the SSH program and the pauses. */
@@ -292,6 +297,19 @@ export async function openComputers(opts: ComputersOptions) {
               Object.assign(link, { working, waiting });
               opts.notify();
             }
+            // The app was updated, so this computer follows, once per run. It waits until
+            // nothing is running there, because the switch restarts Hive.
+            if (
+              link.updateReady &&
+              !link.updated &&
+              !link.installing &&
+              working === 0 &&
+              opts.mayUpdate?.(entry.id)
+            ) {
+              link.updated = true;
+              void update(link);
+              return;
+            }
           }
           await delay(countEvery, undefined, { signal: stopped }).catch(() => {});
         }
@@ -330,6 +348,14 @@ export async function openComputers(opts: ComputersOptions) {
     } finally {
       link.installing = undefined;
     }
+  }
+  /** Installs this app's Hive there, then connects to the new one. */
+  async function update(link: Link) {
+    const done = await install(link);
+    // The old session and tunnel belong to the Hive that was replaced.
+    link.drop?.();
+    retry(link);
+    return done;
   }
   /** Keeps one computer connected until it is removed. */
   async function keep(link: Link) {
@@ -546,10 +572,7 @@ export async function openComputers(opts: ComputersOptions) {
     }
     if (link.installing) return refuse('Hive is already being installed there.');
     if (!link.installable) return refuse(link.detail ?? 'Connect to this computer first.');
-    const done = await install(link);
-    // The old session and tunnel belong to the Hive that was replaced.
-    link.drop?.();
-    retry(link);
+    const done = await update(link);
     return done ? { ok: true } : refuse(link.detail ?? 'Hive couldn’t be installed.');
   }
   return {

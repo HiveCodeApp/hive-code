@@ -1285,6 +1285,11 @@ async function start() {
       allowed: (session) => session === windowSession,
       inspect,
       install: installer(folder),
+      // An app update carries to every connected computer it manages, unless a chat is moving there.
+      mayUpdate: (id) =>
+        !quitting &&
+        !updater?.busy &&
+        !moves?.list().some((m) => m.step !== 'failed' && (m.from === id || m.to === id)),
       connected: (id, remoteHost, upstream, signal) => {
         syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
         signal.addEventListener('abort', () => syncs.delete(id), { once: true });

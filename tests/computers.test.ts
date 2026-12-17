@@ -429,6 +429,33 @@ test('an older managed server updates itself once and a newer one asks for an ap
   assert.match((await newer.phase('outdated')).detail!, /Update this app/);
 });
 
+test('after an app update, an older managed server follows once, when Hive may update it', async (t) => {
+  const f = fixture(t);
+  const host = await server(f.root);
+  f.cleanup.push(() => host.stop());
+  let installs = 0;
+  let allowed = false;
+  const { add, phase, links } = await open(f, {
+    // The same API as the server, with a newer build: an update without a contract change.
+    own: { api: 'dev', build: 1 },
+    inspect: async () => ({ kind: 'ready', port: host.port, access: host.access, managed: true }),
+    install: async () => void installs++,
+    mayUpdate: () => allowed,
+  });
+  await add();
+  assert.equal((await phase('connected')).updateReady, true);
+  // A chat is moving there, so it waits and stays usable.
+  await wait(400);
+  assert.equal(installs, 0);
+  allowed = true;
+  await until(() => installs === 1);
+  await phase('connected');
+  // Once per run, even though the stand-in server is still the older build.
+  await wait(400);
+  assert.equal(installs, 1);
+  assert.equal(links.list().computers.find((c) => c.address)?.updateReady, true);
+});
+
 test('installing is offered when Hive is missing, and a failure is explained', async (t) => {
   const f = fixture(t);
   let ready: Inspection | undefined;

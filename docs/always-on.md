@@ -95,7 +95,7 @@ If Hive stops by itself, systemd starts it again after five seconds, then waits 
 
 ## Update from the desktop app
 
-The app offers an update when it carries a newer Hive than the server. It never replaces a newer one.
+The app offers an update when it carries a newer Hive than the server. It never replaces a newer one. After the app itself updates, it updates every connected server that it installed, once per run, as soon as no turn is running there and no chat is moving to or from it. A server it didn't install, or one that is offline, keeps the **Update** button.
 
 1. The new version is sent to its own folder, checked, and started once with an empty temporary home. The running Hive keeps working.
 2. Hive stops, saves unfinished turns and checks that the old process has exited. It copies the databases and their journals into `before-update` in its home. Allow room for the backup and a second copy during recovery on filesystems without copy-on-write support.

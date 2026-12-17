@@ -25,7 +25,7 @@ The pages always come from the installed app, never from the server. A server th
 
 Hive remembers the installation on that server as well as its SSH key. Reconnecting and renewing a session both check this identity before syncing or retrying commands. If a different Hive home appears at the same address, restore the original home to resume work. If you deliberately replaced it, review pending moves before removing the saved computer and adding it again.
 
-Both sides compare an API fingerprint before anything opens. An older server is offered an update from the app, which carries a matching server package. A server that is newer asks the owner to update the app.
+Both sides compare an API fingerprint before anything opens. An older server is offered an update from the app, which carries a matching server package. A server the app installed follows each app update by itself, once nothing runs there. See [Update from the desktop app](always-on.md#update-from-the-desktop-app). A server that is newer asks the owner to update the app.
 
 When a connection drops, Hive tries again with growing pauses of up to 30 seconds, and at once when the PC wakes. Work on the server goes on. Closing the app never stops the server.
 
