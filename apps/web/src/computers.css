@@ -94,6 +94,7 @@
   font-weight: 550;
 }
 .computer-form input:not([type='checkbox']),
+.computer-form textarea,
 .computer-form code {
   display: block;
   margin-top: 5px;
@@ -184,6 +185,23 @@
   font-size: 14px;
   line-height: 1.5;
 }
+.tool-dialog:has(.move-handoff) h2 {
+  overflow-wrap: anywhere;
+}
+.move-handoff {
+  gap: 16px;
+}
+.move-handoff p {
+  font-size: 14px;
+  margin: 0;
+}
+.move-handoff textarea {
+  resize: vertical;
+}
+.move-handoff textarea:focus {
+  outline: 2px solid var(--graph);
+}
+.move-handoff .computer-actions,
 .copy-confirm .computer-actions {
   justify-content: flex-end;
 }

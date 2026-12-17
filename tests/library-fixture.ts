@@ -1,6 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -31,13 +33,32 @@ export async function until<T>(
   throw Error('Timed out');
 }
 
+const gitArgs = ['-c', 'core.longpaths=true', '-c', 'user.name=Test', '-c', 'user.email=test@localhost'];
+const gitOptions = (cwd: string) => ({
+  cwd,
+  encoding: 'utf8' as const,
+  timeout: 30000,
+  env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+});
+
 export function git(cwd: string, ...args: string[]) {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
-    cwd,
-    encoding: 'utf8',
+  return execFileSync('git', [...gitArgs, ...args], {
+    ...gitOptions(cwd),
     stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   }).trim();
+}
+
+// Sync and the two hosts run on this event loop too. Let them make progress
+// while Git starts, especially on Windows where starting a process can be slow.
+const run = promisify(execFile);
+export async function waitForGit(cwd: string, args: string[], matches = (text: string) => !!text) {
+  await until(async () => {
+    if (!existsSync(join(cwd, 'HEAD')) && !existsSync(join(cwd, '.git', 'HEAD'))) return false;
+    const { stdout } = await run('git', [...gitArgs, ...args], gitOptions(cwd));
+    if (matches(stdout.trim())) return true;
+    await wait(100);
+    return false;
+  }, process.platform === 'win32' ? 60000 : 20000);
 }
 
 /** A project folder with one commit. `repo` gives it a GitHub address it never contacts. */
@@ -186,7 +207,7 @@ export function pair() {
     server,
     async end() {
       await Promise.all([pc.end(), server.end()]);
-      rmSync(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 5 });
     },
   };
 }

@@ -57,7 +57,6 @@ export type PhoneThread = Pick<Thread, 'id' | 'status' | 'provider' | 'parent' |
   model?: string;
   chatMode?: Thread['chatMode'];
   agents?: number;
-  pairedAgent?: boolean;
   queued: number;
   question: boolean;
   /** Only for a phone that can use every project. */
@@ -83,7 +82,7 @@ export type PhoneDetail = PhoneThread & {
   steer?: string;
   stop?: string;
   schedule: boolean;
-  workspace: 'peer' | 'isolated' | 'project' | 'scratch';
+  workspace: 'isolated' | 'project' | 'scratch';
   permission: 'ask' | 'auto';
   reason?: string;
   account?: string;

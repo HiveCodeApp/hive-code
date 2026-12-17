@@ -71,7 +71,6 @@ export function RuntimeCheck({
   const check = project ? state.hardware?.projectCheck : state.hardware;
   const phase = check?.phase ?? 'idle';
   const cards = state.specs?.gpus ?? [];
-  const task = state.handoff?.state;
   const blocked =
     state.inventoryStatus === 'collecting'
       ? 'Detecting graphics hardware…'
@@ -79,15 +78,13 @@ export function RuntimeCheck({
         ? 'No supported NVIDIA, AMD or Apple GPU detected.'
         : state.hardware?.local.onBattery
           ? 'Connect this computer to power before testing.'
-          : task && !['done', 'failed'].includes(task.phase)
-            ? 'Finish or withdraw the paired task before testing.'
-            : state.hardware?.local.gpuPause === 'inventory'
-              ? 'GPU inventory changed. Refresh hardware in Machine activity.'
-              : state.hardware?.local.gpuPause
-                ? 'Check the GPU and battery limits before testing.'
-                : busy
-                  ? 'Available once this computer is online and idle.'
-                  : '';
+          : state.hardware?.local.gpuPause === 'inventory'
+            ? 'GPU inventory changed. Refresh hardware in Machine activity.'
+            : state.hardware?.local.gpuPause
+              ? 'Check the GPU and battery limits before testing.'
+              : busy
+                ? 'Available once this computer is online and idle.'
+                : '';
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const checking = phase === 'checking';
@@ -145,10 +142,7 @@ export function RuntimeCheck({
       {project && (
         <div className="team-collapse" hidden={!confirm || checking} inert={!confirm || checking}>
           <div className="project-confirm">
-            <p>
-              This project’s .venv runs Python, PyTorch and native libraries with your permissions. Worker
-              offers share per-GPU results with paired computers.
-            </p>
+            <p>This project’s .venv runs Python, PyTorch and native libraries with your permissions.</p>
             <button type="button" disabled={pending || !!blocked} onClick={() => void request()}>
               Trust and run check
             </button>

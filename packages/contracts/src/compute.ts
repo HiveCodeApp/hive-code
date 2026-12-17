@@ -1,12 +1,6 @@
-import {
-  currentEvidence,
-  gpuBackend,
-  type RuntimePhase,
-  type RuntimeEvidence,
-} from '../../worker/src/runtime-evidence.ts';
+import { gpuBackend, type RuntimePhase, type RuntimeEvidence } from '../../worker/src/runtime-evidence.ts';
 import { inferCompute, type ComputeIntent } from '../../worker/src/task-compute.ts';
 import type { ComputeHost } from '../../worker/src/compute-fit.ts';
-import type { PoolMachine } from './index.ts';
 import { defaultLimits, type GpuLimits } from './machine-limits.ts';
 
 export type ComputeChoice = 'auto' | 'cpu' | 'gpu';
@@ -96,28 +90,4 @@ export function availableCards(
       },
     ];
   });
-}
-
-export function poolHosts(machines: PoolMachine[], now: number): ComputeHost[] {
-  return machines.map(({ id, capabilities: cap, activity: a, lastReportAt }) => ({
-    id,
-    local: false,
-    ageMs: a && lastReportAt ? now - lastReportAt : Number.MAX_SAFE_INTEGER,
-    agents: a?.agents ?? 0,
-    cpuPercent: a?.cpuPercent ?? 0,
-    memoryTotal: cap?.memoryBytes ?? 0,
-    memoryAvailable: a?.memoryAvailable ?? 0,
-    diskTotal: a?.diskTotal ?? 0,
-    diskAvailable: a?.diskAvailable ?? 0,
-    onBattery: a?.onBattery ?? null,
-    gpuBusy: a?.gpuBusy ?? false,
-    ...(a?.taskGrant?.separatePython && { separatePython: true as const }),
-    gpus: availableCards(
-      cap?.gpus ?? [],
-      a?.gpuLoad,
-      currentEvidence(a?.runtime, now),
-      a?.taskGrant?.gpuLimits,
-      currentEvidence(a?.taskGrant?.projectRuntime, now),
-    ),
-  }));
 }

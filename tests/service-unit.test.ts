@@ -305,6 +305,9 @@ test('a host that cannot start says why in one line', async (ctx) => {
   assert.match(start({ ...env, HIVE_PORT: '80' }), /HIVE_PORT must be/);
   assert.match(start({ ...env, HIVE_PROJECT: join(root, 'gone') }), /cannot find or read/);
   const home = openHome(state);
-  ctx.after(() => home.close());
-  assert.match(start(env), /already has a running service/);
+  try {
+    assert.match(start(env), /already has a running service/);
+  } finally {
+    home.close();
+  }
 });

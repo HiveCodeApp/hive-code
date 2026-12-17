@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 export type MachineUse = {
   onBattery: boolean | null;
   batteryPercent: number | null;
-  idleSeconds: number | null;
   sampledAt: number;
 };
 
@@ -136,7 +135,7 @@ export async function sampleMachineUse(signal: AbortSignal, sources: Sources = {
     if (platform === 'darwin') return macPower(await execute('/usr/bin/pmset', ['-g', 'batt'], options));
     return unknown;
   });
-  return { ...(power ?? unknown), idleSeconds: null, sampledAt: Date.now() };
+  return { ...(power ?? unknown), sampledAt: Date.now() };
 }
 
 export function machineUseMonitor(signal: AbortSignal, sample = sampleMachineUse, now = Date.now) {

@@ -336,7 +336,6 @@ test('what one account said never reaches another one, and grants stay home', ()
 
   assert.match(carryBlocker([thread([], { separateWorkers: true })])!, /worktrees/);
   assert.match(carryBlocker([thread([], { personal: { inheritedAsk: true } })])!, /specialist/);
-  assert.match(carryBlocker([thread([], { pairedRound: 'x' })])!, /paired/);
   assert.equal(carryBlocker([thread([], { personal: { skip: true } })]), null);
   const [kept] = arrivingThreads([{ ...thread([['user', 'Hi']]), skipsPersonal: true }], {
     accountId: () => 'x',

@@ -215,10 +215,7 @@ header .theme-switch {
   color: #e9b954;
 }
 [data-theme='dark'] .provider-icon.codex {
-  color: #80dfc7;
-}
-[data-theme='dark'] .provider-icon.claude {
-  color: #ccb1ff;
+  color: white;
 }
 [data-theme='dark'] .model-row[data-expanded='true'] .pick-account > svg,
 [data-theme='dark'] .model-accounts button > svg {

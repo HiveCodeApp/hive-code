@@ -79,7 +79,7 @@ export function WorkspaceHealth({
   const slotsInUse = report.slots.running;
   const summary = [
     status,
-    slotsInUse !== null ? slotsInUse + ' of ' + state.limit + ' slots in use' : '',
+    slotsInUse !== null ? slotsInUse + (slotsInUse === 1 ? ' turn running' : ' turns running') : '',
     slots.length ? slots.length + (slots.length === 1 ? ' draft' : ' drafts') : '',
   ]
     .filter(Boolean)
@@ -198,11 +198,7 @@ export function WorkspaceHealth({
                   const thread = threadsById.get(target);
                   const title = target ? thread?.title || 'Unavailable thread' : 'New thread';
                   const previewOnly =
-                    service !== 'connected' ||
-                    !!thread?.handoff ||
-                    !!thread?.pairedRound ||
-                    (!team && !!thread?.retired) ||
-                    (team && !thread);
+                    service !== 'connected' || (!team && !!thread?.retired) || (team && !thread);
                   const Action = previewOnly ? FileText : ArrowUpRight;
                   const Icon = team ? UsersRound : MessageSquare;
                   return (

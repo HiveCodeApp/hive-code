@@ -24,9 +24,6 @@ const a = account('Personal');
 const b = account('Work');
 const c = { ...account('Studio'), connected: false };
 const profiles = [a, b];
-const peer = 'b'.repeat(43);
-const deviceId = 'a'.repeat(43);
-const gib = 1024 ** 3;
 let startCompact!: () => void, finishCompact!: () => void;
 const starting = new Promise<void>((resolve) => (startCompact = resolve));
 const finishing = new Promise<void>((resolve) => (finishCompact = resolve));
@@ -93,36 +90,6 @@ try {
           threads: engine.list.map(({ session, ...t }) => t),
           render: { ...base.render, now },
           hardware: { ...base.hardware, local: { ...base.hardware.local, gpus: [] } },
-          handoff: { deviceId, state: null, placement: { allowed: [peer], costs: {} } },
-          machines: [
-            {
-              id: peer,
-              name: 'Studio PC',
-              lastReportAt: now,
-              capabilities: {
-                os: 'Windows',
-                arch: 'x64',
-                logicalCores: 16,
-                memoryBytes: 32 * gib,
-                gpus: [{ name: 'NVIDIA RTX 4090', vramBytes: 24 * gib }],
-                encoders: [],
-              },
-              activity: {
-                agents: 0,
-                cpuPercent: 5,
-                memoryAvailable: 22 * gib,
-                diskTotal: 500 * gib,
-                diskAvailable: 320 * gib,
-                onBattery: false,
-                taskGrant: {
-                  code: '012345abcdef',
-                  forDevice: deviceId,
-                  provider: 'codex',
-                  expiresAt: now + 300000,
-                },
-              },
-            },
-          ],
         },
       });
     });
@@ -141,11 +108,6 @@ try {
           { id: 'saved-choice', name: 'Saved choice', recommended: false },
         ],
       });
-    });
-    const sent: unknown[] = [];
-    await page.route('**/api/task-handoff', async (route) => {
-      sent.push(route.request().postDataJSON());
-      await route.fulfill({ json: 'fixture-receipt' });
     });
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const picker = page.locator('.model-trigger');
@@ -229,41 +191,19 @@ try {
     const draft = page.getByLabel('Message', { exact: true });
     await draft.fill('Run a GPU-only simulation. GPU required.');
     await button('Task hardware · GPU required').click();
-    const reset = button('Use provider default for this draft');
-    await reset.waitFor();
-    assert.equal(await button('Keep here').count(), 0);
-    assert.equal(await page.getByText('On send', { exact: true }).count(), 0);
     const dialog = page.getByRole('dialog', { name: 'Task hardware' });
+    await dialog.getByText('This computer', { exact: true }).waitFor();
+    assert.equal(await button('Keep here').count(), 0);
+    assert.equal(await dialog.getByText('Send to').count(), 0);
     await shot('hive-pinned-task', dialog);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await reset.click();
-    await page.waitForFunction(() => {
-      const el = document.querySelector('.composer .route-slot');
-      return !!el && +getComputedStyle(el).opacity > 0 && +getComputedStyle(el).opacity < 1;
-    });
-    await page.getByText('On send', { exact: true }).waitFor();
     await button('Close task hardware').click();
     await dialog.waitFor({ state: 'detached' });
-    await check('work-default');
-    await button('Keep here').waitFor();
-    assert.deepEqual(sent, []);
+    await check('saved-choice', 'Saved choice');
     await page.setViewportSize({ width: 390, height: 844 });
     const composer = page.locator('.composer');
     assert.ok(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await shot('hive-draft-default', composer);
-    await Promise.all([page.waitForResponse('**/api/task-handoff'), draft.press('Enter')]);
-    assert.deepEqual(sent, [
-      {
-        kind: 'send',
-        provider: 'codex',
-        accountId: b.id,
-        peer,
-        code: '012345abcdef',
-        compute: 'auto',
-        prompt: 'Run a GPU-only simulation. GPU required.',
-        automatic: true,
-      },
-    ]);
+    await draft.fill('');
     await page.goto(app.origin);
     await page.reload();
     await check('saved-choice', 'Saved choice');
@@ -651,7 +591,7 @@ try {
     await page.waitForTimeout(4200);
     assert.equal(checks, 0);
     assert.deepEqual(errors, []);
-    console.log('Session model, quota switch, account isolation and one-draft automatic routing passed');
+    console.log('Session model, quota switch, account isolation and local task hardware passed');
   } finally {
     await Promise.all(browser.contexts().map((c) => c.close()));
     await app.close();

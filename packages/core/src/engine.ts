@@ -1,5 +1,3 @@
-import { pairedAnswer } from './paired-answer.ts';
-import { taskResult } from '../../worker/src/task-proof.ts';
 import { agentLibrarySchema } from '../../contracts/src/agent-library.ts';
 import { redact, replyRedactor, safeInstruction } from './redact.ts';
 export { redact } from './redact.ts';
@@ -29,14 +27,12 @@ import { delegationTurn } from './delegation.ts';
 import { goalInstruction, goalResult } from './persistent.ts';
 import { computeContext } from './compute.ts';
 import {
-  heavyIntent,
   needsHardwareCheck,
   taskIntent,
   withComputeChoice,
   type ComputeAssignment,
 } from '../../contracts/src/compute.ts';
 import { workspaceSpace, workspaceUnusable } from '../../worker/src/workspaces.ts';
-import type { AdmissionWarning } from '../../worker/src/admission.ts';
 import { assessCompute, type ComputeHost } from '../../worker/src/compute-fit.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, relative } from 'node:path';
@@ -60,6 +56,7 @@ import {
   type FactsByWorkspace,
 } from '../../contracts/src/coordination.ts';
 import { maxTurns, snoozeLimit, threadTitle } from '../../contracts/src/index.ts';
+import type { AgentProgress } from '../../contracts/src/remote-agents.ts';
 import type { HistoryThread } from '../../contracts/src/thread-history.ts';
 import { initialTitle, titleInstruction, titlePrompt, titleReply, titleStream } from './thread-title.ts';
 import { accountBoundary, recentProjects } from './recent-projects.ts';
@@ -84,10 +81,8 @@ type Decision = {
   eligibleForAuto?: () => boolean;
 };
 type Live = {
-  heavy: boolean;
   assignment?: ComputeAssignment;
   projectCheckedAt?: number;
-  measureTurn?: boolean;
   abort: AbortController;
   from: number;
   includeContext?: boolean;
@@ -103,7 +98,7 @@ type Config = {
   globalMemory?: GlobalMemory;
   cwd: string;
   run: Adapter;
-  workspace?: (id: string, signal: AbortSignal, fromLead?: string, expectedBase?: string) => Promise<string>;
+  workspace?: (id: string, signal: AbortSignal, fromLead?: string) => Promise<string>;
   scratchWorkspace?: (id: string) => string;
   parallelShared?: () => boolean;
   // Shows each turn what other threads are doing and honours wait requests.
@@ -120,14 +115,10 @@ type Config = {
   spentAccounts?: Map<string, number>;
   /** At provider launch, ignore only this turn's reservation and revalidate the project check. */
   hardware?: (reservedGpu?: boolean) => ComputeHost;
-  workerPaused?: () => boolean;
-  heavyLimit?: () => number;
-  /** Heavy turns in other projects on this machine. They share the limit. */
-  heavyElsewhere?: () => number;
   // Lets a writable local turn ask the owner for a key. Absent on hosts without it.
   keys?: (turn: KeyTurn) => Promise<KeySession>;
-  completedTask?: (provider: Provider, assignment: ComputeAssignment, elapsedMs: number) => void;
-  blocked: (active: number) => string | AdmissionWarning | null;
+  /** Why queued turns must wait, such as a running hardware test. Null lets them start. */
+  blocked: (active: number) => string | null;
   now?: () => number;
   notify?: () => void;
   autoTitles?: () => boolean;
@@ -136,6 +127,8 @@ type Config = {
   permission?: () => Permission;
   /** Another computer owns this chat, named by its lead. Only that one may run it. */
   released?: (lead: string) => boolean;
+  /** This host's ID. An agent that names another one runs there. */
+  host?: string;
   uid?: () => string;
 };
 
@@ -255,7 +248,6 @@ const activityEvents = new Set([
   'stopAll',
   'error',
   'recovery',
-  'handoff-end',
 ]);
 
 // Bind an owner draft to the same assignment labels the owner actually sees.
@@ -272,7 +264,6 @@ function canAutoSettle(t: Thread) {
     !t.active &&
     !t.approval &&
     !t.secretRequest &&
-    !t.handoff &&
     !t.schedule &&
     !t.goalPaused &&
     !t.retired &&
@@ -288,7 +279,6 @@ const endsSnooze = new Set([
   'blocked',
   'error',
   'recovery',
-  'handoff-end',
   'send',
   'steerQueued',
   'steerWaiting',
@@ -437,13 +427,7 @@ export class Engine {
         !t.queue[0]?.continuation
       )
         t.scratch = true;
-      if (t.handoff) {
-        // A live peer channel and its one-use authority never survive a restart.
-        this.finishHandoff(
-          t.id,
-          'Machine connection interrupted. Check both computers for partial work before starting another task.',
-        );
-      } else if (t.active || t.approval || t.secretRequest || t.status === 'running') {
+      if (t.active || t.approval || t.secretRequest || t.status === 'running') {
         // The provider process that asked is gone, so its question can never be
         // answered. Keep what was asked as history, in the same transaction that
         // drops the live request: a later restart finds nothing left to recover.
@@ -526,7 +510,6 @@ export class Engine {
       !this.config.scratchWorkspace &&
       !t.scratch &&
       !t.session &&
-      !t.handoff &&
       !t.parent &&
       !t.peer &&
       (!t.chatMode || t.chatMode === 'normal')
@@ -581,11 +564,6 @@ export class Engine {
     for (const id of this.live.keys()) if (this.find(id).provider !== 'demo') count++;
     return count;
   }
-  get heavyCount() {
-    let count = 0;
-    for (const turn of this.live.values()) if (turn.heavy) count++;
-    return count;
-  }
   get gpuBusy() {
     // Stop can clear t.active before the adapter has actually exited.
     return Array.from(this.live.values()).some((l) => l.assignment?.use === 'gpu');
@@ -623,15 +601,9 @@ export class Engine {
       if (row.focus) row.focus = redact(row.focus);
       if (row.reviewers) row.reviewers = visibleReviewers(thread);
       delete row.scratchHistory;
+      delete row.arrivalBrief;
       delete row.drainHistory;
       delete row.delegatedBrief;
-      if (row.paired?.recovered || row.paired?.pendingReceipt) {
-        row.paired = { ...row.paired };
-        for (const k of ['recovered', 'pendingReceipt'] as const) {
-          const record = row.paired[k];
-          if (record) row.paired[k] = { ...record, text: redact(record.text) };
-        }
-      }
       // Keep exact provider inputs private for retries and schedules. These
       // fields appear even when the reader defers this thread's history.
       const display = <T extends { prompt: string; teamReports?: string; prerequisiteReport?: unknown }>(
@@ -739,7 +711,7 @@ export class Engine {
         // An explicit return gets a request slot until its next activity.
         if (kind !== 'settle' && kind !== 'resume' && t.settled === false) delete t.settled;
       }
-      if (eligible && (kind === 'completed' || kind === 'review' || kind === 'handoff-end')) {
+      if (eligible && (kind === 'completed' || kind === 'review')) {
         const setting = this.config.autoSettle?.();
         if (setting?.since != null) {
           if (setting.minutes === 0) t.settled = true;
@@ -811,12 +783,11 @@ export class Engine {
         delete t.compactedAt;
         delete t.reportedEffort;
       }
-      if (t.active || t.approval || t.secretRequest || t.handoff || t.status === 'running') {
+      if (t.active || t.approval || t.secretRequest || t.status === 'running') {
         delete t.active;
         delete t.approval;
         delete t.secretRequest;
         delete t.canSteer;
-        delete t.handoff;
         t.status = 'interrupted';
       }
     }
@@ -863,6 +834,7 @@ export class Engine {
     }
     t.provider = provider;
     delete t.scratchHistory;
+    delete t.arrivalBrief;
     delete t.session;
     delete t.reportedModel;
     delete t.contextUsage;
@@ -907,7 +879,7 @@ export class Engine {
     for (const member of members) {
       for (const id of member.children) {
         const child = this.find(id);
-        if (!child.separateWorkers && !child.pairedRound) members.push(child);
+        if (!child.separateWorkers) members.push(child);
       }
     }
     return members;
@@ -925,7 +897,6 @@ export class Engine {
     for (const t of this.workspaceMembers(id)) {
       if (this.live.has(t.id)) return 'Wait for all processes in this workspace to finish.';
       if (
-        t.handoff ||
         (t.status !== 'idle' && t.status !== 'stopped') ||
         t.active ||
         t.approval ||
@@ -1035,6 +1006,70 @@ export class Engine {
     return this.held.has(id);
   }
   /** Takes a chat from another computer. It replaces what this project still had of it. */
+  /**
+   * Agents that run on another computer and that the desktop still has to carry there,
+   * follow or stop. `ask` keeps the lead's stricter permission.
+   */
+  outgoing() {
+    const out: {
+      agent: Thread;
+      lead: Thread;
+      prompt: string;
+      ask: boolean;
+      stop: boolean;
+    }[] = [];
+    for (const t of this.threads.values()) {
+      const away = t.elsewhere;
+      if (!away || away.done || !t.parent || t.retired) continue;
+      const stop = t.status !== 'queued';
+      // Stopped before it went anywhere: there is nothing to stop.
+      if (stop && !away.there) continue;
+      const job = t.queue[0];
+      if (!stop && !job) continue;
+      out.push({
+        agent: t,
+        lead: this.find(this.teamRoot(t)),
+        prompt: job ? this.workerInstructions(t, undefined) + job.prompt : '',
+        ask: !!job?.requireAsk,
+        stop,
+      });
+    }
+    return out;
+  }
+  /** What the computer that runs an agent says about it. Repeating it is harmless. */
+  agentUpdate(id: string, name: string, progress: AgentProgress) {
+    check(!this.closed && !this.draining, 'Hive is updating. Try again in a moment.');
+    const t = this.threads.get(id);
+    const away = t?.elsewhere;
+    if (!t || !away || away.done) return false;
+    if (progress.state === 'absent') return true;
+    if (progress.thread && away.there && away.there !== progress.thread) return false;
+    if (progress.state === 'working') {
+      if (away.there) return true;
+      away.there = progress.thread;
+      if (t.status === 'queued') this.note(t, 'Working on ' + name + '.');
+    } else {
+      if (progress.thread) away.there = progress.thread;
+      away.done = true;
+      if (t.status === 'queued') {
+        t.queue = [];
+        delete t.reason;
+        if (progress.state === 'finished') {
+          const answer = this.note(t, progress.report, 'assistant');
+          answer.provider = t.provider;
+          if (t.model) answer.model = t.model;
+          t.reviewResult = progress.report;
+          t.status = 'idle';
+        } else {
+          this.note(t, progress.reason);
+          t.status = 'failed';
+        }
+      }
+    }
+    this.save('elsewhere', [t]);
+    this.config.notify?.();
+    return true;
+  }
   receive(family: Thread[], files: StoredFile[]) {
     check(!this.closed && !this.draining, 'Hive is updating. Try again in a moment.');
     const id = family[0].id;
@@ -1177,7 +1212,7 @@ export class Engine {
     );
   }
   private coordinated(t: Thread) {
-    return !!this.config.coordination?.() && !t.parent && !t.handoff && !t.scratch && t.provider !== 'demo';
+    return !!this.config.coordination?.() && !t.parent && !t.scratch && t.provider !== 'demo';
   }
   /**
    * Who else works in this project and which files each checkout changed.
@@ -1185,8 +1220,7 @@ export class Engine {
    * and Git file lists only, never another conversation's messages.
    */
   async board(self?: string, signal?: AbortSignal): Promise<Board> {
-    const relevant = (t: Thread) =>
-      !t.parent && !t.retired && !t.scratch && !t.handoff && t.provider !== 'demo';
+    const relevant = (t: Thread) => !t.parent && !t.retired && !t.scratch && t.provider !== 'demo';
     const me = self === undefined ? undefined : this.threads.get(self);
     if (self !== undefined && (!me || !relevant(me))) return { threads: [], overlaps: [] };
     const recent = this.now() - 7 * 86400000;
@@ -1352,271 +1386,11 @@ export class Engine {
         t.provider !== 'demo' &&
         other.provider !== 'demo'
       ) {
-        if (!t.handoff && !other.handoff && parallel) continue;
+        if (parallel) continue;
         return 'Waiting for the shared project writer';
       }
     }
     return null;
-  }
-  // A paired agent joins one live round by explicit owner action. Never use a
-  // stale selection after a slow project check, or add a second remote slot.
-  checkPairedRound(
-    team: { lead: string; round: string },
-    provider: Provider,
-    accountId?: string,
-    childId?: string,
-  ) {
-    const lead = this.find(team.lead);
-    const batch = lead.reviewBatch;
-    check(
-      !this.closed &&
-        !lead.retired &&
-        !lead.parent &&
-        lead.status === 'waiting' &&
-        lead.workingSwarm &&
-        (lead.chatMode === 'swarm' || lead.chatMode === 'zerg') &&
-        lead.preparing?.id === team.round &&
-        lead.provider === provider &&
-        lead.accountId === accountId &&
-        batch?.length &&
-        batch.length <= maxTurns,
-      'The Swarm round changed. Check the team before sending.',
-    );
-    const peers = batch.map((id) => this.find(id)).filter((t) => t.pairedRound);
-    const profile = lead.personal?.profile;
-    check(
-      !profile || (profile.access !== 'read-only' && batch.length + (childId ? 0 : 1) <= profile.maxAgents),
-      'This specialist cannot add another agent.',
-    );
-    check(
-      childId
-        ? peers.length === 1 &&
-            peers[0].id === childId &&
-            peers[0].parent === lead.id &&
-            peers[0].pairedRound === team.round &&
-            peers[0].handoff === 'sender' &&
-            peers[0].status === 'running'
-        : !peers.length && batch.length < maxTurns,
-      'This round cannot accept another paired agent.',
-    );
-    return !!lead.preparing.requireAsk || profile?.access === 'ask' || this.config.permission?.() === 'ask';
-  }
-  // Only the authenticated service can create these. A sender is a durable
-  // conversation record, never a local queue item or a provider session.
-  beginHandoff(
-    role: 'sender' | 'worker',
-    transferId: string,
-    input: {
-      provider: Provider;
-      accountId?: string;
-      prompt: string;
-      compute: NonNullable<Work['compute']>;
-      automatic?: true;
-      route?: Work['handoffRoute'];
-      revision?: string;
-      proof?: NonNullable<Thread['paired']>['proof'];
-      team?: { lead: string; round: string };
-    },
-  ) {
-    check(!this.closed && !this.draining, 'Service updating');
-    check(!this.list.some((t) => t.transferId === transferId), 'This task grant was already used.');
-    check(role === 'sender' || this.config.hardware, 'Hardware information unavailable.');
-    this.requireProvider(input.provider);
-    this.requireAccount(input.provider, input.accountId);
-    const pairedCheckout = role === 'worker' && input.provider !== 'demo';
-    if (pairedCheckout)
-      check(
-        this.config.workspace && input.revision && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.revision),
-        'Paired work requires an isolated checkout at the agreed revision.',
-      );
-    const team = role === 'sender' ? input.team : undefined;
-    if (team) {
-      check(!input.automatic, 'Choose a paired agent explicitly.');
-      this.checkPairedRound(team, input.provider, input.accountId);
-    }
-    const lead = team ? this.find(team.lead) : undefined;
-    const t = this.make(team ? 'Paired worker' : input.prompt, input.provider, lead?.id);
-    if (lead && team) {
-      t.pairedRound = team.round;
-      t.focus = 'Paired worker';
-      lead.preparing!.pairedReports = true;
-      lead.children.push(t.id);
-      lead.reviewBatch = [...lead.reviewBatch!, t.id];
-      lead.lastReviewBatch = lead.reviewBatch;
-      this.note(lead, 'Added a paired worker for this round. Its edits stay on the worker.');
-    }
-    if (pairedCheckout) t.isolated = true;
-    if (role === 'worker' && input.proof) {
-      check(
-        input.proof.transfer === transferId &&
-          input.proof.revision === input.revision &&
-          input.proof.provider === input.provider,
-        'Handoff assignment changed',
-      );
-      t.paired = { role, proof: input.proof };
-    }
-    t.handoff = role;
-    t.transferId = transferId;
-    t.accountId = input.accountId;
-    if (role === 'sender') {
-      this.note(t, input.prompt, 'user');
-      this.note(
-        t,
-        team
-          ? 'One assignment for this Swarm. Only the verified reply goes to the lead.'
-          : 'Sending one task to a paired computer. Follow-ups run locally in a new session.',
-      );
-      t.status = 'running';
-    } else {
-      this.note(t, 'One task from a paired computer. The assistant response will be sent back.');
-      t.status = 'queued';
-      t.queue.push({
-        ...this.work(input.prompt, this.now()),
-        compute: input.compute,
-        ...(input.automatic && { automaticHandoff: true as const }),
-        ...(input.automatic && input.route && { handoffRoute: input.route }),
-        ...(input.proof?.team?.ask && { requireAsk: true as const }),
-        ...(pairedCheckout && { handoffBase: input.revision }),
-      });
-    }
-    this.threads.set(t.id, t);
-    this.save('handoff-start', lead ? [lead, t] : [t]);
-    if (role === 'worker') {
-      // Never leave a peer request waiting for a future admission window.
-      this.tick();
-      if (!t.active) {
-        this.finishHandoff(t.id, 'Task could not start. Check hardware and available capacity.');
-        throw new Conflict('Worker unavailable');
-      }
-    }
-    return t;
-  }
-  bindHandoff(id: string, proof: NonNullable<Thread['paired']>['proof']) {
-    const t = this.find(id);
-    check(
-      t.handoff === 'sender' && t.status === 'running' && t.transferId === proof.transfer && !t.paired,
-      'Handoff assignment changed',
-    );
-    if (t.pairedRound || proof.team) {
-      const scope = proof.team;
-      check(
-        scope &&
-          scope.round === t.pairedRound &&
-          scope.lead === t.parent &&
-          scope.child === t.id &&
-          proof.provider === t.provider,
-        'Handoff assignment changed',
-      );
-      const ask = this.checkPairedRound(scope, t.provider, t.accountId, t.id);
-      check(!ask || scope.ask, 'Paired permission changed.');
-    }
-    t.paired = { role: 'sender', proof };
-    this.save('handoff-claim', [t]);
-  }
-  // The lease and conversation live in separate databases. Keep an inspection
-  // copy before finalizing the lease, so a crash between commits loses no reply.
-  stageHandoffReceipt(id: string, reply: NonNullable<Thread['paired']>['recovered']) {
-    const t = this.find(id);
-    check(
-      t.handoff === 'sender' && t.status === 'running' && t.paired && !t.paired.pendingReceipt && reply,
-      'Handoff changed',
-    );
-    t.paired.pendingReceipt = { text: reply.text, digest: reply.digest, use: reply.use };
-    this.save('handoff-receipt', [t]);
-  }
-  recoverHandoff(id: string, reply?: NonNullable<Thread['paired']>['recovered']) {
-    const t = this.find(id);
-    const pair = t.paired;
-    check(!this.closed && !t.handoff && pair && pair.proof.transfer === t.transferId, 'Handoff changed');
-    if (pair.role === 'sender') {
-      check(reply, 'Missing receipt');
-      const saved = pair.delivered ? pair.digest : pair.recovered?.digest;
-      if (saved) {
-        check(saved === reply.digest, 'Conflicting receipt');
-        return;
-      }
-      check(!pair.delivered, 'Missing saved digest');
-      t.paired = { ...pair, recovered: { text: reply.text, digest: reply.digest, use: reply.use } };
-    } else {
-      check(!pair.delivered && !reply && pair.digest && pair.responseEnd, 'Missing staged response');
-      if (pair.reconciled) return;
-      t.paired = { ...pair, reconciled: true };
-    }
-    try {
-      this.save('handoff-recovered', [t]);
-    } catch (error) {
-      t.paired = pair;
-      throw error;
-    }
-  }
-  finishHandoff(
-    id: string,
-    message: string,
-    success = false,
-    answer?: string,
-    workerProvider?: Provider,
-    receipt?: { digest: string; use: 'cpu' | 'gpu' },
-  ) {
-    const t = this.find(id);
-    if (!t.handoff) return;
-    if (success && t.pairedRound) {
-      const scope = t.paired?.proof.team;
-      check(
-        scope &&
-          scope.child === t.id &&
-          scope.lead === t.parent &&
-          scope.round === t.pairedRound &&
-          answer &&
-          receipt &&
-          t.paired?.pendingReceipt?.digest === receipt.digest &&
-          t.paired.pendingReceipt.text === answer,
-        'Paired result changed.',
-      );
-      const ask = this.checkPairedRound(scope, t.provider, t.accountId, t.id);
-      check(!ask || scope.ask, 'Paired permission changed.');
-      t.reviewResult = answer;
-    }
-    if (t.paired?.pendingReceipt) {
-      if (!success) t.paired.recovered = t.paired.pendingReceipt;
-      delete t.paired.pendingReceipt;
-    }
-    if (success && t.paired) {
-      if (receipt) {
-        t.paired.digest = receipt.digest;
-        t.paired.use = receipt.use;
-      }
-      check(t.paired.digest && t.paired.use, 'Missing handoff receipt');
-      t.paired.delivered = true;
-      delete t.paired.responseEnd;
-    }
-    const live = this.live.get(id);
-    live?.abort.abort();
-    live?.decisions.splice(0).forEach((d) => d.resolve(false));
-    if (t.approval) this.note(t, 'Approval cancelled when the machine connection ended.');
-    const stopped = t.status === 'stopped';
-    delete t.handoff;
-    delete t.lastFailed;
-    delete t.active;
-    delete t.approval;
-    delete t.secretRequest;
-    delete t.canSteer;
-    delete t.reason;
-    t.queue = [];
-    if (answer) this.note(t, answer, 'assistant').provider = workerProvider ?? t.provider;
-    this.note(t, message);
-    t.status = success ? 'idle' : stopped ? 'stopped' : 'interrupted';
-    this.save('handoff-end', [t]);
-  }
-  private protectPairedReport(t: Thread) {
-    check(
-      !(
-        t.preparing?.pairedReports ||
-        t.active?.pairedReports ||
-        t.lastFailed?.pairedReports ||
-        t.queue.some((w) => w.pairedReports)
-      ),
-      'Finish or stop the paired round before switching accounts.',
-    );
   }
   private requireProvider(p: Provider) {
     check(this.config.available.includes(p), 'Provider not installed');
@@ -1636,15 +1410,12 @@ export class Engine {
       t.schedule ||
       t.peer ||
       t.parent ||
-      t.handoff ||
-      t.paired ||
       t.scratchHistory ||
       t.personal?.profile ||
       job.continuation ||
       job.recall ||
       job.specialistVersion ||
       job.prerequisiteReport ||
-      job.pairedReports ||
       job.attachments?.length ||
       t.queue.some((other) => other !== job)
     )
@@ -1747,7 +1518,7 @@ export class Engine {
       for (const [index, reviewer] of c.reviewers.entries()) {
         if (reviewer.profile) {
           check(
-            working && !t.transferId && !t.personal?.skip && !(c.kind === 'create' && c.at),
+            working && !t.personal?.skip && !(c.kind === 'create' && c.at),
             'Use worker specialists in an unscheduled local Swarm or Zerg.',
           );
           workers[reviewer.profile.id] = this.selectProfile(reviewer.profile, reviewer);
@@ -2013,7 +1784,6 @@ export class Engine {
         delete t.delegatedSlots;
         delete t.prerequisite;
         delete t.preparing;
-        if (t.lastFailed?.pairedReports) delete t.lastFailed;
         delete t.wakeAt;
         delete t.resetItem;
         delete t.waitFor;
@@ -2037,8 +1807,6 @@ export class Engine {
     } else {
       const t = this.find(c.id),
         l = this.live.get(c.id);
-      check(!t.pairedRound, 'A paired agent can only report to its original team.');
-      check(!t.handoff || c.kind === 'decide', 'Wait for the paired task to finish.');
       check(!t.retired, 'This workspace is retired. Start a new thread.');
       result = t.id;
       changed.push(t);
@@ -2049,18 +1817,6 @@ export class Engine {
             'Only a Swarm or Zerg team can change priority.',
           );
           t.chatMode = c.enabled ? 'zerg' : 'swarm';
-          break;
-        }
-        case 'startNow': {
-          check(!this.draining, 'Hive is updating. Dispatch will resume after the update.');
-          check(
-            t.status === 'queued' && t.queue[0]?.id === c.item,
-            'This turn is no longer first in the queue.',
-          );
-          // Keep the same work item, including its account and update checkpoint.
-          // Commit the receipt before dispatch so a lost response cannot run it twice.
-          t.queue[0].priority = true;
-          effect = () => this.tick(c);
           break;
         }
         case 'setCompute': {
@@ -2302,8 +2058,6 @@ export class Engine {
           delete t.reason;
           break;
         case 'configure': {
-          if (t.accountId !== c.accountId || (c.provider && c.provider !== t.provider))
-            this.protectPairedReport(t);
           const changesTarget =
             t.accountId !== c.accountId || t.model !== c.model || (c.provider && t.provider !== c.provider);
           if (changesTarget) {
@@ -2344,6 +2098,7 @@ export class Engine {
             delete t.compactedAt;
             delete t.reportedEffort;
             delete t.scratchHistory;
+            delete t.arrivalBrief;
             delete t.drainHistory;
             delete t.delegatedBrief;
             t.accountId = c.accountId;
@@ -2377,7 +2132,6 @@ export class Engine {
           const provider = c.provider ?? t.provider;
           const account = c.accountId ?? (provider === t.provider ? t.accountId : undefined);
           const switching = provider !== t.provider || account !== t.accountId;
-          if (switching) this.protectPairedReport(t);
           // A plain resume keeps its session. A new profile needs a fresh
           // session even when both accounts have the same provider and model.
           if (switching || (c.model !== undefined && c.model !== t.model)) {
@@ -2436,7 +2190,6 @@ export class Engine {
             ...(t.lastFailed.recall && { recall: this.retryRecall(t, t.lastFailed) }),
             progress: t.lastFailed.progress,
             teamReports: t.lastFailed.teamReports,
-            pairedReports: t.lastFailed.pairedReports,
             requireAsk: t.lastFailed.requireAsk,
             prerequisiteReport: t.lastFailed.prerequisiteReport,
             attachments: t.lastFailed.attachments,
@@ -2479,10 +2232,6 @@ export class Engine {
         t.provider !== 'demo' &&
         !(t.separateWorkers && job.teamReports !== undefined),
       'This turn does not support permission changes.',
-    );
-    check(
-      !(t.handoff === 'worker' && t.paired?.proof.team?.ask && mode === 'auto'),
-      'The coordinating team requires Ask for this assignment.',
     );
     check(
       mode !== 'auto' || !restrictedAccess(t.personal),
@@ -2620,8 +2369,6 @@ export class Engine {
       const child = this.find(id);
       check(
         !child.retired &&
-          !child.pairedRound &&
-          !child.handoff &&
           child.parent === lead.id &&
           batch.includes(id) &&
           ['running', 'queued', 'approval'].includes(child.status),
@@ -2778,6 +2525,13 @@ export class Engine {
       child.accountId = reviewer.accountId;
       child.model = reviewer.model;
       child.status = 'queued';
+      if (reviewer.computer && reviewer.computer !== this.config.host) {
+        child.elsewhere = { host: reviewer.computer };
+        this.note(
+          child,
+          'Runs on another computer in its own worktree from the lead’s files. Its edits stay there, and its report comes back here.',
+        );
+      }
       if (working) {
         child.swarmWorker = true;
         const policy = reviewer.profile && t.personal?.workers?.[reviewer.profile.id];
@@ -2896,26 +2650,8 @@ export class Engine {
     if (t.reviewBatch && t.workingSwarm) this.teamDependencies(t, ready);
     const children = this.batch(t).map((id) => this.find(id));
     // An interrupted turn needs an explicit retry or stop. Never forward partial output.
-    if (
-      children.some((child) =>
-        child.pairedRound ? !!child.handoff : !['idle', 'failed', 'stopped'].includes(child.status),
-      )
-    )
-      return;
-    const completed = children.filter((child) => {
-      if (child.status !== 'idle' || !child.reviewResult) return false;
-      if (!child.pairedRound) return true;
-      const scope = child.paired?.proof.team;
-      return (
-        !!child.paired?.delivered &&
-        child.paired.role === 'sender' &&
-        child.parent === t.id &&
-        scope?.lead === t.id &&
-        scope.child === child.id &&
-        scope.round === child.pairedRound &&
-        scope.round === t.preparing?.id
-      );
-    });
+    if (children.some((child) => !['idle', 'failed', 'stopped'].includes(child.status))) return;
+    const completed = children.filter((child) => child.status === 'idle' && !!child.reviewResult);
     const missing = children.filter((child) => !completed.includes(child));
     const label = (child: Thread) => child.focus ?? child.title;
     if (missing.length)
@@ -2930,9 +2666,6 @@ export class Engine {
       const reports = completed.map((child) => ({
         focus: label(child),
         report: child.reviewResult!.slice(-budget),
-        ...(child.pairedRound && {
-          workspace: 'Remote checkout. Edits are absent from the coordinator. Verify claims independently.',
-        }),
       }));
       const data = JSON.stringify({ missing: missing.map(label), reports });
       if (t.preparing) {
@@ -2979,6 +2712,7 @@ export class Engine {
         (t) =>
           !t.retired &&
           t.status === 'queued' &&
+          !t.elsewhere &&
           !this.live.has(t.id) &&
           (!t.prerequisite || ready.has(t.id)) &&
           !this.released(t),
@@ -3060,7 +2794,7 @@ export class Engine {
     return false;
   }
 
-  tick(override?: Extract<Command, { kind: 'startNow' }>) {
+  tick() {
     if (this.closed || this.draining) return;
     const now = this.now();
     const setting = this.config.autoSettle?.();
@@ -3175,32 +2909,21 @@ export class Engine {
         : needsAccount
           ? 'Select a connected account to continue'
           : (this.workspaceWait(t) ?? this.config.blocked(this.live.size));
-      const warning = block && typeof block === 'object' ? block : null;
-      let reason = typeof block === 'string' ? block : null;
+      let reason = block;
       let assignment: ComputeAssignment | undefined;
       let projectCheckedAt: number | undefined;
       const next = t.queue[0];
-      let heavy = false;
       const summary = t.separateWorkers && t.workingSwarm && next.teamReports !== undefined;
       if (!reason && !summary && this.config.hardware && (next.kind === 'chat' || next.kind === 'plan')) {
         const intent = queuedIntent(t, next);
         const host = this.config.hardware();
+        // A turn here starts whatever this machine's load.
         const fit = assessCompute(
           intent,
           { ...host, gpuBusy: host.gpuBusy || this.gpuBusy },
-          {
-            automaticPeer: next.automaticHandoff,
-            deferCpu: warning?.kind === 'cpu',
-            requireProof: next.handoffRoute?.faster === 'gpu',
-          },
+          { ignoreLoad: true },
         );
         if (fit.use === 'unavailable') reason = fit.reason;
-        else if (
-          (next.handoffRoute?.faster && fit.use !== next.handoffRoute.faster) ||
-          (next.handoffRoute?.projectCheckedAt !== undefined &&
-            next.handoffRoute.projectCheckedAt !== host.projectCheckedAt)
-        )
-          reason = 'Worker hardware or project runtime changed before launch.';
         else {
           const checkedProject =
             fit.use === 'gpu' &&
@@ -3213,32 +2936,7 @@ export class Engine {
             if (!projectCheckedAt) reason = 'Check project PyTorch in Settings → Machines.';
           }
           assignment = { intent, use: fit.use, ...(checkedProject && { projectRuntime: true as const }) };
-          // Briefs can add work to a general request. Count that demand
-          // without letting a generated brief change the user's device choice.
-          heavy =
-            t.provider !== 'demo' &&
-            (fit.use === 'gpu' ||
-              heavyIntent(intent) ||
-              (!!t.swarmWorker &&
-                [t.focus, t.delegatedBrief].some((text) => !!text && heavyIntent(taskIntent(text)))));
-          if (heavy && this.config.heavyLimit) {
-            const slots = this.config.heavyLimit();
-            const used = this.heavyCount + (this.config.heavyElsewhere?.() ?? 0);
-            if (!Number.isSafeInteger(slots) || slots < 1)
-              reason = 'Waiting for free memory to start a heavy task.';
-            else if (used >= slots)
-              reason = 'Waiting for heavy task capacity · ' + used + ' running, ' + slots + ' allowed.';
-          }
         }
-      }
-      // Offer the override only when nothing else blocks this turn. Never store
-      // it on the job or clear the recovery window for other queued turns.
-      if (!reason && warning) {
-        const allowed =
-          override?.id === t.id &&
-          override.item === next.id &&
-          (override.overrideCpu || (override.skipRecovery && warning.kind === 'recovery'));
-        if (!allowed) reason = warning.reason;
       }
       if (reason) {
         if (t.reason !== reason) {
@@ -3277,18 +2975,6 @@ export class Engine {
           );
         delete t.prerequisite;
       }
-      const measureTurn =
-        !t.messages.length &&
-        !t.model &&
-        !t.scratch &&
-        !t.handoff &&
-        !t.parent &&
-        !t.peer &&
-        (!t.chatMode || t.chatMode === 'normal') &&
-        job.kind === 'chat' &&
-        !job.attachments?.length &&
-        !resume &&
-        !job.quotaRetry;
       t.active = job;
       delete t.active.compacting;
       if (assignment) t.lastCompute = assignment;
@@ -3336,10 +3022,8 @@ export class Engine {
         );
       delete t.contextPending;
       const l: Live = {
-        heavy,
         assignment,
         projectCheckedAt,
-        measureTurn,
         abort: new AbortController(),
         decisions: [],
         from: resume?.from ?? t.messages.length,
@@ -3372,9 +3056,11 @@ export class Engine {
         : []),
       'Team assignments in order: ' + JSON.stringify(batch.map((id) => this.find(id).focus)),
       'Do your assigned part of the user request and verify it. For implementation tasks, make the necessary edits directly. Respect requests for advice or analysis only. Do not invent unrelated work.',
-      t.separateWorkers
-        ? 'You have a separate Git worktree at the team’s original commit. Other workers’ files are absent. Report your changed paths, checks and any missing dependencies. Do not access other worktrees, delegate, commit, push, deploy or publish. The user will review integration.'
-        : 'You share a checkout. Limit edits to files clearly owned by your assignment. Re-read before editing, preserve other changes, and leave overlaps to the lead. Do not delegate, commit, push, deploy or publish. The lead integrates and performs final actions.',
+      t.elsewhere
+        ? 'You work on another computer than the lead, in your own Git worktree made from the lead’s files when it handed out this work. Only your report reaches the lead, not your edits. Report your changed paths, checks and any missing dependencies. Do not delegate, commit, push, deploy or publish. The user will review integration.'
+        : t.separateWorkers
+          ? 'You have a separate Git worktree at the team’s original commit. Other workers’ files are absent. Report your changed paths, checks and any missing dependencies. Do not access other worktrees, delegate, commit, push, deploy or publish. The user will review integration.'
+          : 'You share a checkout. Limit edits to files clearly owned by your assignment. Re-read before editing, preserve other changes, and leave overlaps to the lead. Do not delegate, commit, push, deploy or publish. The lead integrates and performs final actions.',
       'End with a concise handoff listing edits, checks and remaining issues. If your assignment does not apply, report that briefly.',
       ...(Array.isArray(report) ? report : report ? [report] : []).flatMap(({ slot, text }) => [
         'Prerequisite report from agent ' +
@@ -3395,7 +3081,6 @@ export class Engine {
       t.workingSwarm &&
       t.reviewers?.length &&
       !t.parent &&
-      !t.handoff &&
       job.kind === 'chat' &&
       job.teamReports === undefined &&
       !job.wake &&
@@ -3467,7 +3152,6 @@ export class Engine {
             this.workspaceRoot(t),
             l.abort.signal,
             t.separateWorkers ? t.parent : undefined,
-            job.handoffBase,
           );
           if (!path || !isAbsolute(path) || path.includes('\0') || !relative(this.config.cwd, path))
             throw Error();
@@ -3561,6 +3245,13 @@ export class Engine {
           JSON.stringify(tail) +
           '\nCurrent request\n';
       }
+      // The owner asked for this when moving the chat, so it doesn't wait for project context.
+      if (t.arrivalBrief && !t.session)
+        context =
+          (context.endsWith(requestMarker) ? context.slice(0, -requestMarker.length) + '\n' : context) +
+          'Handoff from the previous computer\n' +
+          t.arrivalBrief +
+          requestMarker;
       if (job.suggestTitle && this.config.autoTitles?.() !== false) title = titleStream(suggest);
       const history =
         job.continuation && (!job.continuation.moved || shareHistory)
@@ -3636,23 +3327,10 @@ export class Engine {
           'Saved preferences changed before launch. Retry the turn.',
         );
         const assignment = l.assignment;
-        const worker = t.handoff === 'worker';
-        if (worker) check(!this.config.workerPaused?.(), 'The worker is reserved for local use.');
-        if (!assignment || !this.config.hardware || (!worker && assignment.use !== 'gpu')) return;
-        const fresh = this.config.hardware(assignment.use === 'gpu');
-        if (job.automaticHandoff)
-          check(
-            fresh.onBattery !== true && fresh.agents <= (t.provider === 'demo' ? 0 : 1),
-            'The worker is busy or on battery.',
-          );
+        if (!assignment || !this.config.hardware || assignment.use !== 'gpu') return;
+        const fresh = this.config.hardware(true);
         const intent = assignment.intent;
-        const next = assessCompute(intent, fresh, {
-          automaticPeer: job.automaticHandoff,
-          deferCpu: !worker,
-          requireProof: job.handoffRoute?.faster === 'gpu',
-        });
-        if (job.handoffRoute?.faster)
-          check(next.use === job.handoffRoute.faster, 'Worker compute mode changed before launch.');
+        const next = assessCompute(intent, fresh, { ignoreLoad: true });
         check(
           next.use !== 'unavailable' && (assignment.use !== 'gpu' || next.use === 'gpu'),
           'Hardware capacity changed before launch. Check task hardware.',
@@ -3667,14 +3345,7 @@ export class Engine {
       };
       confirmHardware();
       // Never for reviewers, read-only work or anything tied to another machine.
-      if (
-        this.config.keys &&
-        !readOnly &&
-        job.kind !== 'review' &&
-        !t.handoff &&
-        !t.paired &&
-        !t.pairedRound
-      ) {
+      if (this.config.keys && !readOnly && job.kind !== 'review') {
         keys = await this.config
           .keys({
             cwd,
@@ -3768,6 +3439,7 @@ export class Engine {
           }
           if (e.type === 'session') {
             delete t.scratchHistory;
+            delete t.arrivalBrief;
             delete t.drainHistory;
             // A provider that could not resume starts over under a new id.
             if (t.session !== e.text) {
@@ -3857,16 +3529,9 @@ export class Engine {
       const tail = title?.('', true) ?? '';
       append(decision ? decision.visible(tail, true) : tail);
       endReply();
+      // The session that read the brief has it now.
+      delete t.arrivalBrief;
       const changes = [t];
-      // Persist a completed reply together with its boundary and digest. A
-      // disconnect before the next mailbox poll must not lose a whole turn.
-      if (t.handoff === 'worker' && t.paired) {
-        check(t.lastCompute && !t.paired.digest, 'Worker assignment changed');
-        const result = taskResult(t.paired.proof, t.lastCompute.use, pairedAnswer(t.messages));
-        t.paired.digest = result.digest;
-        t.paired.use = result.use;
-        t.paired.responseEnd = t.messages.at(-1)?.id;
-      }
       t.status = t.queue.length ? 'queued' : 'idle';
       if (decision) {
         const picks = decision.finish();
@@ -3969,23 +3634,6 @@ export class Engine {
         t.activityAt = this.now();
       }
       this.save('completed', changes);
-      // Only first, standalone local turns can be compared to a new paired request.
-      // Include queue time. Do not let measurement errors change a saved outcome.
-      if (
-        this.config.completedTask &&
-        l.assignment &&
-        l.measureTurn &&
-        t.status === 'idle' &&
-        !t.waitFor &&
-        !t.queue.length &&
-        t.messages.filter((m) => m.role === 'user').length === 1
-      ) {
-        try {
-          this.config.completedTask(t.provider, l.assignment, this.now() - job.at);
-        } catch {
-          // History is optional, even if the device store closed during shutdown.
-        }
-      }
     } catch (error) {
       if (!current()) return;
       if (title && !decision) append(title('', true));
@@ -4057,12 +3705,11 @@ export class Engine {
     const thread = this.find(id);
     const { active, approval, secretRequest, canSteer, ...saved } = thread;
     const question = approval?.text ?? (secretRequest && keyQuestion(secretRequest));
-    if (!active || live.abort.signal.aborted || thread.handoff) return;
+    if (!active || live.abort.signal.aborted) return;
     const work = this.work(active.prompt, active.at, active.kind);
     work.attachments = active.attachments;
     work.compute = active.compute;
     work.teamReports = active.teamReports;
-    work.pairedReports = active.pairedReports;
     work.requireAsk = active.requireAsk;
     work.prerequisiteReport = active.prerequisiteReport;
     work.progress = active.progress;

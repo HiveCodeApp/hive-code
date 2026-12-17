@@ -40,9 +40,7 @@ import { restrictedAccess, spellDraft } from '../../../packages/contracts/src/pe
 import { suggestModel, taskKindLabels } from '../../../packages/contracts/src/task-preferences.ts';
 import { quotaReset } from '../../../packages/contracts/src/quota-reset.ts';
 import { scheduleChoice } from './SchedulePanel';
-import { placeTask } from '../../../packages/contracts/src/task-placement.ts';
-import { pairedTask } from './PairedTask';
-import { RoutePreview, TaskHardware } from './TaskHardware';
+import { TaskHardware } from './TaskHardware';
 import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
 import { readPreference, savePreference } from './browserPreference';
@@ -785,7 +783,7 @@ function App() {
     return thread?.queue.length
       ? [
           thread.queue.map((q) => q.id),
-          head && [head.priority, thread.reason],
+          head && thread.reason,
           thread.canSteer,
           thread.waitFor,
           next.service?.update,
@@ -933,17 +931,8 @@ function App() {
           next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
           next.threads.flatMap((t) => (t.secretRequest ? [t.secretRequest.id] : [])),
           queueLayout(next),
-          next.handoff?.uncertain?.map((r) => r.transfer),
-          next.handoff?.state && [next.handoff.state.run, next.handoff.state.phase],
-          next.machines
-            .filter((m) => m.activity?.taskGrant)
-            .map((m) => [m.id, m.activity!.taskGrant!.expiresAt]),
-          next.threads
-            .filter((t) => t.paired && !t.paired.delivered)
-            .map((t) => [t.id, !!t.paired?.digest, !!t.paired?.recovered, !!t.paired?.reconciled]),
           next.checkingAccounts,
           next.sharedTurns,
-          next.heavy,
           next.coordination?.isolate,
           next.coordination?.isolation,
         ]);
@@ -1170,8 +1159,6 @@ function App() {
     !blockedByMove &&
     editorThread === selected &&
     !loadingHistory &&
-    !t?.handoff &&
-    !t?.pairedRound &&
     !t?.retired;
   const voiceBlocked =
     !composerReady || !online || pending || savingPermission || !!reviewRequired || !!missingThread;
@@ -1995,25 +1982,6 @@ function App() {
     setContextChoice(undefined);
     setProfileRef(undefined);
   };
-  // The machine default applies to local creates. Only an explicit worktree choice pins a draft here.
-  const pinnedWorkspace = supportsWorktrees && worktreeChoice !== undefined;
-  const handoff = state.handoff?.state;
-  const handoffBusy = !!handoff && handoff.phase !== 'done' && handoff.phase !== 'failed';
-  const routableDraft =
-    editorThread === selected &&
-    (!placement || placement.choice === 'auto') &&
-    !missingThread &&
-    !reviewRequired &&
-    !book.current?.hasPending('', draft) &&
-    !handoffBusy &&
-    !contextChoice &&
-    !profileRef &&
-    !attachments.files.length &&
-    !t &&
-    mode === 'normal' &&
-    !schedule &&
-    !needsAccount;
-  const canTransfer = routableDraft && !pinnedWorkspace;
   const resetAt =
     t && !needsAccount && chosen?.connected && !chosen.mismatch
       ? quotaReset(t, state.usage, Date.now())
@@ -2042,39 +2010,12 @@ function App() {
               : 'Skip failed turn and run queue'}
       </button>
     );
-  const routing = state.handoff?.placement;
-  // Calculate eligibility separately from consent. A saved or explicitly
-  // selected model pins this draft until its owner chooses the provider default.
-  const availableRoute =
-    routableDraft && hasDraft && state.hardware && state.handoff && routing?.allowed.length
-      ? placeTask({
-          local: state.hardware.local,
-          machines: state.machines.filter(
-            (m) =>
-              routing.allowed.includes(m.id) && !state.handoff?.uncertain?.some((r) => r.worker === m.id),
-          ),
-          deviceId: state.handoff.deviceId,
-          provider,
-          prompt: draft,
-          compute: compute ?? 'auto',
-          scopes: routing.scopes,
-          costs: routing.costs,
-          durations: routing.durations,
-          separatePython: routing.separatePython,
-          preferFaster: state.hardware.control?.limits.preferFaster,
-          now: state.render?.now ?? Date.now(),
-        })
-      : undefined;
-  const decision = pinnedWorkspace || keepHere || model ? undefined : availableRoute;
-  const pinnedModel = !!model && !!availableRoute?.peer;
-  const destinationMachine = decision?.peer ? state.machines.find((m) => m.id === decision.peer) : undefined;
   const drainOrder =
     !t &&
     !preference &&
     chosen &&
     mode === 'normal' &&
     !schedule &&
-    !destinationMachine &&
     !state.scratchWorkspace &&
     !localContext &&
     !profileRef &&
@@ -2089,52 +2030,6 @@ function App() {
     ?.slice(0, 2)
     .map((id) => accounts.find((a) => a.id === id)?.label)
     .join(' → ');
-  const transfer = async (peer: string, code: string, automatic?: true) => {
-    if (sending.current || !online || !canTransfer) throw Error('Check the current task before sending.');
-    sending.current = true;
-    wait(true);
-    fail('');
-    try {
-      await book.current?.handoff(draft);
-      const id = await pairedTask(
-        {
-          kind: 'send',
-          provider,
-          accountId: chosen?.id,
-          peer,
-          code,
-          compute: compute ?? 'auto',
-          prompt: draft,
-          automatic,
-        },
-        state.workspaceScope,
-      );
-      void book.current?.handoff(draft, 'delivered');
-      if (!unchanged()) return;
-      setDrafts((prev) => (prev[''] === draft ? { ...prev, '': '' } : prev));
-      setChoices((prev) => ({ ...prev, '': 'auto' }));
-      setKeepHere(false);
-      setOverride(undefined);
-      setWorktreeChoice(undefined);
-      resetContext();
-      setSeparateDraft(false);
-      if (latestDraft.current.selected === '') navigate(id);
-    } catch (error) {
-      if (
-        error instanceof TypeError ||
-        error instanceof SyntaxError ||
-        (error instanceof DOMException && error.name === 'TimeoutError')
-      ) {
-        if (unchanged()) setReviews((prev) => ({ ...prev, '': 'paired' }));
-        throw new TypeError('Delivery unconfirmed. Check both machines before retrying.');
-      }
-      void book.current?.handoff(draft, 'rejected');
-      throw error;
-    } finally {
-      sending.current = false;
-      wait(false);
-    }
-  };
   const submit = async () => {
     if (
       blockedByMove ||
@@ -2171,18 +2066,6 @@ function App() {
     if (!t && schedule && schedule.at <= Date.now()) {
       fail('Choose a time in the future.');
       return showTime(true);
-    }
-    if (destinationMachine && decision?.code) {
-      try {
-        await transfer(destinationMachine.id, decision.code, true);
-      } catch (e) {
-        fail(
-          e instanceof TypeError || e instanceof SyntaxError
-            ? 'Delivery unconfirmed. Check both machines before retrying.'
-            : (e as Error).message,
-        );
-      }
-      return;
     }
     const settings = {
       chatMode: mode,
@@ -2306,13 +2189,11 @@ function App() {
   const projectLabel = projectName === 'scratch' ? 'Scratch' : projectName || 'Project';
   const agents = threadAgents(state.threads);
   // Show an interrupted turn once, with its controls on the resume notice.
-  const resume =
-    t?.status === 'queued' && !t.handoff && !t.retired && t.queue[0]?.continuation ? t.queue[0] : undefined;
+  const resume = t?.status === 'queued' && !t.retired && t.queue[0]?.continuation ? t.queue[0] : undefined;
   const queued = t && resume ? t.queue.slice(1) : (t?.queue ?? []);
   const queuedHardware = (thread: Thread, item: Work) =>
     (item.kind === 'chat' || item.kind === 'plan') && (
       <TaskHardware
-        provider={thread.provider}
         queued
         state={state}
         thread={thread}
@@ -2337,7 +2218,7 @@ function App() {
   const isWorker = (m: (typeof timeline)[number]): m is ToolGroup => 'events' in m && !!m.worker;
   const localWorkers = timeline.filter(isWorker);
   const focusedAgent = localWorkers.find((g) => g.id === agentChat);
-  const canCompose = !t?.handoff && !t?.pairedRound && !t?.retired;
+  const canCompose = !t?.retired;
   const failedTurn =
     canCompose && !activeThread && t?.lastFailed && ['failed', 'interrupted', 'idle'].includes(t.status)
       ? t
@@ -2374,6 +2255,7 @@ function App() {
       : undefined;
   const board = t && !t.historyDeferred && (!!t.children.length || !!drafts['team:' + t.id]) && (
     <SwarmBoard
+      computers={computers}
       state={state}
       key={t.id}
       reveal={revealReplies}
@@ -2624,7 +2506,7 @@ function App() {
           destinations={
             moves.busy(target.id) ? [] : moves.destinations.map((c) => ({ id: c.id, name: computerName(c) }))
           }
-          continueOn={(to) => moves.run({ kind: 'move', thread: target.id, from: moves.here, to })}
+          continueOn={(to) => moves.prepare({ kind: 'move', thread: target.id, from: moves.here, to })}
           projects={sidebar.projects}
           close={context.close}
           disabled={'project' in menuThread ? dictating : pending || !online}
@@ -2895,7 +2777,12 @@ function App() {
                       <button
                         disabled={moves.busy(copyRow.id)}
                         onClick={() =>
-                          moves.run({ kind: 'move', thread: copyRow.id, from: copyOwner.id, to: moves.here })
+                          moves.prepare({
+                            kind: 'move',
+                            thread: copyRow.id,
+                            from: copyOwner.id,
+                            to: moves.here,
+                          })
                         }
                       >
                         Continue here
@@ -2973,6 +2860,7 @@ function App() {
           )}
           {t && !t.historyDeferred && parent && hasAgents && (
             <AgentButton
+              computers={computers}
               key={`agents:${parent.id}`}
               parent={parent}
               current={focusedAgent?.id ?? t.id}
@@ -3007,9 +2895,9 @@ function App() {
           )}
           <button
             style={{ marginLeft: hasAgents ? 0 : 'auto' }}
-            disabled={t?.retired || !!t?.pairedRound}
+            disabled={t?.retired}
             aria-label="Project changes"
-            data-tip={t?.pairedRound ? 'Open files on the paired worker' : 'Project changes'}
+            data-tip="Project changes"
             onClick={() => review(true)}
           >
             <GitBranch size={16} />
@@ -3027,26 +2915,19 @@ function App() {
             </ViewTransition>
           )}
           <TerminalButton />
-          {t &&
-            !activeThread &&
-            !t.retired &&
-            !t.handoff &&
-            !t.pairedRound &&
-            t.status !== 'sleeping' &&
-            !pastAssignment &&
-            online && (
-              <button
-                data-tip="Sleep"
-                aria-label="Sleep"
-                aria-haspopup="dialog"
-                onClick={() => {
-                  fail('');
-                  showTime(true);
-                }}
-              >
-                <Moon size={15} />
-              </button>
-            )}
+          {t && !activeThread && !t.retired && t.status !== 'sleeping' && !pastAssignment && online && (
+            <button
+              data-tip="Sleep"
+              aria-label="Sleep"
+              aria-haspopup="dialog"
+              onClick={() => {
+                fail('');
+                showTime(true);
+              }}
+            >
+              <Moon size={15} />
+            </button>
+          )}
           <Arcade
             ref={arcade}
             draftSong={
@@ -3083,7 +2964,7 @@ function App() {
         >
           <div className="chat-notices">
             <QueueStatus
-              thread={t?.handoff || t?.retired ? undefined : t}
+              thread={t?.retired ? undefined : t}
               resume={
                 t && resume
                   ? { hardware: queuedHardware(t, resume), remove: removeQueued(t, resume) }
@@ -3096,17 +2977,6 @@ function App() {
                   : state.service?.update
                     ? 'Hive will start queued work after the update.'
                     : undefined
-              }
-              disabled={!online || pending || state.checkingAccounts || !!state.service?.update}
-              start={(item, override) =>
-                t &&
-                void send({
-                  kind: 'startNow',
-                  id: t.id,
-                  item,
-                  skipRecovery: override === 'recovery' || undefined,
-                  overrideCpu: override === 'cpu' || undefined,
-                })
               }
             />
             <ChatAlerts inactive={!!state.checkingAccounts || loadingHistory || !!focusedAgent}>
@@ -3438,23 +3308,7 @@ function App() {
                 send={send}
               />
             )}
-            {t?.handoff ? (
-              <div className="strip">
-                {state.handoff?.state?.thread === t.id
-                  ? state.handoff.state.message
-                  : 'Paired task in progress'}
-                <button disabled={!online || pending} onClick={() => void send({ kind: 'stop', id: t.id })}>
-                  Stop task
-                </button>
-              </div>
-            ) : t?.pairedRound ? (
-              <div className="strip">
-                {t.paired?.delivered
-                  ? 'Report received · Files stay on the paired worker'
-                  : 'Paired assignment ended without a verified report'}
-                {t.parent && <button onClick={() => navigate(t.parent!)}>Return to lead</button>}
-              </div>
-            ) : t?.retired ? (
+            {t?.retired ? (
               <div className="strip">
                 {floatingVoice}
                 Workspace retired · History only
@@ -3462,12 +3316,12 @@ function App() {
                 {moveDraft}
               </div>
             ) : (
-              <ViewTransition default="thread-move">
+              // The roster animates its own rows when computers connect or disconnect.
+              <ViewTransition default="thread-move" update={{ default: 'thread-move', computers: 'none' }}>
                 <div hidden={!showTeam} inert={!showTeam} className="team-collapse">
                   <SwarmSetup
-                    profiles={
-                      (t ? !t.schedule : !schedule) && !t?.personal?.skip && !t?.transferId ? profiles : []
-                    }
+                    computers={computers}
+                    profiles={(t ? !t.schedule : !schedule) && !t?.personal?.skip ? profiles : []}
                     manageRoles={state.scratchWorkspace ? undefined : () => showSettings('library')}
                     separate={separate}
                     onSeparate={
@@ -3536,13 +3390,6 @@ function App() {
                       />
                     )}
                   </div>
-                  <RoutePreview
-                    name={dictating ? undefined : destinationMachine?.name}
-                    faster={decision?.faster}
-                    provider={providers[provider] + (live ? ' on worker' : '')}
-                    disabled={pending}
-                    keep={() => setKeepHere(true)}
-                  />
                   {voiceTarget}
                   <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
                     <div className="context-conflict" role="status">
@@ -3610,40 +3457,12 @@ function App() {
                     </div>
                     {!t?.parent && !dictating && hasDraft && (
                       <TaskHardware
-                        provider={t?.provider ?? provider}
                         key={'hardware:' + selected}
                         state={state}
                         thread={t}
                         prompt={draft}
                         choice={compute}
                         disabled={!online || pending}
-                        sendTo={canTransfer ? transfer : undefined}
-                        placementReason={
-                          handoffBusy && !t
-                            ? 'This task stays here until the current handoff finishes or you withdraw the offer.'
-                            : routableDraft && pinnedWorkspace
-                              ? 'Your workspace choice keeps this task here. Restore the default workspace to allow routing.'
-                              : !canTransfer
-                                ? undefined
-                                : pinnedModel
-                                  ? 'Send stays local with this model. Use the provider default to allow automatic routing without changing your saved model.'
-                                  : keepHere
-                                    ? 'This task will stay here.'
-                                    : availableRoute?.reason
-                        }
-                        selectedPeer={destinationMachine?.id}
-                        pinnedModel={pinnedModel}
-                        pinnedWorkspace={pinnedWorkspace}
-                        usePool={
-                          routableDraft && pinnedWorkspace && (availableRoute?.peer || state.machines.length)
-                            ? () => setWorktreeChoice(undefined)
-                            : canTransfer && (keepHere || pinnedModel)
-                              ? () => {
-                                  if (pinnedModel) setOverride({ provider, accountId, model: '' });
-                                  setKeepHere(false);
-                                }
-                              : undefined
-                        }
                         change={chooseHardware}
                       />
                     )}
@@ -3653,9 +3472,7 @@ function App() {
                         mode={mode}
                         change={changeMode}
                         locked={lockedMode}
-                        disabled={
-                          !online || pending || !!t?.handoff || (lockedMode && !t?.chatMode && !!t?.peer)
-                        }
+                        disabled={!online || pending || (lockedMode && !t?.chatMode && !!t?.peer)}
                       />
                     )}
                     {!t && (
@@ -3884,14 +3701,7 @@ function App() {
                                   ? 'Disconnected · commands paused'
                                   : stopThread
                                     ? stopLabel
-                                    : shortcutTip(
-                                        destinationMachine
-                                          ? 'Send to ' + destinationMachine.name
-                                          : activeThread
-                                            ? 'Queue follow-up'
-                                            : 'Send',
-                                        shortcuts.send,
-                                      )
+                                    : shortcutTip(activeThread ? 'Queue follow-up' : 'Send', shortcuts.send)
                           }
                           disabled={
                             blockedByMove ||
@@ -3970,6 +3780,7 @@ function App() {
           computers={computers}
           showComputers={settings === 'computers'}
           hostProjects={!!sidebar.host}
+          scratch={sidebar.projects.find((p) => p.current)?.id === scratchProject}
           version={version}
           library={settings === 'library'}
           extensions={settings === 'extensions'}

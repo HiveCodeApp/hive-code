@@ -31,12 +31,14 @@ import type {
 import { maxTurns } from '../../../packages/contracts/src/index.ts';
 import { recipientTarget } from '../../../packages/contracts/src/draft-target.ts';
 import { prerequisiteSlots } from '../../../packages/contracts/src/agents.ts';
-import { SwarmPeer } from './SwarmPeer';
 import { StartOrder } from './StartOrder';
 import { accountAction, AgentIcon, names } from './Accounts';
 import { byCost, learnModelNames, modelLabel, modelName } from './modelName';
 import { latestReviews } from './threadAgents';
-import { AgentReplies } from './AgentReplies';
+import { AgentName, AgentReplies } from './AgentReplies';
+import { computerName } from './Computers';
+import { ownerOf } from './computerProjects';
+import type { Computers } from '../../../packages/contracts/src/computers';
 import { Elapsed } from './ThreadStatus';
 import './swarm.css';
 
@@ -84,7 +86,50 @@ export function defaultSwarm(lead: Omit<Reviewer, 'focus'>, limit: number): Revi
 const priorModel = Symbol('model before specialist');
 type DraftProfile = ProfileRef & { [priorModel]?: string };
 
+function SlotComputer({
+  label,
+  options,
+  host,
+  savedName,
+  disabledReason,
+  change,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  host?: string;
+  savedName?: string;
+  disabledReason?: string;
+  change: (host?: string) => void;
+}) {
+  const [last, remember] = useState({ host, name: savedName });
+  if (host !== last.host || (savedName && last.name !== savedName)) remember({ host, name: savedName });
+  const offline = host && !options.some((option) => option.value === host);
+  // Keep the saved choice editable even if the last other computer disconnects.
+  const hidden = !host && !options.length;
+  const name = offline ? (last.name ?? 'Saved computer') + ' (offline)' : (savedName ?? 'This computer');
+  return (
+    <div className="slot-placement team-collapse" hidden={hidden} inert={hidden}>
+      <div className="slot-computer">
+        <span>Runs on</span>
+        <Dropdown
+          aria-label={label + ' runs on'}
+          value={host ?? ''}
+          disabled={hidden || !!disabledReason}
+          tip={disabledReason ?? 'Runs on ' + name}
+          options={[
+            { value: '', label: 'This computer' },
+            ...options,
+            ...(offline ? [{ value: host, label: name, disabled: true }] : []),
+          ]}
+          onChange={(value) => change(value || undefined)}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function SwarmSetup({
+  computers,
   profiles = [],
   manageRoles,
   delegate,
@@ -93,13 +138,14 @@ export function SwarmSetup({
   onSeparate,
   accounts,
   lead,
-  reviewers,
+  reviewers: roster,
   change,
   live,
   single,
   autoReviewer,
   reviewIssue,
 }: {
+  computers?: Computers;
   manageRoles?: () => void;
   profiles?: ProfileCard[];
   separate?: boolean;
@@ -115,6 +161,18 @@ export function SwarmSetup({
   change: (value: Reviewer[]) => void;
   live: boolean;
 }) {
+  const here = window.hiveDesktop?.computer ?? 'local';
+  const host = computers?.computers.find((c) => c.id === here)?.host;
+  // A chat can move onto one of its agents’ computers. Clear that local
+  // host when editing, so start orders never reference a named computer.
+  const reviewers = host
+    ? roster.map((r) => (r.computer === host ? { ...r, computer: undefined } : r))
+    : roster;
+  const destinations = computers?.computers.flatMap((c) =>
+    c.id !== here && c.host && c.host !== host && c.phase === 'connected'
+      ? [{ value: c.host, label: computerName(c), description: 'Only the report comes back.' }]
+      : [],
+  );
   const worktreeHint = useId();
   const editor = useRef<HTMLDivElement>(null);
   const [expanded, expand] = useState(false);
@@ -317,6 +375,7 @@ export function SwarmSetup({
             const requiredBy = reviewers.findIndex((member) =>
               prerequisiteSlots(member.after).includes(i + 1),
             );
+            const saved = r.computer && ownerOf(computers, r.computer);
             const removeHint =
               requiredBy < 0
                 ? 'Remove agent'
@@ -434,6 +493,7 @@ export function SwarmSetup({
                 {!single && i > 0 && (
                   <StartOrder
                     earlier={reviewers.slice(0, i)}
+                    elsewhere={!!r.computer}
                     after={r.after}
                     change={(after) => replace(i, { ...r, after })}
                   />
@@ -448,6 +508,22 @@ export function SwarmSetup({
                   >
                     <X size={14} />
                   </button>
+                )}
+                {destinations && (
+                  <SlotComputer
+                    label={label}
+                    options={destinations}
+                    host={r.computer}
+                    savedName={saved ? computerName(saved) : undefined}
+                    disabledReason={
+                      r.after
+                        ? 'Choose Parallel before switching computers.'
+                        : requiredBy >= 0
+                          ? 'Agent ' + (requiredBy + 1) + ' waits for this agent.'
+                          : undefined
+                    }
+                    change={(computer) => replace(i, { ...r, computer })}
+                  />
                 )}
               </div>
             );
@@ -485,6 +561,7 @@ const receipts = new Map([
 ]);
 
 type BoardProps = {
+  computers?: Computers;
   state: Snapshot;
   reveal: number;
   thread: Thread;
@@ -503,6 +580,7 @@ export function SwarmBoard(props: BoardProps) {
 }
 
 function Reviews({
+  computers,
   state,
   thread,
   threads,
@@ -526,12 +604,7 @@ function Reviews({
   const eligible = waiting
     ? batch.filter((id) => {
         const child = byId.get(id);
-        return (
-          child &&
-          !child.retired &&
-          !child.pairedRound &&
-          ['queued', 'running', 'approval'].includes(child.status)
-        );
+        return child && !child.retired && ['queued', 'running', 'approval'].includes(child.status);
       })
     : [];
   // A queued worker can change accounts without changing its id. Turning
@@ -550,18 +623,15 @@ function Reviews({
     const child = byId.get(id);
     if (!child) return <small key={id}>Agent unavailable</small>;
     const slot = index + 1;
-    const who = (child.swarmWorker || child.pairedRound ? 'agent ' : 'reviewer ') + slot;
+    const who = (child.swarmWorker ? 'agent ' : 'reviewer ') + slot;
     const focus = child.focus || child.title;
     const selectable = eligible.includes(id);
     const account =
       child.accountId &&
       state.accounts.find((a) => a.id === child.accountId && a.provider === child.provider);
     const current = waiting && batch.includes(id) && !child.retired;
-    const interrupted = current && !child.pairedRound && child.status === 'interrupted';
-    const stoppable =
-      current &&
-      (!child.pairedRound || !!child.handoff) &&
-      !['idle', 'failed', 'stopped'].includes(child.status);
+    const interrupted = current && child.status === 'interrupted';
+    const stoppable = current && !['idle', 'failed', 'stopped'].includes(child.status);
     const receipt = child.messages.findLast((m) => m.role === 'system' && receipts.has(m.text));
     const result =
       child.reviewResult ||
@@ -589,7 +659,7 @@ function Reviews({
         >
           <AgentIcon provider={child.provider} />
           <span>
-            <strong>{focus}</strong>
+            <AgentName name={focus} elsewhere={child.elsewhere} computers={computers} />
             <small>
               {names[child.provider]}
               {child.accountId && (
@@ -641,7 +711,7 @@ function Reviews({
         {stoppable && (
           <button
             disabled={pending}
-            data-tip={child.swarmWorker || child.pairedRound ? 'Stop agent' : 'Stop review'}
+            data-tip={child.swarmWorker ? 'Stop agent' : 'Stop review'}
             aria-label={'Stop ' + who}
             onClick={() => void send({ kind: 'stop', id })}
           >
@@ -657,13 +727,13 @@ function Reviews({
         <div className="swarm-worktree-note">
           <GitFork size={15} aria-hidden />
           <span>
-            {reviewers.some((agent) => agent.pairedRound)
-              ? 'Each local agent has its own worktree. Review integration combines local edits only. Review paired changes on the worker.'
-              : 'Each agent has its own worktree. Open an agent and select Project changes to review files. Choose Review integration to combine edits.'}
+            Each agent has its own worktree. Open an agent and select Project changes to review files. Choose
+            Review integration to combine edits.
           </span>
         </div>
       )}
       <AgentReplies
+        computers={computers}
         agents={reviewers}
         label={
           working
@@ -726,7 +796,6 @@ function Reviews({
           </details>
         )}
       </AgentReplies>
-      {working && <SwarmPeer state={state} thread={thread} pending={pending} />}
     </section>
   );
 }

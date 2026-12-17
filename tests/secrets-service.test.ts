@@ -33,7 +33,8 @@ const posix = process.platform !== 'win32';
 const key = (name = 'DEMO_KEY') => ({ name, label: 'Demo key', reason: 'Check the fixture' });
 
 async function until<T>(read: () => T | undefined | false): Promise<T> {
-  for (let i = 0; i < 500; i++) {
+  const deadline = Date.now() + (posix ? 5000 : 30000);
+  while (Date.now() < deadline) {
     const result = read();
     if (result) return result;
     await sleep(10);

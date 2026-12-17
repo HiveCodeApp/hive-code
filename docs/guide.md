@@ -6,18 +6,18 @@
 
 1. Choose **Try the local demo** on the first screen and try **Try an approval**. Refresh before deciding. The same question should be waiting. Try `/key` for a [private key request](secrets.md), `/quota` for a pause or `/crash` for simulated interruption.
 2. Use the [chat mode picker](swarm.md) beside the model to choose **Swarm**, **Review**, **Zerg** or **Persistent**. Select the active mode again to return to Normal. In Swarm or Zerg, choose **Edit agents → Lead decides** to let the lead solve a task alone or select a team. To wait for several agents, open **Parallel** on a later assignment and check each prerequisite. To give each writer a separate checkout, start a live Git thread with **Own worktree** and select [**Edit agents → Separate Git worktrees**](swarm.md#separate-git-worktrees). Review individual worker approvals from the lead chat. The sidebar shows the mode on each thread. Sleep is the moon in the thread header.
-3. Use the clock to [schedule a prompt](schedules.md) once or on a repeating schedule. Select its next run to pause, edit or run it early. Open machine activity for pressure and queue status. The Git button previews workspace changes, including changes made outside Hive. It filters common secret filenames, skips untracked directories and caps the list at 150 entries.
+3. Use the clock to [schedule a prompt](schedules.md) once or on a repeating schedule. Select its next run to pause, edit or run it early. Open machine activity for load and running work. The Git button previews workspace changes, including changes made outside Hive. It filters common secret filenames, skips untracked directories and caps the list at 150 entries.
 4. Press the microphone or hold **Ctrl+Shift+D** to dictate. Choose **Review** to edit the transcript or **Send** to submit the draft when transcription finishes. Open **Settings → General → Voice** for pause detection, project spellings and optional local playback. See [voice and model downloads](voice.md).
 5. For live work, use **Settings → Providers** to create an isolated CLI sign-in. In browser mode run the displayed login command on the host. Confirm the email and plan, then choose a model and its reasoning level from the composer. **Auto** allows workspace edits and commands by default. For manual approvals, choose **Ask** in **Settings → General → Permissions**. See [accounts and updates](windows.md).
 6. In a Git project a new thread starts in its own worktree, from a committed snapshot, with its edits kept apart. Turn the worktree control off in the composer to edit the project folder directly, or change the starting choice in **Settings → Isolated workspaces**. Threads see [what the others are working on](coordination.md). Separate checkouts can edit the same files in parallel. See [isolated threads](workspaces.md) for ownership and cleanup. Choose **Project changes → Review integration** to combine compatible edits in a [local review branch](workspaces.md#review-integration). Manage pins, preview cleanup or enable seven-day retention in **Settings → Isolated workspaces**.
-7. To start and steer work from a phone, open **Settings → Machines → Connections → Phone access**. [Pair a project](companion.md) over a trusted private tunnel. Open a worker to dictate, review and steer. A Control phone can also accept a [one-time computer transcription](voice.md#transcribe-one-message-on-the-computer). To monitor another computer, use **Settings → Machines → Machine pairing** and [configure a private reports folder](device-sync.md). Pair both ways to try a one-time [encrypted snippet check](snippet.md).
-8. In **Machine activity → Render planner**, [benchmark H.264 and compare machines](render-planning.md) using generated footage. The preview leaves your media in place. To measure actual encode and transfer times, try a [one-time video trial](render-trial.md) between paired machines or [queue a recoverable batch](render-trial.md#recover-a-batch).
+7. To start and steer work from a phone, open **Settings → Machines → Connections → Phone access**. [Pair a project](companion.md) over a trusted private tunnel. Open a worker to dictate, review and steer. A Control phone can also accept a [one-time computer transcription](voice.md#transcribe-one-message-on-the-computer). To work across computers, see [Using Hive on several computers](#using-hive-on-several-computers).
+8. In **Machine activity → Render planner**, [benchmark H.264 and estimate render times](render-planning.md) using generated footage. The estimate leaves your media in place.
 
 ### Using Hive on several computers
 
 In the desktop app, choose **Add a server** during account setup on **This PC**, or open **Settings → Computers**. Enter an SSH destination such as `user@server` or a name from your SSH config and choose **Check**. Compare the fingerprint with one you trust from the server or its administrator. If they match, confirm, name the computer and choose **Add server**. Choose **Install Hive** or **Update Hive** if prompted. If the server is newer, update the desktop app.
 
-Select the computer at the bottom of the sidebar to switch computers or see machine activity. **Make preferred** chooses where Hive opens. Removing a connection leaves everything on the server. **Settings → Machines** still manages paired computers that take individual tasks.
+Select the computer at the bottom of the sidebar to switch computers or see machine activity. **Make preferred** chooses where Hive opens. Removing a connection leaves everything on the server. [Computers](computers.md) replaced the older machine pairing in **Settings → Machines**, which sent single tasks through a sync folder.
 
 In a new chat, **Runs on** remembers your last choice on this device. **Auto** starts on your preferred computer unless it’s busy or can’t run the chat. You can also pick a connected computer. With attachments, choose **Auto** or the computer you’re viewing to send there. The first chat in a project can take a few minutes while Hive gets the files ready.
 
@@ -61,7 +61,7 @@ Under **Saved memories**, choose Project, Global, Specialist, Thread or Swarm. R
 
 In **Settings → Models → Task preferences**, opt into suggestions by task type or phrase. A new Normal chat can suggest a model offered on your chosen account. Manual and saved model choices take priority.
 
-For a new, unscheduled Normal chat, use the book in the composer to skip the specialist or all project context for that chat. Both choices keep the task local and leave your defaults alone. In **Settings → Project context → Agent library**, save [reusable assignments](swarm.md#reuse-agent-roles) for Review, Swarm and Zerg. To restrict which tasks a paired worker can receive automatically, choose **Eligible tasks** under [Automatic routing](task-hardware.md#automatic-routing).
+For a new, unscheduled Normal chat, use the book in the composer to skip the specialist or all project context for that chat. Both choices leave your defaults alone. In **Settings → Project context → Agent library**, save [reusable assignments](swarm.md#reuse-agent-roles) for Review, Swarm and Zerg.
 
 When enabled (the default), Hive adds context to the first live request in a new thread. It checks for common guide names, manifests and source directories, and includes up to three recent local Git commit subjects. It uses the actual checkout at dispatch, including for scheduled and isolated work. The preview estimates tokens at roughly four characters each. Hive makes no additional model calls, reads no guide contents for the preview and never copies other conversations into it. The separate [thread board](coordination.md#what-each-thread-is-told) adds the titles, states and changed filenames of other active threads to each turn, and has its own setting.
 
@@ -113,7 +113,7 @@ Turn on **Settings → General → Threads → Auto-settle threads** to move cha
 
 ## Choose the hardware
 
-Type a task and open the [CPU or GPU indicator](task-hardware.md) to see why Hive chose that hardware, compare trusted computers or change the choice. Tasks run here by default. You can also [send one prompt to a paired worker](task-hardware.md#send-one-task) with a matching clean Git checkout or [enable automatic routing](task-hardware.md#automatic-routing) for individual workers. Set GPU, battery and idle limits in **Settings → Machines**. Hive can [compare measured times](task-hardware.md#comparing-total-times) before a new task leaves this computer. **Keep here** overrides that choice.
+Type a task and open the [CPU or GPU indicator](task-hardware.md) to see why Hive chose that hardware or change the choice. Set GPU and battery limits in **Settings → Machines**. With more than one computer, **Auto** in **Runs on** can start GPU work on a [connected computer](task-hardware.md#other-computers) with a free, checked GPU.
 
 ## Agent Arcade
 
@@ -125,7 +125,7 @@ Open **Settings → Extensions** to enable **Pulse Pairs**, estimate capacity wi
 
 ## Back up and remove
 
-See [offline project backups](backup.md) for verified snapshots and recovery from a checkout. The [removal guide](removal.md) covers projects, profiles, worktrees and paired devices.
+See [offline project backups](backup.md) for verified snapshots and recovery from a checkout. The [removal guide](removal.md) covers projects, profiles, worktrees and computers.
 
 ## Run from source in a browser
 
@@ -169,13 +169,13 @@ On a Linux server, [install Hive as a service](always-on.md) to keep it running 
 | `HIVE_PROJECT` | `<HIVE_HOME>/scratch` | One trusted directory. Select a repository root for Git previews |
 | `HIVE_PROJECTS` | `~/projects` | Where a host without the desktop app puts projects it clones or creates. Made on first use |
 | `HIVE_PORT` | 4317 | Loopback HTTP port |
-| `HIVE_LIMIT` | 8 | Optional fixed limit of 1 to 32 simultaneous turns. Overrides the saved machine setting |
+| `HIVE_LIMIT` | 8 | Optional fixed limit of 1 to 32 running turns before this machine holds hardware checks, benchmarks and project search. Your own turns always start |
 
-Independent threads can run together in the same project. In a Git project each new thread starts in its [own worktree](coordination.md) and sees what other threads are changing. Only threads editing the same project folder can ask to wait for each other. In **Machine activity**, adjust **Simultaneous turns** or turn off **Run threads together in the same folder** to limit threads that use the project folder to one writer. In **Settings → Machines → Heavy tasks**, let Hive [size a separate limit](host.md#heavy-tasks) for builds, test runs and compute jobs, or adjust it manually. These settings apply across projects on this machine. Lowering the limit lets current turns finish. Reviewers use slots too. Provider limits and resource checks can still delay work.
+Independent threads can run together in the same project. In a Git project each new thread starts in its [own worktree](coordination.md) and sees what other threads are changing. Only threads editing the same project folder can ask to wait for each other. In **Machine activity**, turn off **Run threads together in the same folder** to limit threads that use the project folder to one writer. The setting applies across projects on this machine. Hive doesn't limit how many turns run at once or hold them back when the computer is busy. Provider limits can still delay work.
 
 In scratch, each new Codex or Claude thread gets its own folder under `<HIVE_HOME>/scratch/<thread-id>`. Follow-ups and reviewers reuse that folder. Older chats keep their original shared scratch folder. Threads sharing files can overwrite each other's changes. Keep overlapping edits in separate Git worktrees, which is where new threads in a Git project start.
 
-Open a queued thread to see the wait time and reason in the upper-left corner of the chat. **Start now** immediately checks the first queued message and gives it priority for the next available slot. Choose **Start anyway** to run that message while the CPU is busy or skip the recovery wait. This can slow other work. Memory, disk, account, hardware, project and capacity checks still apply. Hive keeps retrying automatically. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above a queued message to send it into a running turn or end a wait for another thread and run that message first.
+A sent message starts right away. It queues only for a connected account, another thread writing the same folder, a required GPU, a hardware check or an update. Open a queued thread to see the wait time and reason in the upper-left corner of the chat. Hive starts it as soon as the reason clears. Choose [**Steer ↗**](coordination.md#steer-a-queued-message) above a queued message to send it into a running turn or end a wait for another thread and run that message first.
 
 ## Trust boundary
 

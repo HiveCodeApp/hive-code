@@ -219,7 +219,6 @@ test('moving a team keeps its history and files, and starts a fresh session ther
   const blocked = [
     chat({ queue: [{ id: randomUUID(), prompt: 'next', at: 1, kind: 'chat' }] }),
     chat({ schedule: { at: Date.now() + 1e9, prompt: 'later' } }),
-    chat({ transferId: randomUUID() }),
     chat({ retired: true }),
     chat({ personal: { inheritedAsk: true } }),
   ];

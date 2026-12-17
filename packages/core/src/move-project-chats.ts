@@ -4,14 +4,13 @@ import type { Thread } from '../../contracts/src/index.ts';
 import { mixedSession, threadRepositories } from './recent-projects.ts';
 import { moveFiles } from './move-thread.ts';
 import { Store } from './store.ts';
+import { legacyThread } from './legacy-thread.ts';
 
 function movable(t: Thread) {
   return (
     t.provider !== 'demo' &&
     !!t.accountId &&
     !t.movingTo &&
-    !t.transferId &&
-    !t.handoff &&
     !t.retired &&
     !t.isolated &&
     !t.active &&
@@ -50,7 +49,7 @@ export function moveProjectChats(scratch: string, destination: string, repo: str
     db.exec('BEGIN IMMEDIATE');
     const threads = new Map<string, Thread>();
     for (const row of db.prepare('SELECT id,data FROM source.threads').iterate()) {
-      const t = JSON.parse(String(row.data)) as Thread;
+      const t = legacyThread(JSON.parse(String(row.data)) as Thread);
       if (t.id !== row.id) throw Error('Invalid scratch record');
       threads.set(t.id, t);
     }

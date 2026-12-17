@@ -86,7 +86,6 @@ function rankProjects(
       (t) =>
         t.id !== current.id &&
         !t.parent &&
-        !t.transferId &&
         !t.isolated &&
         !t.retired &&
         t.provider === current.provider &&
@@ -128,7 +127,7 @@ export function recentRepositories(
 }
 
 export function recentProjects(threads: Thread[], current: Thread, request: string, now: number) {
-  if (!current.scratch || current.parent || current.transferId || current.provider === 'demo') return '';
+  if (!current.scratch || current.parent || current.provider === 'demo') return '';
   const ranked = rankProjects(threads, current, request, now).slice(0, 3);
   if (!ranked.length) return '';
   return [

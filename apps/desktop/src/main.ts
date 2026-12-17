@@ -2,7 +2,6 @@ import { arcadePointerLock } from './arcade-input.ts';
 import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
 import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
-import { renderDownload } from './render-download.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
 import { desktopLeave } from './leave.ts';
@@ -37,6 +36,7 @@ import {
 import { z } from 'zod';
 import { forgetMoveRequest, moveRequest } from '../../../packages/contracts/src/moves.ts';
 import { MoveProblem, openMoves, type Moves } from './moves.ts';
+import { relayAgents } from './agent-relay.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { deliverPlacedChat, placeChat, placementScope } from './placement.ts';
 import { shellEnvironment, projectShell } from './terminal-runtime.ts';
@@ -103,6 +103,7 @@ let arcade: ReturnType<typeof arcadeWindow> | undefined;
 let preferences: ReturnType<typeof background> | undefined;
 let computers: ComputerLinks | undefined;
 let moves: Moves | undefined;
+let agents: ReturnType<typeof relayAgents> | undefined;
 /** Every computer, with the chats on their way between them. */
 function computerList() {
   const list = computers!.list();
@@ -231,6 +232,7 @@ async function quit(code = 0) {
   try {
     await disposeDesktop();
     await moves?.close();
+    await agents?.close();
     await computers?.close();
     await service?.close();
     projects?.close();
@@ -276,10 +278,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   const local = await serve({
     ...project,
     port: smoke ? 0 : 4318,
-    desktopUse: () => ({
-      onBattery: powerMonitor.isOnBatteryPower(),
-      idleSeconds: powerMonitor.getSystemIdleTime(),
-    }),
+    desktopUse: () => ({ onBattery: powerMonitor.isOnBatteryPower() }),
     limit: turnLimit(),
     available: smoke ? ['demo'] : installed(),
     // The disposable patch check and the real launch run back to back. Only
@@ -447,6 +446,21 @@ async function projectOn(id: string, project: { id: string; name: string; repo?:
       );
   }
   return target;
+}
+/**
+ * The project on this PC for an agent that a lead on another computer sends here. It
+ * never changes what the window shows, so the project has to be open already.
+ */
+async function openHere(project: { id: string; name: string; repo?: string }) {
+  const here = await capacityOf(thisComputer);
+  const found = here?.projects.find((p) =>
+    project.id === scratchProject
+      ? p.id === scratchProject
+      : p.repo && p.repo.toLowerCase() === project.repo?.toLowerCase(),
+  );
+  if (!found || projects?.currentId(current) !== found.id)
+    throw new MoveProblem(`Open ${project.name} on this PC to run its agents here.`);
+  return found.id;
 }
 /** What the window showed when the owner asked for a move, by chat. */
 const followed = new Map<string, string>();
@@ -803,7 +817,7 @@ async function start() {
     );
   });
   isolated.on('will-download', (e, item, source) => {
-    // Only render outputs and exact package/report JSON from this unlocked loopback host.
+    // Only exact extension package JSON from this unlocked loopback host.
     const url = item.getURL();
     if (
       !win ||
@@ -811,10 +825,7 @@ async function start() {
       !allowed(source.getURL()) ||
       !allowed(url) ||
       item.getURLChain().length !== 1 ||
-      !(
-        renderDownload(new URL(url).pathname, item.getMimeType()) ||
-        (item.getMimeType() === 'application/json' && extensionExport.test(url.slice(originOf(url).length)))
-      )
+      !(item.getMimeType() === 'application/json' && extensionExport.test(url.slice(originOf(url).length)))
     )
       e.preventDefault();
   });
@@ -927,6 +938,7 @@ async function start() {
         try {
           await service?.close('update');
           await moves?.close();
+          await agents?.close();
           await computers?.close();
           await disposeDesktop();
           projects?.close();
@@ -1251,6 +1263,7 @@ async function start() {
       connected: (id, remoteHost, upstream, signal) => {
         syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
         signal.addEventListener('abort', () => syncs.delete(id), { once: true });
+        agents?.poke();
       },
       local: () => ({
         name: hostname(),
@@ -1272,6 +1285,16 @@ async function start() {
       project: projectOn,
       notify: computersChanged,
       done: (move) => void finishMove(move),
+    });
+    agents = relayAgents({
+      computers: () => computers?.list().computers ?? [],
+      side: (id) => {
+        if (id === thisComputer) return ownLibrary;
+        const upstream = computers?.upstream(id);
+        return upstream && tunnelSide(upstream);
+      },
+      ask: (id, method, path, body, signal) => askComputer(id, method, path, body, signal),
+      project: (id, project) => (id === thisComputer ? openHere(project) : projectOn(id, project)),
     });
   }
   const first = computers?.first(!!previous) ?? { id: thisComputer };

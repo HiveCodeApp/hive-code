@@ -73,7 +73,6 @@ export const resourceMessage = {
 };
 
 export const updateWait = {
-  paired: 'Waiting for the paired task to finish.',
   workspace: 'Finishing a workspace operation.',
   hardware: 'Finishing a hardware check.',
   ready: 'Ready to restart.',
@@ -105,7 +104,7 @@ export function healthReport(state: Snapshot, input: HealthInput, now: number) {
     service: state.service?.writeFailed ? 'storage-failure' : input.connected ? 'connected' : 'offline',
     update: !input.connected
       ? null
-      : update === 'paired' || update === 'workspace' || update === 'hardware' || update === 'ready'
+      : update === 'workspace' || update === 'hardware' || update === 'ready'
         ? update
         : null,
     slots: { running: live, limit: count(state.limit) },

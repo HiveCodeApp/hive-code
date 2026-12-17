@@ -140,7 +140,7 @@ function sync(path: string) {
   }
 }
 
-function syncFolder(path: string) {
+function flushDirectory(path: string) {
   if (process.platform === 'win32') return;
   try {
     const fd = openSync(path, 'r');
@@ -404,7 +404,7 @@ export function createBackup(source: string, destination: string): BackupSummary
       if (code(error) === 'EEXIST') throw new BackupError(`Backup manifest already exists: ${manifestFile}`);
       throw new BackupError(`Could not write ${manifestFile} (${code(error) ?? 'error'})`);
     }
-    syncFolder(dirname(to));
+    flushDirectory(dirname(to));
     return summary(to, manifest);
   } finally {
     rmSync(temp, { force: true });
@@ -432,7 +432,7 @@ export function restoreBackup(path: string, destination: string): BackupSummary 
     matches(manifest, digest(file, temp));
     agrees(manifest, inspect(temp, 'Backup'));
     place(temp, to, manifest.sha256, 'Restore destination');
-    syncFolder(dirname(to));
+    flushDirectory(dirname(to));
     return summary(to, manifest);
   } finally {
     rmSync(temp, { force: true });

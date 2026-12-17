@@ -15,7 +15,12 @@ import {
   type HeldChat,
   type MoveStepRequest,
 } from '../../../packages/contracts/src/move-steps.ts';
-import { moveRequest, type ChatMove, type MoveRequest } from '../../../packages/contracts/src/moves.ts';
+import {
+  moveRequest,
+  type ChatMove,
+  type MoveHandoff,
+  type MoveRequest,
+} from '../../../packages/contracts/src/moves.ts';
 
 // Carries a chat from one computer to another. The desktop is the only one that can
 // reach both, and it can be closed or lose either of them at any moment. Until the old
@@ -224,6 +229,7 @@ export function openMoves(options: MovesOptions) {
   async function run(
     move: ChatMove,
     copied?: { project: HeldChat['project']; hash: string; from: string; to: string },
+    handoff?: MoveHandoff,
   ) {
     const { thread, from, to } = move;
     const ended = new AbortController();
@@ -292,6 +298,7 @@ export function openMoves(options: MovesOptions) {
           project,
           fromName: nameOf(from),
           toName: nameOf(to),
+          ...(handoff && { handoff }),
         },
         15 * 60000,
         signal,
@@ -347,7 +354,7 @@ export function openMoves(options: MovesOptions) {
       }
       return { ok: true };
     }
-    const { thread, from, to, fromCopy } = moveRequest.parse(input);
+    const { thread, from, to, fromCopy, handoff } = moveRequest.parse(input);
     if (current && current.step !== 'failed') return refuse('This chat is already moving.');
     if (from === to) return refuse('This chat is already there.');
     const source = computers().find((c) => c.id === from);
@@ -358,7 +365,7 @@ export function openMoves(options: MovesOptions) {
     if (reachable(from)) {
       if (fromCopy) return refuse('This computer is back. Review the current chat before moving it.');
       show(move, 'stopping');
-      track(run(move));
+      track(run(move, undefined, handoff));
       return { ok: true };
     }
     const reply = source.host
@@ -396,7 +403,7 @@ export function openMoves(options: MovesOptions) {
       return refuse('This move changed. Review the current chat.');
     move.title = copy.data.family[0].title;
     show(move, 'copying');
-    track(run(move, { project: copy.data.project, hash, from: source.host, to: target.host }));
+    track(run(move, { project: copy.data.project, hash, from: source.host, to: target.host }, handoff));
     return { ok: true };
   }
   return {

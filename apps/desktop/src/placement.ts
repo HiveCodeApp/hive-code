@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { hostProjectId, projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
 import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
+import { taskIntent } from '../../../packages/contracts/src/compute.ts';
+import { assessCompute } from '../../../packages/worker/src/compute-fit.ts';
 import {
   placementAccount,
   placementIdentities,
@@ -115,6 +117,27 @@ export function placeChat(
     return { id, name, project: target, command: moved, waits, why: '' };
   }
   const done = ({ name: _, waits: __, ...place }: Fit, why: string): Place => ({ ...place, why });
+  /**
+   * Work that wants a GPU goes to a computer whose GPU is free and passed its checks,
+   * when the chosen one would run it on its processor. Only an idle computer qualifies,
+   * and the chosen one keeps the work when it can use its own GPU.
+   */
+  function gpuInstead(chosen: Fit): Fit | undefined {
+    const intent = taskIntent(command.prompt, command.compute ?? 'auto');
+    if (intent.demand === 'cpu') return;
+    const report = (id: string) => candidates.find((c) => c.id === id)?.capacity?.compute;
+    const own = report(chosen.id);
+    if (own && assessCompute(intent, { ...own, local: true }, { ignoreLoad: true }).use === 'gpu') return;
+    return fits.find((f) => {
+      const other = f.id !== chosen.id && !f.waits && report(f.id);
+      return (
+        other &&
+        !other.gpuBusy &&
+        assessCompute(intent, { ...other, local: false }, { automaticPeer: true, requireProof: true }).use ===
+          'gpu'
+      );
+    });
+  }
 
   if (request.computer !== 'auto') {
     const chosen = candidates.find((c) => c.id === request.computer);
@@ -136,6 +159,12 @@ export function placeChat(
   const first = fits[0];
   const free = fits.find((f) => !f.waits && typeof f.project === 'string');
   const choice = first.waits && free ? free : first;
+  const gpu = gpuInstead(choice);
+  if (gpu)
+    return done(
+      gpu,
+      `${choice.name} would run this on its processor, so it started on ${gpu.name}, which has a free GPU that passed its checks.`,
+    );
   if (choice.id === preferred) return done(choice, choice.name + ' is your preferred computer.');
   const missed = results[0];
   return done(

@@ -41,13 +41,16 @@ function fixture(ctx: TestContext) {
   const home = openHome(join(root, 'state'));
   const source = pathToFileURL(github).href + '/';
   let catalog = openProjectCatalog(home, { folder, source });
+  const handles: { close(): void }[] = [];
   ctx.after(() => {
+    for (const handle of handles) handle.close();
     catalog.close();
     home.close();
     rmSync(root, { recursive: true, force: true });
   });
   return {
     root,
+    handles,
     home,
     folder,
     get catalog() {
@@ -170,7 +173,7 @@ test('a new project is a Git repository that offers worktrees after its first co
   assert.equal(made.project.cwd, join(f.folder, 'Bee Garden'));
   // The service opens this ledger once, when the project starts.
   const ledger = openWorkspaces(f.home.root, made.project.cwd);
-  ctx.after(() => ledger.close());
+  f.handles.push(ledger);
   assert.equal(await ledger.supported(), false);
   git(made.project.cwd, 'commit', '-q', '--allow-empty', '-m', 'first');
   assert.equal(await ledger.supported(), true);
@@ -183,14 +186,16 @@ test('a new project is a Git repository that offers worktrees after its first co
 
 test('folders open by path and Hive storage, home and missing paths are refused', async (ctx) => {
   const f = fixture(ctx);
-  const before = process.env.HOME;
+  const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const before = process.env[key];
   ctx.after(() => {
-    process.env.HOME = before;
+    if (before === undefined) delete process.env[key];
+    else process.env[key] = before;
   });
-  process.env.HOME = f.root;
+  process.env[key] = f.root;
   const site = join(f.root, 'work/site');
   mkdirSync(site, { recursive: true });
-  symlinkSync(site, join(f.root, 'link'));
+  symlinkSync(site, join(f.root, 'link'), 'junction');
   const opened = await f.catalog.resolve({ kind: 'folder', path: '~/work/site' });
   assert.equal(opened.project.cwd, site);
   assert.equal((await f.catalog.resolve({ kind: 'folder', path: join(f.root, 'link') })).id, opened.id);
@@ -205,7 +210,7 @@ test('folders open by path and Hive storage, home and missing paths are refused'
   await assert.rejects(inside.resolve({ kind: 'create', name: 'x' }), refusal(/outside Hive storage/));
   inside.close();
   const standard = openProjectCatalog(f.home);
-  assert.equal(standard.folder, process.env.HIVE_PROJECTS ?? '~/projects');
+  assert.equal(standard.folder, process.env.HIVE_PROJECTS ?? join('~', 'projects'));
   standard.close();
 });
 
@@ -282,7 +287,7 @@ test('open state survives a restart and an older desktop shares the same home', 
 
   // And the current desktop opens what the host saved.
   const projects = new Projects(f.home);
-  ctx.after(() => projects.close());
+  f.handles.push(projects);
   const choice = projects.list(project.cwd, []).saved.find((item) => item.current)!;
   assert.equal(choice.id, id + '.sqlite');
   const reopened = await projects.resolve({ kind: 'saved', id: choice.id }, async () => assert.fail());

@@ -12,7 +12,7 @@ import { librarySync, type LibrarySide } from '../apps/server/src/library-sync.t
 import type { Thread } from '../packages/contracts/src/index.ts';
 import type { LibraryManifest, LibraryWants, ThreadCopy } from '../packages/contracts/src/library.ts';
 import { Store } from '../packages/core/src/store.ts';
-import { ask, git, pair, repository, until, type Computer } from './library-fixture.ts';
+import { ask, git, pair, repository, until, waitForGit, type Computer } from './library-fixture.ts';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -355,11 +355,12 @@ test('a project kept on its computer takes its copies and files back', async (t)
   const host = await server.host();
   sync();
   const bare = join(pc.home.root, 'library', host, garden + '.git');
-  await until(() => existsSync(bare) && git(bare, 'for-each-ref', '--format=%(refname)'));
+  await waitForGit(bare, ['for-each-ref', '--format=%(refname)']);
   await until(async () => (await pc.copies()).length === 2);
 
-  assert.deepEqual((await server.call('library/share/' + garden)).body, { shared: true });
-  assert.deepEqual((await server.call('library/share/' + garden, { shared: false })).body, { shared: false });
+  // Settings names the project the way every tab request does.
+  assert.deepEqual((await server.call('library/share', undefined, garden)).body, { shared: true });
+  assert.deepEqual((await server.call('library/share', { shared: false }, garden)).body, { shared: false });
   assert.equal((await server.sidebar()).projects.find((p) => p.id === garden)!.shared, false);
   assert.ok(!('shared' in (await server.sidebar()).projects.find((p) => p.id === 'scratch')!));
   assert.equal((await ask(server.http, 'GET', `copy/${host}/${id}`)).status, 404);
@@ -372,7 +373,7 @@ test('a project kept on its computer takes its copies and files back', async (t)
   // The choice survives a restart and can be undone.
   await server.restart();
   assert.ok(!(await manifest(server)).entries.some((entry) => entry.id === id));
-  await server.call('library/share/' + garden, { shared: true });
+  await server.call('library/share', { shared: true }, garden);
   await until(async () => (await pc.copies()).length === 2);
   assert.equal((await server.call('library/share/' + 'a'.repeat(64), { shared: false })).status, 404);
   assert.equal((await server.call('library/share/' + garden, { shared: 'no' })).status, 400);
@@ -399,11 +400,10 @@ test('files arrive in the same repository here, or in a private one', async (t) 
   sync();
   const host = await server.host();
   const ref = (id: string) => `refs/hive/copies/${host}/${id}`;
-  const has = (cwd: string, id: string) =>
-    existsSync(cwd) && git(cwd, 'for-each-ref', '--format=%(objectname)', ref(id));
+  const copied = (id: string) => ['for-each-ref', '--format=%(objectname)', ref(id)];
   const bare = join(pc.home.root, 'library', host, lonely + '.git');
-  await until(() => has(here, first));
-  await until(() => has(bare, second));
+  await waitForGit(here, copied(first));
+  await waitForGit(bare, copied(second));
   assert.equal(git(here, 'show', ref(first) + ':draft.txt'), 'not committed');
   assert.ok(!git(here, 'ls-tree', '-r', '--name-only', ref(first)).split('\n').includes('.env'));
   assert.equal(git(bare, 'show', ref(second) + ':draft.txt'), 'also here');
@@ -418,7 +418,7 @@ test('files arrive in the same repository here, or in a private one', async (t) 
   // Another turn brings only what is new.
   writeFileSync(join(there, 'draft.txt'), 'second draft\n');
   await server.command({ kind: 'send', id: first, prompt: 'Go on', mode: 'queue' }, garden);
-  await until(() => git(here, 'show', ref(first) + ':draft.txt') === 'second draft');
+  await waitForGit(here, ['show', ref(first) + ':draft.txt'], (text) => text === 'second draft');
   assert.equal((await manifest(pc)).entries.length, 0);
   assert.equal((await pc.sidebar()).projects.find((p) => p.id === matching)!.open, true);
 });

@@ -92,16 +92,6 @@ test('machine concurrency settings validate input and persist across project res
       headers: headers(),
       body: JSON.stringify({ limit, shared }),
     });
-  const heavy = (value: unknown) =>
-    fetch(app.origin + '/api/heavy-turns', {
-      method: 'POST',
-      headers: headers(),
-      body: JSON.stringify(value),
-    });
-  assert.equal((await state()).heavy.configured, null);
-  assert.equal((await heavy(3)).status, 200);
-  for (const bad of [0, -1, 1.5, 33, '2', false, { limit: 4 }]) assert.equal((await heavy(bad)).status, 400);
-  assert.equal((await state()).heavy.limit, 3);
   assert.equal((await state()).sharedTurns, true);
   assert.equal((await configure(0, false)).status, 400);
   assert.equal((await configure(33, false)).status, 400);
@@ -112,14 +102,6 @@ test('machine concurrency settings validate input and persist across project res
   const saved = await state();
   assert.equal(saved.limit, limit);
   assert.equal(saved.sharedTurns, false);
-  assert.equal(saved.heavy.configured, 3);
-  assert.equal(saved.heavy.active, 0);
-  assert.equal((await heavy(null)).status, 200);
-  const after = await state();
-  assert.equal(after.heavy.limit, after.heavy.automatic);
-  assert.equal(after.heavy.configured, null);
-  assert.equal(after.sharedTurns, false);
-  assert.equal(after.limit, limit);
 });
 
 test('failed hardware inventory never disables the workspace', async (ctx) => {

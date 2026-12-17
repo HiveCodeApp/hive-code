@@ -7,6 +7,7 @@ import {
   carriedAccounts,
   carryBlocker,
   compareWithCopy,
+  handoffBrief,
 } from '../../../packages/core/src/carried-thread.ts';
 import { Conflict, type Engine } from '../../../packages/core/src/engine.ts';
 import { redact } from '../../../packages/core/src/redact.ts';
@@ -263,10 +264,22 @@ export function moveService(options: Options) {
       about.unshift(
         `${request.fromName} couldn’t be reached, so this goes on from its last copy. If there is newer work on ${request.fromName}, Hive keeps it there as a separate chat.`,
       );
+    const { handoff } = request;
     const arrived = arrivingThreads(family, {
       accountId: accountFor,
       isolated,
       scratch: project.scratch,
+      ...(handoff && {
+        handoff: {
+          brief: handoffBrief(family[0], {
+            fromName: request.fromName,
+            toName: request.toName,
+            about,
+            note: handoff.note,
+          }),
+          start: handoff.start,
+        },
+      }),
       note: {
         id: randomUUID(),
         at: Date.now(),

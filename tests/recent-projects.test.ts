@@ -98,7 +98,6 @@ test('omit different accounts, reviewers, transfers, demo, stale or mixed histor
     { accountId: 'two' },
     { provider: 'claude' },
     { parent: 'lead' },
-    { transferId: 'remote' },
     { provider: 'demo' },
     { updated: now - 31 * 86400000 },
     { isolated: true },

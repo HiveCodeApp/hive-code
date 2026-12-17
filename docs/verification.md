@@ -68,11 +68,8 @@ pnpm exec tsx tests/timeline-browser.ts
 pnpm exec tsx tests/attachments-browser.ts
 pnpm exec tsx tests/compute-browser.ts
 pnpm exec tsx tests/machine-limits-browser.ts
-pnpm exec tsx tests/queue-browser.ts
 pnpm exec tsx tests/steer-browser.ts
 pnpm exec tsx tests/device-check-browser.ts
-pnpm exec tsx tests/task-handoff-browser.ts
-pnpm exec tsx tests/task-recovery-browser.ts
 pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
@@ -87,10 +84,8 @@ pnpm exec tsx tests/shortcuts-browser.ts
 pnpm exec tsx tests/phone-voice-browser.ts
 pnpm exec tsx tests/voice-offer-browser.ts
 pnpm exec tsx tests/agent-library-browser.ts
-pnpm exec tsx tests/pairing-browser.ts
 pnpm exec tsx tests/render-browser.ts
 pnpm exec tsx tests/workspace-browser.ts
-pnpm exec tsx tests/workload-browser.ts
 pnpm exec tsx tests/projects-browser.ts
 pnpm exec tsx tests/swarm-browser.ts
 pnpm exec tsx tests/separate-workers-browser.ts
@@ -154,7 +149,7 @@ Run `pnpm exec tsx --test tests/swarm-pilot.test.ts` in a source checkout. After
 
 Run `pnpm exec tsx --test --test-concurrency=2 tests/separate-workers.test.ts tests/workspace-branches.test.ts` for isolated teams. The scripted Swarm and lead-selected Zerg cases use real temporary Git repositories. Check the separate worker paths, read-only summary, compatible review branch, same-file conflict and unchanged original checkout. Additional cases cover a moving project HEAD, cleanup, unavailable disk readings and retry after low space. After building, run `pnpm exec tsx tests/separate-workers-browser.ts` for the desktop and phone-width editor and selection of a prerequisite after its dependent. These checks use simulated accounts.
 
-Run `pnpm exec tsx --test --test-concurrency=2 tests/workload-*.test.ts tests/integration.test.ts` for task limits and review. The fixtures hold a provider through an approval and a delayed stop, send expensive follow-ups, admit an independent question, and refuse a paired request when capacity runs out. A four-worker review checks ordering, a late conflict and a stale patch. Oversized reviews return no partial diff. Run `pnpm exec tsx tests/workload-browser.ts` after building to exercise automatic and manual limits, reduced motion, phone layout and a failed save.
+Run `pnpm exec tsx --test --test-concurrency=2 tests/workload-*.test.ts tests/integration.test.ts` for admission, steering and review. The fixtures hold a provider through an approval and a delayed stop and send expensive follow-ups. A four-worker review checks ordering, a late conflict and a stale patch. Oversized reviews return no partial diff.
 
 **Recovery.** After unexpected service loss, inspect the worker’s timeline and worktree diff before retrying. An expired question cannot be answered. Retry interrupted work only after checking partial edits. Resume a quota-paused agent explicitly. Stop an unwanted branch and send the lead a fresh request if a skipped step is still needed. Review dirty work before cleanup.
 
@@ -168,7 +163,6 @@ Use the following owner checks after building. They run on loopback with scripte
 
 - `draft-recovery-browser.ts` drops both replies after commit, then both requests before commit. Reload must query receipts without submitting work. Verify an explicit retry uses the same key and a changed request cannot silently become a second turn. Check the file warning and review after unlock.
 - `draft-safety-browser.ts` changes permissions in a second session, checks the animated review notice on desktop and phone widths and replaces an attachment while a response is held. The desktop receives only the dirty flag.
-- `queue-browser.ts` rejects a queue action and drops the connection while the CPU is busy. It checks card alignment and spacing at desktop and phone widths, countdowns, pausing on hover and keyboard focus, manual dismissal and automatic expiry. The queue controls, draft and transcript must stay in place.
 - `changes-recovery-browser.ts` uses a disposable Git project. Inspect changes after a failed edit, recover an interrupted approval, stop and retry, and confirm the staged content is preserved.
 - `computers-browser.ts` uses a mock desktop bridge and simulated library routes. It checks fingerprint confirmation, installation progress, switching, connection loss, project isolation, saved conversations and sharing in both themes, including a narrow window and reduced motion. It makes no SSH connection.
 - `computers-ssh.ts` runs the real desktop app over the real OpenSSH. It needs Linux, `sshd` and an Electron for Linux in `HIVE_ELECTRON`, after `pnpm build && node scripts/desktop.mjs`. It starts a private `sshd` on loopback with temporary keys, installs the real server package in a temporary home and works there. It checks the fingerprint, a lost connection, a chat that moves in the middle of a turn, an update in place and a restart of the app. Only systemd is a stand-in. It doesn't use your SSH settings, your services or a Hive that is already running.
@@ -237,53 +231,45 @@ Run the following from the repository root, one command at a time. The browser c
 ```sh
 pnpm build
 pnpm exec tsx --test --test-concurrency=2 tests/phone-trust.test.ts tests/phone-forward.test.ts tests/phone-api.test.ts tests/phone-alerts.test.ts tests/phone-projects.test.ts tests/phone-transcription.test.ts tests/mobile-forward.test.ts
-pnpm exec tsx --test --test-concurrency=2 tests/paired-checkout.test.ts tests/task-leases.test.ts tests/task-proof.test.ts tests/task-receipt.test.ts tests/task-handoff.test.ts tests/task-recovery.test.ts
 pnpm exec tsx tests/phone-browser.ts
 pnpm exec tsx tests/phone-controls-browser.ts
 pnpm exec tsx tests/phone-keyring-browser.ts
 pnpm exec tsx tests/phone-machines-browser.ts
 pnpm exec tsx tests/phone-projects-browser.ts
 pnpm exec tsx tests/background-typing-browser.ts
-pnpm exec tsx tests/task-handoff-browser.ts
-pnpm exec tsx tests/task-recovery-browser.ts
 ```
 
 The phone projects check pairs a phone with a temporary service, edits its private address, opens closed projects and checks the thread filter, draft destination and remembered choice. It covers narrow screens, both color schemes, reduced motion and reversing a panel mid-transition. Set `HIVE_PHONE_SHOTS` to a temporary directory to save the main views.
 
 The two-forward browser check routes each local port to its own service. It tests a switched destination, independent access during a disconnect, dual alert consent, a generic notification and unsubscription on key removal. The native bridge and push transport are simulated. The typing check compares an entire submitted prompt with the keystrokes received while other work moves in the sidebar.
 
-Check for one decision after a lost response, one creation after a discarded page, stale account and permission refusal, an independent local turn during loss of the coordinator, one verified paired report, a retained hold on uncertain delivery and no rerun on reconnection. The recovery settings test uses synthetic state and actions. Separate two-service tests exercise the real ledger and exchange.
+Check for one decision after a lost response, one creation after a discarded page, stale account and permission refusal and no rerun on reconnection.
 
 ### Remaining physical checks
 
 1. Follow the [Expo export and device setup](companion.md#native-companion). Install signed native builds on Android and iOS. Pair a Watch key and a separate Control key over private forwards. Test project switching, app suspension, storage after relaunch and the microphone.
 2. Start a local demo with `/approval` from the phone. Break the link, reopen on the same question and answer once. Repeat with a disconnect while submitting. Check the history for one answer, then revoke the phone and confirm it cannot read or act.
-3. Use two physical computers with matching disposable Git projects and a private sync folder. Verify real synchronization delays and loss of the coordinator. Confirm local work still runs. Inspect the isolated checkout with an opt-in connected provider before releasing any hold. Keep provider tests separate from the free demo.
+3. Use two physical computers connected in **Settings → Computers** with a disposable Git project. Move a chat, run a [team agent on the other computer](computers.md#agents-on-another-computer) and drop the connection mid-turn. Confirm local work still runs and nothing reruns on reconnect. Keep provider tests separate from the free demo.
 4. With test push credentials, verify that both opt-ins are required. Check a locked device for the generic message alone. Test revocation and disabled alerts. Exclude names, codes, tokens and private messages from the test record.
 
 ## Hardware field trial
 
-**Offline rehearsal**. Run `pnpm exec tsx --test --test-concurrency=2 tests/compute-pilot.test.ts tests/task-placement-service.test.ts tests/placement-speed.test.ts tests/project-check.test.ts tests/machine-limits-service.test.ts`. The paired pilot compares CPU results against the known matrix and stencil fingerprints `1121100536` and `3067460023`. It holds a 12 GiB task with only 8 GiB free and still completes a local CPU request. GPU readings, provider responses and the wake socket are simulated. After `pnpm build`, run `pnpm exec tsx tests/machine-limits-browser.ts`, `pnpm exec tsx tests/device-check-browser.ts` and `pnpm exec tsx tests/task-handoff-browser.ts` separately.
+**Offline rehearsal**. Run `pnpm exec tsx --test --test-concurrency=2 tests/compute-reference.test.ts tests/compute-pressure.test.ts tests/runtime-placement.test.ts tests/placement.test.ts tests/project-check.test.ts tests/machine-limits-service.test.ts tests/legacy-paired.test.ts`. The reference test checks the known matrix and stencil fingerprints `1121100536` and `3067460023`. GPU readings and provider responses are simulated. After `pnpm build`, run `pnpm exec tsx tests/machine-limits-browser.ts`, `pnpm exec tsx tests/device-check-browser.ts` and `pnpm exec tsx tests/compute-browser.ts` separately.
 
-**Physical acceptance**. Use matching private builds and a disposable project. Record build numbers, OS, processors, installed and free GPU memory, driver, framework and device actually selected, observed load, task duration including transfers and output comparison. Use known reference data. Keep credentials, raw prompts, pairing codes and local paths out of the report.
+**Physical acceptance**. Use matching private builds and a disposable project. Record build numbers, OS, processors, installed and free GPU memory, driver, framework and device actually selected, observed load, task duration including transfers and output comparison. Use known reference data. Keep credentials, raw prompts and local paths out of the report.
 
 Run [Check WebGPU](task-hardware.md#check-calculations-on-this-device) in the desktop window of each idle test machine. Record whether both calculations matched, whether the adapter was a software fallback and which device ran the test. The offline browser exercise runs the real compute shaders on Chromium’s software implementation. Verify any hardware claim separately with a physical adapter.
 
-On each idle GPU worker run [Check GPU runtimes](task-hardware.md#check-gpu-runtimes-on-a-host) before granting a task. Record the per-card driver and PyTorch outcomes. Compare with the actual project interpreter. Repeat with a missing or CPU-only PyTorch installation. A required PyTorch GPU job should wait. Refresh hardware and verify the old check disappears locally and on the next signed report. With a fresh grant, automatic sends naming a backend must stay local until the worker has a matching pass. Verify manual sends show the unverified warning. Check that a request pinned to a device index stays local.
+On each idle computer with a GPU run [Check GPU runtimes](task-hardware.md#check-gpu-runtimes-on-a-host) first. Record the per-card driver and PyTorch outcomes. Compare with the actual project interpreter. Repeat with a missing or CPU-only PyTorch installation. A required PyTorch GPU job should wait. Refresh hardware and verify the old check disappears. Check that a request pinned to a device index stays on the chosen computer.
 
-1. Pair a CPU-only computer with a GPU workstation. Compare their reports with local system tools. Check utilization and available memory under load, including after sleep and disconnect.
+1. Connect a CPU-only computer and a GPU workstation in **Settings → Computers**. Compare Machine activity on each with local system tools. Check utilization and available memory under load, including after sleep and disconnect.
 2. Try a code review that mentions CUDA, a CPU build and unit tests. Confirm each runs without a GPU. Try local model inference and a numerical simulation with and without explicit GPU requirements. Verify output against a known reference for each workload.
 3. Check a backend mismatch, an unavailable runtime, insufficient free memory on one card, and a busy GPU. Confirm required work waits or reports the blocker, optional work can use CPU, and independent CPU work continues. Test a short follow-up and a change of topic.
-4. Override a queued choice, restart the app and check a scheduled task against current capacity. Confirm a trusted peer recommendation sends no project, prompt or credentials.
-5. Use [Paired tasks](task-hardware.md#send-one-task) with the same clean Git project on both computers. Try the demo first. With explicit live-account consent, compare a CPU calculation and an accelerated workload to known results. Confirm the actual device used in tool output, one worker execution and one saved sender reply. Check that a different revision, revoked access and an expired grant prevent dispatch.
-6. Enable automatic placement for only one worker and restart. Confirm that the destination preview appears for an eligible GPU task, **Keep here** keeps it local, and opening a different project leaves it disabled. Compare reported setup time with observed connection time. Verify that a busy worker, a changed provider and an expired offer prevent automatic routing.
-7. Stop the worker during a disposable task. Verify interruption, no automatic rerun and cleanup of the worker’s expired packets after restart. Check that an unrelated file in the shared folder survives.
-8. Run at least three similar tasks on each of two granted workers at the same hardware tier. Compare total times with the interval from sending to saved reply. Confirm that noisy measurements keep the previous choice and a clear gap favors the faster worker. Change project or provider and check the old samples no longer apply.
-9. Verify a host check alone cannot release a project .venv requirement. Run **Check project PyTorch** on a trusted disposable worker project, grant a task and confirm an unpinned PyTorch request uses that interpreter. Repeat after changing the installation. A stale pass must be refused. An explicit interpreter or system Python request stays local.
-10. Collect three local and three paired results on comparable work. Confirm that a worker can win the preview despite usable local capacity only with measured improvement after setup. Disable **Prefer faster workers**, change the local workspace, select **Keep here** or introduce enough connection delay to erase the advantage. Verify no unexpected worker execution.
-11. Tighten a GPU limit beyond current headroom and disconnect the laptop from power at its battery floor. Check that CPU work continues. Set the idle rule and verify activity withdraws a pending offer and prevents dispatch. Check recovery on power and idle state changes.
-12. On an authorized private LAN with a supported, sleeping peer, save its MAC locally. Check that only the explicit **Wake** action sends a packet. Verify actual wake and a new signed report independently. Confirm that neither the wake nor the report starts work. Remove the address and repeat after revocation.
-13. For each future remote executor, verify project authorization and measured total time including setup, transfers and verification. Interrupt a disposable job and confirm only safe work resumes. Reject stale results and keep work local when faster.
+4. Override a queued choice, restart the app and check a scheduled task against current capacity.
+5. With **Auto** in **Runs on** and the CPU-only computer preferred, start a GPU task. Confirm it starts on the workstation only after its runtime check passed and while its GPU is free, and that the notice names both computers. Repeat with the workstation's GPU busy and confirm the task stays on the preferred computer.
+6. Verify a host check alone cannot release a project .venv requirement. Run **Check project PyTorch** on a trusted disposable project and confirm an unpinned PyTorch request uses that interpreter. Repeat after changing the installation. A stale pass must be refused.
+7. Tighten a GPU limit beyond current headroom and disconnect the laptop from power at its battery floor. Check that CPU work continues and new GPU work waits. Check recovery when power returns.
+8. Open a project saved by a version that paired computers. Confirm every chat opens, a chat that was waiting on another computer shows as stopped with its messages intact, and a new message runs here.
 
 ## Optional video example
 

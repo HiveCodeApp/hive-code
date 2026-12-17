@@ -9,6 +9,7 @@ import {
   type ThreadCopy,
 } from '../../../packages/contracts/src/library.ts';
 import { redact } from '../../../packages/core/src/redact.ts';
+import { legacyThread } from '../../../packages/core/src/legacy-thread.ts';
 
 // Turns this host's chats into copies another host can keep. `threadCopy` lists
 // what travels, so anything it doesn't name is left out here as well.
@@ -173,10 +174,7 @@ function shared(
       account: account(r.accountId),
     })),
     skipsPersonal: skip,
-    specialist:
-      Object.keys(limits).length || t.reviewers?.some((r) => r.profile) || t.paired || t.pairedRound
-        ? true
-        : undefined,
+    specialist: Object.keys(limits).length || t.reviewers?.some((r) => r.profile) ? true : undefined,
     ...(t.delegatedBrief && { delegatedBrief: redact(t.delegatedBrief) }),
     ...(t.schedule && { schedule: { ...t.schedule, prompt: redact(t.schedule.prompt) } }),
   };
@@ -258,7 +256,7 @@ export function closedChats<T>(
           }),
       threads: (ids) => {
         const row = db.prepare('SELECT data FROM threads WHERE id = ?');
-        return ids.map((id) => JSON.parse(String(row.get(id)?.data)) as Thread);
+        return ids.map((id) => legacyThread(JSON.parse(String(row.get(id)?.data)) as Thread));
       },
       attachment: (id) =>
         db.prepare('SELECT data FROM attachments WHERE id = ?').get(id)?.data as Uint8Array | undefined,

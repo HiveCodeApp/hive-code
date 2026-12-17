@@ -16,7 +16,7 @@ One TypeScript service per machine owns its providers, credentials, filesystem, 
 | `packages/core`, `packages/storage` | Command rules, thread and task state, durable transactions and migrations |
 | `packages/provider-*` | Protocol adapters, account references, capability reporting and session recovery |
 | `packages/scheduler`, `packages/worker` | Admission, reservations, host telemetry, execution, cancellation and cleanup |
-| `packages/network` | Pairing, host discovery, leases, handoff, artifact transfer and verification |
+| `packages/network` | Host connections, chat moves, artifact transfer and verification |
 | `packages/extensions` | [API 1](extensions.md) manifests, package proofs and consent, projected activity, worker protocol, pairs and parallel workload templates |
 
 Create packages only as features arrive. Keep UI, agent tools, mobile actions and schedules on the same command and authorization path. Never let a renderer execute arbitrary shell calls directly. Keep privileged desktop operations behind narrow validated IPC.
@@ -82,13 +82,13 @@ Before deletion, revalidate identity, canonical root, ownership, last use, pins,
 
 ## Distributed scheduling
 
-Pair devices through explicit approval with revocable device keys and encrypted, authenticated connections. Start over a trusted private network. Grant access per project, command class, data type and direction. An authenticated device is not automatically authorized for every operation. No public port, third-party relay or cloud account is required for the initial design.
+The desktop app connects computers over the owner's own SSH, after the owner confirms each server's key. No public port, third-party relay or cloud account is involved. An authenticated computer is not automatically authorized for every operation: work a server sends to this PC always asks before each action. [One Hive on several computers](computers.md) is the design.
 
-Each machine runs independently. A swarm has one coordinator with a durable generation number. A host executes only accepted, leased attempts. On partition, finish only locally safe bounded work, stop issuing shared changes when authority expires, preserve outputs and reconcile after reconnect. Require a confirmed handoff or safe recovery before another coordinator can publish. Accept results only for the current attempt and generation. Never automatically rerun an ambiguous external side effect.
+Each machine runs independently. Every chat has one owner, recorded with an epoch that goes up when it moves. The highest epoch owns the chat, and a host only runs chats it owns. On partition, keep local work going, preserve outputs and reconcile after reconnect. A host that comes back with an older epoch stops its version and keeps any newer messages as a separate chat. Never automatically rerun an ambiguous external side effect.
 
-The current [project task protocol](task-hardware.md#send-one-task) uses a signed, one-use offer and encrypted messages in a private sync folder. Capability reports remain visible to that folder. The project ledger and the thread database commit separately. The worker stores its reply boundary with the completed turn. The sender stages a copy for inspection before it commits the lease digest and saves the answer. Only then does it send a receipt. A fresh recovery exchange can verify the same reply without executing a command or releasing a hold.
+[Agents on another computer](computers.md#agents-on-another-computer) carry the lead's copy and a checkpoint of its files to the other computer, which runs the agent as a chat of its own. Its ID comes from the lead's host and the agent's ID, so a repeated request never starts a second one. Only the report comes back. An earlier design paired machines through a shared sync folder with signed packets and lease ledgers. Computers replaced it.
 
-The [phone companion](companion.md) has a separate trust store per project. A private loopback tunnel supplies transport protection. The phone signs individual challenges, with Watch or Control access, and reconciles ambiguous writes through the original command receipt. Having Control does not authorize machine pairing or host settings. Optional alerts go through Expo with a fixed generic body.
+The [phone companion](companion.md) has a separate trust store per project. A private loopback tunnel supplies transport protection. The phone signs individual challenges, with Watch or Control access, and reconciles ambiguous writes through the original command receipt. Having Control does not authorize host settings. Optional alerts go through Expo with a fixed generic body.
 
 **Location decision**
 
@@ -102,9 +102,7 @@ Benchmark representative samples when history is weak. Explain estimates and unc
 
 **Task requirements**
 
-[Task hardware](task-hardware.md) separates the need for accelerated execution from the machine that might supply it. Asking how CUDA works needs no GPU. Running an inference job can benefit from one. Explicit backend or device-memory requirements constrain eligible cards. Each worker retains admission control. A recommendation grants no authority over a peer.
-
-A [paired project task](task-hardware.md#send-one-task) binds one selected sender to a worker account for a single turn. Both sides authenticate the other device and check a clean Git revision before the worker dispatches. Each transfer has fresh encryption keys. Signed control packets separate grant acceptance, start, heartbeat, result and receipt. The sender records the answer before acknowledging delivery. Restart interrupts outstanding handoffs and preserves the transfer ID to reject duplicate starts. A local digest ledger lets the publisher clean up its exact packets after restart.
+[Task hardware](task-hardware.md) separates the need for accelerated execution from the machine that might supply it. Asking how CUDA works needs no GPU. Running an inference job can benefit from one. Explicit backend or device-memory requirements constrain eligible cards. **Auto** in **Runs on** only starts GPU work on another connected computer whose GPU is free and passed its runtime check. A recommendation grants no authority over another computer.
 
 **Example workload adapter for rendering**
 

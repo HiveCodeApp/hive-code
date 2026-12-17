@@ -1,6 +1,7 @@
 import { changeSchedule, timing, validTiming, type ScheduleTiming } from './scheduling.ts';
 import type { ComputeAssignment, ComputeChoice, HardwareState } from './compute.ts';
 import { z } from 'zod';
+import { prerequisiteSlots } from './agents.ts';
 import { subscriptionOrder } from './account-drainage.ts';
 import { invalidTitle, titleLimit } from './thread-title.ts';
 import { uploads, type Attachment } from './attachments.ts';
@@ -16,7 +17,6 @@ export const threadTitle = z
 export const providers = ['demo', 'codex', 'claude'] as const;
 export type Provider = (typeof providers)[number];
 export const maxTurns = 32;
-export const heavySetting = z.number().int().min(1).max(maxTurns).nullable();
 export const concurrencySettings = z.strictObject({
   limit: z.number().int().min(1).max(maxTurns),
   shared: z.boolean(),
@@ -67,6 +67,8 @@ const reviewer = z.strictObject({
   provider,
   accountId: id.optional(),
   model,
+  /** The host that runs this agent, when it isn't the lead's own computer. */
+  computer: z.uuid().lowercase().optional(),
   focus: z
     .string()
     .trim()
@@ -80,7 +82,22 @@ export type ChatMode = z.infer<typeof chatMode>;
 const team = {
   delegate: z.boolean().optional(),
   chatMode: chatMode.optional(),
-  reviewers: z.array(reviewer).min(1).max(maxTurns).optional(),
+  reviewers: z
+    .array(reviewer)
+    .min(1)
+    .max(maxTurns)
+    // An agent on another computer works from the lead's files and reports back. It can't
+    // wait for another agent's report, and none waits for its own.
+    .refine(
+      (list) =>
+        list.every(
+          (r) =>
+            !(r.computer && r.after) &&
+            prerequisiteSlots(r.after ?? []).every((slot) => !list[slot - 1]?.computer),
+        ),
+      'An agent on another computer can’t wait for another agent, and none can wait for it.',
+    )
+    .optional(),
 };
 /** The longest a thread can stay snoozed. */
 export const snoozeLimit = 366 * 86400000;
@@ -126,13 +143,6 @@ export const command = z.discriminatedUnion('kind', [
   // Hides a thread until a time, or brings it back with null. Its work is unaffected.
   z.strictObject({ kind: z.literal('snooze'), id, until: time.nullable() }),
   z.strictObject({ kind: z.literal('boost'), id, enabled: z.boolean() }),
-  z.strictObject({
-    kind: z.literal('startNow'),
-    id,
-    item: id,
-    skipRecovery: z.literal(true).optional(),
-    overrideCpu: z.literal(true).optional(),
-  }),
   z.strictObject({ kind: z.literal('setCompute'), id, item: id, compute }),
   z.object({
     kind: z.literal('send'),
@@ -205,9 +215,6 @@ export type Work = {
   settleIfEmpty?: true;
   specialistVersion?: number;
   teamReports?: string;
-  // This round was authorized for one account. Keep that scope through
-  // quota pauses, failed lead work and desktop update checkpoints.
-  pairedReports?: true;
   requireAsk?: true;
   // Captured at dispatch so retry and update never substitute a later reply.
   prerequisiteReport?: PrerequisiteReport | PrerequisiteReport[];
@@ -215,10 +222,6 @@ export type Work = {
   attachments?: Attachment[];
   priority?: true;
   compute?: ComputeChoice;
-  automaticHandoff?: true;
-  handoffRoute?: import('../../worker/src/task-proof.ts').TaskRoute;
-  /** Bound to the signed offer. Never accepted from an owner command. */
-  handoffBase?: string;
   id: string;
   prompt: string;
   kind: 'chat' | 'plan' | 'summary' | 'review';
@@ -265,30 +268,20 @@ export type Thread = {
   prerequisite?: string | string[];
   preparing?: Work;
   lastReviewBatch?: string[];
-  handoff?: 'sender' | 'worker';
-  // A supplemental remote agent is always a receipt on the coordinator.
-  // Its assignment has no local queue, workspace or writable continuation.
-  pairedRound?: string;
-  // Historical authority survives an interrupted process. No secret channel
-  // keys, invitation codes, provider credentials or remote paths are stored.
-  paired?: {
-    role: 'sender' | 'worker';
-    proof: import('../../worker/src/task-proof.ts').TaskProof;
-    digest?: string;
-    use?: 'cpu' | 'gpu';
-    delivered?: true;
-    responseEnd?: string;
-    reconciled?: true;
-    // A reply stored outside the conversation is inspection-only. Never used
-    // as continuation context, proof of completion, or permission to retry.
-    recovered?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-    pendingReceipt?: { text: string; digest: string; use: 'cpu' | 'gpu' };
-  };
-  transferId?: string;
   lastCompute?: ComputeAssignment;
   id: string;
   title: string;
   contextPending?: true;
+  /**
+   * What Hive tells the first new session after a move to this computer. It goes
+   * when a session starts. Never shown or copied to another computer.
+   */
+  arrivalBrief?: string;
+  /**
+   * This agent runs on another computer, named by its host ID. `there` is its chat
+   * on that computer, once it has one. `done` means its report, or its end, came back.
+   */
+  elsewhere?: { host: string; there?: string; done?: true };
   scratchHistory?: {
     accountId?: string;
     provider: Provider;
@@ -454,13 +447,6 @@ export type RenderState = {
   blocked: string | null;
 };
 
-export type PoolMachine = {
-  id: string;
-  name: string;
-  lastReportAt: number | null;
-  capabilities: import('../../worker/src/pairing.ts').Capabilities | null;
-  activity: Omit<import('../../worker/src/pairing.ts').MachineActivity, 'sampledAt'> | null;
-};
 // The owner may receive the failed request before the project status event.
 // Show both as one persistent notice until the service restarts.
 export const projectStorageError =
@@ -476,7 +462,7 @@ export interface Snapshot {
   service?: {
     live: number;
     writeFailed?: true;
-    update?: 'paired' | 'workspace' | 'hardware' | 'ready';
+    update?: 'workspace' | 'hardware' | 'ready';
   };
   // Changes when the project service is replaced, even on the same port.
   workspaceScope?: string;
@@ -491,22 +477,7 @@ export interface Snapshot {
     global: boolean;
   };
   scratchWorkspace?: boolean;
-  handoff?: {
-    deviceId: string;
-    placement?: {
-      allowed: string[];
-      scopes?: Record<string, import('./task-placement.ts').RoutingScope>;
-      costs: Record<string, import('./task-placement.ts').LinkCost>;
-      durations?: import('./task-placement.ts').TaskDurations;
-      separatePython?: true;
-    };
-    state: import('./task-handoff.ts').TaskState | null;
-    uncertain?: import('./task-handoff.ts').UncertainTask[];
-    receiptOnly?: string[];
-  };
   hardware?: HardwareState;
-  wakeConfigured?: string[];
-  machines: PoolMachine[];
   usage: AccountUsage[];
   permission: 'auto' | 'ask';
   autoTitles: boolean;
@@ -518,9 +489,6 @@ export interface Snapshot {
   installed: Provider[];
   desktopLogin: boolean;
   render?: RenderState;
-  trial?: import('./render-trial.ts').TrialState | null;
-  trialReady?: boolean;
-  batch?: import('./render-trial.ts').BatchState;
   encoder: import('../../worker/src/encoder.ts').EncodeResult | 'testing' | null;
   specs: import('../../worker/src/inventory.ts').Inventory | null;
   inventoryStatus: 'collecting' | 'ready' | 'unavailable';
@@ -530,7 +498,6 @@ export interface Snapshot {
   machine: string;
   limit: number;
   sharedTurns?: boolean;
-  heavy?: { configured: number | null; automatic: number; limit: number; capacity: number; active: number };
   coordination?: import('./coordination.ts').CoordinationSettings & {
     /** This project can give a thread its own Git worktree. */
     isolation: boolean;

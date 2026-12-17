@@ -310,7 +310,7 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     )
       throw new WorkspaceUnusableError('Workspace branch is not exclusive.', 'branch');
   }
-  async function verify(dir: string, signal?: AbortSignal, expectedBase?: string) {
+  async function verify(dir: string, signal?: AbortSignal) {
     const top = (await git(dir, ['rev-parse', '--show-toplevel'], signal)).trimEnd();
     if (!isAbsolute(top) || !same(top, dir)) throw Error('Expected a Git project root.');
     const config = await git(dir, ['config', '--name-only', '--list'], signal);
@@ -318,8 +318,6 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
       throw Error('Custom Git worktree settings or filters require manual isolation.');
     const head = (await git(dir, ['rev-parse', '--verify', 'HEAD^{commit}'], signal)).trim();
     if (!oid.test(head)) throw Error('A committed HEAD is required.');
-    if (expectedBase !== undefined && head !== expectedBase)
-      throw Error('Git HEAD does not match the paired task revision.');
     return head;
   }
   function leadBase(id: string, existingWorker: boolean) {
@@ -344,36 +342,25 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
     )
       throw Object.assign(Error('Insufficient or unknown worktree space.'), { code: workspaceSpace });
   }
-  async function acquire(
-    id: string,
-    signal: AbortSignal,
-    fromLead?: string,
-    expectedBase?: string,
-  ): Promise<string> {
+  async function acquire(id: string, signal: AbortSignal, fromLead?: string): Promise<string> {
     signal.throwIfAborted();
     guard();
     const dir = location(id);
-    if (expectedBase !== undefined) {
-      if (typeof expectedBase !== 'string' || !oid.test(expectedBase))
-        throw Error('Invalid paired task revision.');
-      if (fromLead !== undefined) throw Error('A paired task cannot inherit a lead workspace.');
-    }
     if (fromLead !== undefined) {
       location(fromLead);
       if (fromLead === id) throw Error('Worker and lead workspace IDs must differ.');
     }
     const r = row(id);
     if (r) {
-      const head = registeredHead(id, expectedBase);
+      const head = registeredHead(id);
       if (!head)
         throw new WorkspaceUnusableError(
           'Workspace was removed, interrupted or replaced. Start a new thread.',
-          r.state === 'ready' && expectedBase === undefined ? 'registration' : undefined,
+          r.state === 'ready' ? 'registration' : undefined,
         );
-      if (expectedBase !== undefined) await verify(project, signal, expectedBase);
-      const commit = await verify(dir, signal, expectedBase);
+      const commit = await verify(dir, signal);
       if (!oid.test(head)) await verifyBranch(dir, head, commit, signal);
-      if (registeredHead(id, expectedBase) !== head)
+      if (registeredHead(id) !== head)
         throw new WorkspaceUnusableError(
           'Workspace registration changed. Start a new thread.',
           'registration',
@@ -384,12 +371,9 @@ export function openWorkspaces(root: string, project: string, space: Space = sta
       return dir;
     }
     if (fromLead !== undefined) await acquire(fromLead, signal);
-    const head = await verify(project, signal, expectedBase);
+    const head = await verify(project, signal);
     const base = fromLead === undefined ? head : leadBase(fromLead, false);
-    const extra = fromLead !== undefined || expectedBase !== undefined;
-    await tree(project, base, signal, extra ? reserve : undefined);
-    // The paired project's HEAD may have moved during the tree and volume checks.
-    if (expectedBase !== undefined) await verify(project, signal, expectedBase);
+    await tree(project, base, signal, fromLead !== undefined ? reserve : undefined);
     signal.throwIfAborted();
     guard();
     if (fromLead !== undefined && base !== leadBase(fromLead, false))

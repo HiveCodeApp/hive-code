@@ -193,17 +193,16 @@ try {
     app.setDraining(true);
     assert.deepEqual(app.threads()[0].messages.slice(0, before.length), before);
     let checkingAccounts = true;
-    let recovery = true;
+    let writerWait = true;
     let updating = true;
     await page.route('**/api/state', async (route) => {
       const response = await route.fetch();
       const snapshot = await response.json();
       // Keep dispatch paused on the host while exercising each startup
-      // state. The update hold takes precedence over the load countdown.
+      // state. The update hold takes precedence over the writer wait.
       if (!updating) delete snapshot.service.update;
-      if (recovery)
-        snapshot.threads[0].reason = 'recovering from pressure: 2 of 4 clear samples over 5s of 20s';
-      await route.fulfill({ json: { ...snapshot, checkingAccounts: !recovery && checkingAccounts } });
+      if (writerWait) snapshot.threads[0].reason = 'Waiting for the shared project writer';
+      await route.fulfill({ json: { ...snapshot, checkingAccounts: !writerWait && checkingAccounts } });
     });
     await page.context().addCookies([{ name: 'hive', value: app.createSession(), url: app.origin }]);
     // The continuation has no new prompt. Its controls belong in the same
@@ -211,15 +210,15 @@ try {
     await page.goto(app.origin + '#' + id);
     const notice = page.locator('.queue-status');
     await notice.getByText('Hive will start queued work after the update.').waitFor();
-    assert.ok(await notice.getByRole('button', { name: 'Start now' }).isDisabled());
-    assert.equal(await notice.getByRole('button', { name: 'Start anyway' }).count(), 0);
+    assert.equal(await notice.getByRole('button', { name: /Start/ }).count(), 0);
     updating = false;
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    await notice.getByText('Load is back to normal. Starting in about 15s.').waitFor();
+    await notice
+      .getByText('Another thread is editing the same folder. Hive will start when it finishes.')
+      .waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.getByText('Resuming after update', { exact: true }).count(), 1);
     assert.equal(await log.locator('.queued-message').count(), 1);
-    await notice.getByRole('button', { name: 'Start anyway' }).waitFor();
     await notice.getByRole('button', { name: 'Remove queued message' }).waitFor();
     await notice.getByRole('button', { name: /Queued task hardware/ }).click();
     await page.getByRole('button', { name: 'Close task hardware' }).click();
@@ -249,7 +248,7 @@ try {
       await shot('hive-resume-' + width, page);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
-    recovery = false;
+    writerWait = false;
     await page.goto('about:blank');
     await page.goto(app.origin + restoreThread(id, top));
     await notice.getByText('Checking saved accounts…').waitFor();

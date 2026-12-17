@@ -240,7 +240,7 @@ test('projects run side by side and keep their threads apart', async (t) => {
   assert.equal((await host.threads(alpha))[0].status, 'running');
 });
 
-test('the simultaneous turn limit covers every project and slots are shared fairly', async (t) => {
+test('turns in every open project start at once, past the old turn limit', async (t) => {
   const f = fixture();
   const host = await f.start(1);
   t.after(async () => {
@@ -250,27 +250,12 @@ test('the simultaneous turn limit covers every project and slots are shared fair
   const [alpha, beta] = f.ids;
   await host.call(undefined, 'host-projects', { kind: 'open', id: beta });
   await host.send(alpha, 'First');
-  await until(() => f.runs.length === 1);
-  const waiting = await host.send(beta, 'Second');
-  await until(async () => (await host.threads(beta)).find((x) => x.id === waiting.body)?.reason);
-  await wait(700);
-  assert.equal(f.runs.length, 1);
-  finish(f.runs[0]);
+  await host.send(beta, 'Second');
   await until(() => f.runs.length === 2);
-  assert.equal(f.runs[1].cwd, f.entries[1].project.cwd);
-
-  // With work queued in both, neither project can keep the only slot.
-  for (let i = 0; i < 4; i++) {
-    await host.send(alpha, 'Queued ' + i);
-    await host.send(beta, 'Queued ' + i);
-  }
-  for (let i = 1; i < 10; i++) {
-    const run = await until(() => f.runs[i]);
-    assert.equal(f.runs.length, i + 1);
-    if (i < 9) finish(run);
-  }
-  const mine = f.runs.slice(2, 8).filter((r) => r.cwd === f.entries[0].project.cwd).length;
-  assert.ok(mine >= 1 && mine <= 5, 'one project took ' + mine + ' of 6 slots');
+  assert.deepEqual(
+    f.runs.map((r) => r.cwd).sort(),
+    [f.entries[0].project.cwd, f.entries[1].project.cwd].sort(),
+  );
 });
 
 test('closing a project asks first, stops only its work and needs an open project', async (t) => {

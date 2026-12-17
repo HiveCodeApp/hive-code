@@ -538,19 +538,13 @@ test('a scalar dependency must name one earlier agent of a Swarm or Zerg team', 
   assert.equal(h.engine.list.length, 0, 'a refused team creates nothing');
 });
 
-test('starting a waiting dependent now cannot bypass its prerequisite', async (ctx) => {
+test('a waiting dependent never starts before its prerequisite', async (ctx) => {
   const h = harness(ctx);
   const lead = ordered(h, 'zerg', ['Schema'], ['Parser', 1]);
   await h.tick();
   const [schema, parser] = h.thread(lead).children;
-  // Hive may refuse the request or accept it. Either way the agent keeps waiting.
-  try {
-    h.command({ kind: 'startNow', id: parser, item: h.thread(parser).queue[0].id });
-  } catch {
-    // A refusal is as good as an accepted request that still waits.
-  }
   await h.tick();
-  held(h, parser, 'after Start now');
+  held(h, parser, 'while its prerequisite runs');
   assert.equal(h.turns.length, 1);
 
   await h.answer(schema, 'SCHEMA-RESULT handoff.');

@@ -197,9 +197,6 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
-  await page.getByLabel('Machine pool').click();
-  await page.getByRole('region', { name: 'Machines' }).getByText('0 agents').waitFor();
-  await page.keyboard.press('Escape');
   await page.evaluate(() => document.fonts.ready);
   await shot('hive-ui-desktop', page, true);
   assert.equal(await page.locator('.workspace > header').getByText('Connected', { exact: true }).count(), 0);
@@ -722,16 +719,10 @@ try {
   await page.getByRole('button', { name: 'New thread' }).click();
   await input.fill('Test the queue');
   await send.click();
-  const queueStatus = page.locator('.queue-status');
-  await queueStatus.getByText(/2 of 2 slots in use/).waitFor();
-  await page.locator('nav .chosen').getByText('Queued').waitFor();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await queueStatus.getByRole('button', { name: 'Start now' }).click();
-  await queueStatus.getByText('Queued with priority').waitFor();
-  assert.ok(await queueStatus.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  await shot('hive-queue-phone', page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await queueStatus.getByRole('button', { name: 'Check again' }).click();
+  // A sent turn starts at once, even with every old slot taken.
+  await page.locator('nav .chosen [aria-label="Working"]').waitFor();
+  assert.equal(await page.locator('.queue-status').count(), 0);
+  await stop.click();
   await page.getByRole('button', { name: /^Machine activity/ }).click();
   const sharing = dialog.getByLabel('Run threads together in the same folder');
   assert.ok(await sharing.isChecked());
@@ -740,13 +731,8 @@ try {
   assert.ok(!(await sharing.isChecked()));
   await sharing.click();
   await dialog.getByText(/Threads in the project folder can edit the same files/).waitFor();
-  await chooseOption(dialog.getByLabel('Simultaneous turns'), '8');
-  await dialog.getByText('Up to 8 simultaneous turns').waitFor();
   await shot('hive-concurrency', page);
   await page.keyboard.press('Escape');
-  await page.locator('nav .chosen [aria-label="Working"]').waitFor();
-  await stop.click();
-  await queueStatus.waitFor({ state: 'detached' });
   const topThread = page.locator('#working-threads .thread-row .thread-summary').first();
   await nav.getByText('/approval older').click();
   await page.getByText('Approve once').click();
@@ -798,21 +784,6 @@ try {
     email: 'studio@example.invalid',
   };
   const now = Date.now();
-  const caps = {
-    os: 'Ubuntu',
-    arch: 'x64',
-    logicalCores: 12,
-    memoryBytes: 32 * 1024 ** 3,
-    gpus: [{ name: 'Test GPU', vramBytes: 8 * 1024 ** 3 }],
-    encoders: ['h264_nvenc'],
-  };
-  const activity = {
-    cpuPercent: 54,
-    agents: 3,
-    memoryAvailable: 16 * 1024 ** 3,
-    diskTotal: 256 * 1024 ** 3,
-    diskAvailable: 113 * 1024 ** 3,
-  };
   const windows = [
     { label: '5h', usedPercent: 43, resetsAt: now + 8000000, updatedAt: now },
     { label: '7d', usedPercent: 67, resetsAt: now + 90000000, updatedAt: now },
@@ -890,10 +861,6 @@ try {
           : checkingAccounts
             ? [{ ...work, connected: false, verified: false }]
             : [],
-        machines: [
-          { id: 'render', name: 'Render PC', capabilities: caps, lastReportAt: Date.now(), activity },
-          { id: 'old', name: 'Laptop', capabilities: caps, lastReportAt: now - 120000, activity: null },
-        ],
         usage: [{ accountId: work.id, provider: 'codex', days, windows }],
         threads: [
           {
@@ -1618,18 +1585,6 @@ try {
   await chooseOption(owner.getByLabel('Usage account'), other.id);
   await owner.getByText(/No token activity/).waitFor();
   await owner.getByLabel('Close usage').click();
-  await owner.getByLabel('Machine pool').click();
-  await owner.getByText('3 agents', { exact: true }).waitFor();
-  await owner.getByText('No live data', { exact: true }).waitFor();
-  await shot('hive-pool', owner, true);
-  await owner.getByRole('button', { name: /Render PC/ }).click();
-  await owner.locator('dialog .adapter').filter({ hasText: 'Test GPU' }).waitFor();
-  await shot('hive-remote', owner);
-  assert.equal(
-    await owner.locator('dialog').evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter),
-    'blur(7px)',
-  );
-  await owner.keyboard.press('Escape');
   await choose.click();
   await owner.locator('.catalog').getByText('Astra 6.3', { exact: true }).waitFor();
   await shot('hive-models', owner, true);
@@ -1717,19 +1672,17 @@ try {
   );
   assert.deepEqual(await modelList.boundingBox(), position);
   await shot('hive-accounts', owner, true);
-  const symbols = [];
-  for (const [provider, label] of [
-    ['codex', 'ChatGPT'],
-    ['claude', 'Claude'],
-  ]) {
-    const icon = modelList.locator('.provider-icon.' + provider).first();
-    assert.equal(await icon.getAttribute('data-tip'), label);
-    assert.equal(await icon.evaluate((el) => getComputedStyle(el).backgroundImage), 'none');
-    const glyph = icon.locator('svg');
-    assert.ok(await glyph.isVisible());
-    symbols.push(await glyph.innerHTML());
-  }
-  assert.notEqual(symbols[0], symbols[1], 'Account types remain distinguishable without color');
+  const gptMark = await modelList
+    .locator('.provider-icon.codex')
+    .first()
+    .evaluate((el) => getComputedStyle(el, '::before').maskImage);
+  const claudeMark = await modelList
+    .locator('.provider-icon.claude')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundImage);
+  assert.match(gptMark, /data:image\/svg\+xml/);
+  assert.match(claudeMark, /data:image\/svg\+xml/);
+  assert.notEqual(gptMark, claudeMark);
   await owner.keyboard.press('Escape');
   await side.waitFor({ state: 'hidden' });
   await badge.waitFor();

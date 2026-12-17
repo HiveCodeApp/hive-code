@@ -417,60 +417,6 @@ test('scratch chats never receive the specialist', async (ctx) => {
   assert.ok(clean(JSON.stringify(h.engine.list)));
 });
 
-test('a paired task and its local follow-ups never receive the specialist', async (ctx) => {
-  const GiB = 1024 ** 3;
-  const host: ComputeHost = {
-    local: true,
-    id: 'local',
-    ageMs: 0,
-    agents: 0,
-    gpus: [],
-    cpuPercent: 8,
-    memoryAvailable: 12 * GiB,
-    memoryTotal: 16 * GiB,
-    diskAvailable: 80 * GiB,
-    diskTotal: 120 * GiB,
-    gpuBusy: false,
-    onBattery: null,
-  };
-  const h = store(ctx, { hardware: () => host, workspace: async (id) => join(tmpdir(), id) });
-  h.save(draft(0));
-  const task = {
-    provider: 'codex' as Provider,
-    prompt: 'Summarize the notes',
-    compute: 'cpu' as const,
-    revision: 'a'.repeat(40),
-  };
-
-  // The worker runs a peer's request: the sender's computer chose its content.
-  const worker = h.engine.beginHandoff('worker', randomUUID(), task).id;
-  await until(() => h.calls.length === 1, 'the worker run');
-  assert.ok(clean(h.calls[0].prompt));
-  assert.ok(h.calls[0].prompt.endsWith(task.prompt));
-  h.engine.finishHandoff(worker, 'Task finished.', true);
-  h.cmd({ kind: 'send', id: worker, mode: 'queue', prompt: 'Worker follow-up' });
-  await h.drain();
-
-  // The sender never dispatches locally, and its follow-up is not a new thread.
-  const sender = h.engine.beginHandoff('sender', randomUUID(), task).id;
-  h.engine.tick();
-  await sleep(20);
-  assert.equal(h.calls.length, 2);
-  h.engine.finishHandoff(sender, 'Task finished.', true, 'Summary from the other computer');
-  h.cmd({ kind: 'send', id: sender, mode: 'queue', prompt: 'Sender follow-up' });
-  await h.drain();
-
-  const followUps = h.prompts().slice(1);
-  assert.ok(followUps.every(clean));
-  assert.ok(followUps.every((text) => text.startsWith('[Hive task hardware]')));
-  assert.deepEqual(followUps.map((text) => text.split('\n').at(-1)).sort(), [
-    'Sender follow-up',
-    'Worker follow-up',
-  ]);
-  for (const id of [worker, sender]) assert.equal(h.thread(id).specialistVersion, undefined);
-  assert.ok(clean(JSON.stringify(h.engine.list)));
-});
-
 test('disabling, forgetting or editing before a queued first turn starts sends no specialist text', async (ctx) => {
   const h = store(ctx);
   h.save(draft(0));

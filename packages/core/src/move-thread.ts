@@ -57,8 +57,6 @@ export function moveBlocker(family: Thread[]): string | null {
       t.reviewBatch?.length
     )
       return 'Finish or stop this thread’s pending work and schedules before moving it.';
-    if (t.handoff || t.transferId || t.paired || t.pairedRound)
-      return 'Threads that worked with a paired machine stay in their project.';
     if (t.retired) return 'This workspace is retired. Start a new thread in the other project.';
     if (t.separateWorkers) return 'This team has its own worktrees in this project, so it can’t move.';
     const { skip: _, ...grants } = t.personal ?? {};

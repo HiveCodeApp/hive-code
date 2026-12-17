@@ -1,13 +1,11 @@
 import { checkCollapse } from './check-collapse.ts';
-import { chooseOption } from './dropdown.ts';
-// Real owner UI, settings persistence and pairing over loopback. No installed
-// interpreter, provider, physical accelerator or network broadcast is used.
+// Real owner UI and settings persistence over loopback. No installed
+// interpreter, provider or physical accelerator is used.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright';
-import { openDeviceLink } from '../apps/server/src/device-link.ts';
 import { serve } from '../apps/server/src/server.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 import type { Snapshot } from '../packages/contracts/src/index.ts';
@@ -18,13 +16,10 @@ const GiB = 1024 ** 3;
 const gpu = { name: 'NVIDIA GeForce RTX 4090', driver: null, vramBytes: 24 * GiB };
 let server: Awaited<ReturnType<typeof serve>> | undefined;
 let browser: Browser | undefined;
-let link: ReturnType<typeof openDeviceLink> | undefined;
 try {
   const accountRoot = join(root, 'data'),
-    cwd = join(root, 'project'),
-    worker = join(root, 'worker');
-  for (const folder of [accountRoot, cwd, worker, join(cwd, '.venv')]) mkdirSync(folder, { mode: 0o700 });
-  let packets = 0;
+    cwd = join(root, 'project');
+  for (const folder of [accountRoot, cwd, join(cwd, '.venv')]) mkdirSync(folder, { mode: 0o700 });
   let probes = 0;
   const stamp = 'a'.repeat(64);
   const app = await serve({
@@ -51,36 +46,14 @@ try {
     sampleGpu: async () => [
       { name: gpu.name, totalBytes: gpu.vramBytes, freeBytes: 20 * GiB, utilization: 0.15 },
     ],
-    desktopUse: () => ({ onBattery: false, idleSeconds: 40 }),
-    sampleUse: async () => ({
-      sampledAt: Date.now(),
-      onBattery: false,
-      batteryPercent: 82,
-      idleSeconds: null,
-    }),
+    desktopUse: () => ({ onBattery: false }),
+    sampleUse: async () => ({ sampledAt: Date.now(), onBattery: false, batteryPercent: 82 }),
     projectStampRuntime: () => stamp,
     checkProjectRuntime: async (_cwd, _cards, signal) => {
       probes++;
       if (probes === 2)
         await new Promise<void>((end) => signal.addEventListener('abort', () => end(), { once: true }));
       return { stamp, evidence: { checkedAt: Date.now(), cards: [{ backend: 'cuda', torch: true }] } };
-    },
-    wakeOptions: {
-      interfaces: () => ({ fake: [{ address: '192.168.1.2', family: 'IPv4', internal: false }] }),
-      createSocket: () => ({
-        on() {},
-        bind(_port, _address, done) {
-          done();
-        },
-        setBroadcast() {},
-        send(packet, port, _address, done) {
-          assert.equal(packet.length, 102);
-          assert.equal(port, 9);
-          packets++;
-          done(null);
-        },
-        close() {},
-      }),
     },
   });
   server = app;
@@ -91,20 +64,6 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.context().addCookies([{ name: 'hive', url: app.origin, value: app.createSession() }]);
   const state = async (): Promise<Snapshot> => (await page.request.get(app.origin + '/api/state')).json();
-  const pair = async (data: unknown) => {
-    const response = await page.request.post(app.origin + '/api/pairing', {
-      data,
-      headers: { origin: app.origin },
-    });
-    assert.equal(response.status(), 200);
-    return response.json();
-  };
-  link = openDeviceLink(worker);
-  const invitation = await pair({ kind: 'invite' });
-  const reply = link.request({ kind: 'join', code: invitation.code, name: 'Studio PC' });
-  const id = (await pair({ kind: 'submit', code: reply.code })).devices[0].id;
-  await pair({ kind: 'approve', id });
-  assert.equal((await state()).machines[0].name, 'Studio PC');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const screen = async (name: string) => {
     if (shots) await page.screenshot({ path: join(shots, name + '.png') });
@@ -125,24 +84,24 @@ try {
   await load.fill('72');
   await limits.getByRole('spinbutton', { name: 'Minimum free GPU memory' }).fill('2048');
   await limits.getByRole('spinbutton', { name: 'Battery floor' }).fill('30');
-  await limits.getByRole('spinbutton', { name: 'Worker idle time' }).fill('2');
-  const faster = limits.getByRole('group', { name: 'Prefer faster workers' });
-  await faster.getByRole('button', { name: 'Off' }).click();
+  assert.equal(await limits.getByRole('spinbutton', { name: 'Worker idle time' }).count(), 0);
+  assert.equal(await limits.getByRole('group', { name: 'Prefer faster workers' }).count(), 0);
   await button('Save limits').click();
   await limits.getByText('Limits saved', { exact: true }).last().waitFor();
   assert.deepEqual((await state()).hardware?.control?.limits, {
     maxGpuPercent: 72,
     minGpuFreeMiB: 2048,
     batteryFloor: 30,
-    workerIdleMinutes: 2,
-    preferFaster: false,
   });
-  await limits.getByText('Waiting for idle time', { exact: true }).last().waitFor();
   await screen('limits');
   await button('Use defaults').click();
   await button('Save limits').click();
-  await faster.getByRole('button', { name: 'On', pressed: true }).waitFor();
-  assert.equal((await state()).hardware?.control?.limits.preferFaster, true);
+  await limits.getByText('Limits saved', { exact: true }).last().waitFor();
+  assert.deepEqual((await state()).hardware?.control?.limits, {
+    maxGpuPercent: 90,
+    minGpuFreeMiB: 256,
+    batteryFloor: 0,
+  });
   await search.fill('project venv');
   await button('Check project PyTorch').click();
   assert.equal(probes, 0);
@@ -174,38 +133,14 @@ try {
     .last()
     .waitFor();
   assert.equal(probes, 2);
-  await search.fill('wake');
-  const address = page.getByLabel('MAC address for Studio PC');
-  await button('Set up wake for Studio PC').click();
-  await address.fill('02:11:22:33:44:55');
-  await screen('wake-open');
-  await button('Save address').click();
-  await button('Wake Studio PC').waitFor();
-  assert.equal(packets, 0);
-  const snapshot = await state();
-  assert.deepEqual(snapshot.wakeConfigured, [id]);
-  assert.ok(!JSON.stringify(snapshot).includes('021122334455'));
-  await button('Wake Studio PC').click();
-  await page
-    .getByText(/Wake packet sent/)
-    .last()
-    .waitFor();
-  assert.equal(packets, 1);
-  await button('Edit wake settings for Studio PC').click();
-  assert.equal(await address.inputValue(), '');
-  await button('Forget address').click();
-  await button('Set up wake for Studio PC').waitFor();
-  assert.deepEqual((await state()).wakeConfigured, []);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
   for (const [term, name] of [
     ['limits battery', 'limits-small'],
     ['project venv', 'project-small'],
-    ['wake', 'wake-small'],
   ]) {
     await search.fill(term);
     if (name === 'project-small') await button('Check project PyTorch').click();
-    if (name === 'wake-small') await button('Set up wake for Studio PC').click();
     await screen(name);
     assert.ok(
       await page.locator('.settings-content').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -213,139 +148,34 @@ try {
     );
   }
   await page.setViewportSize({ width: 1300, height: 896 });
-  await button('Close settings').click();
-  // Two identically named computers, then a revocation from another owner
-  // window. The surviving computer must not silently receive the offer.
-  const folder = join(root, 'sync');
-  const other = join(root, 'other');
-  for (const dir of [folder, other]) mkdirSync(dir, { mode: 0o700 });
-  const extra = openDeviceLink(other);
-  try {
-    await pair({ kind: 'sync', folder });
-    const next = await pair({ kind: 'invite' });
-    const request = extra.request({ kind: 'join', code: next.code, name: 'Studio PC' });
-    await pair({ kind: 'submit', code: request.code });
-    await pair({ kind: 'approve', id: extra.deviceId });
-    const targets = (await state()).machines;
-    const label = targets.find((m) => m.id === extra.deviceId)!.name;
-    assert.match(label, /^[\da-f]{4}-[\da-f]{4} · Studio PC$/);
-    await openSettings();
-    await page.getByRole('dialog', { name: 'Settings' }).getByText('This computer', { exact: true }).click();
-    await page.getByText('Paired tasks', { exact: true }).click();
-    const picker = page.getByLabel('Accept from', { exact: true });
-    await chooseOption(picker, extra.deviceId);
-    assert.ok((await picker.innerText()).includes(label));
-    assert.ok(await button('Allow one task').isEnabled());
-    await pair({ kind: 'revoke', id: extra.deviceId });
-    await picker.getByText('Choose a computer', { exact: true }).waitFor();
-    assert.ok(await button('Allow one task').isDisabled());
-    await chooseOption(picker, id);
-    assert.ok(await button('Allow one task').isEnabled());
-    await button('Close machine panel').click();
-    if (await button('Close settings').isVisible()) await button('Close settings').click();
-  } finally {
-    extra.close();
+  // Machine pairing through a sync folder is gone. Settings → Machines keeps local controls only.
+  await search.fill('');
+  for (const title of ['Paired task recovery', 'Automatic routing', 'Machine pairing']) {
+    assert.equal(await page.getByRole('heading', { name: title }).count(), 0, title);
+    assert.equal(await page.getByText(title, { exact: true }).count(), 0, title);
   }
-  // Inject only the display's historical observations. Delivery and admission
-  // have separate two-engine coverage in task-placement-service.test.ts.
-  const deviceId = 'A'.repeat(43);
-  let routeState: 'available' | 'busy' | 'uncertain' = 'available';
-  await page.route('**/api/state', async (route) => {
-    const response = await route.fetch();
-    const view = await response.json();
-    const now = view.render.now;
-    const job = 'demo:build:cpu:any:plain';
-    view.handoff = {
-      deviceId,
-      state:
-        routeState === 'busy'
-          ? { role: 'worker', run: 'offer', phase: 'waiting', peer: id, message: 'Waiting for the sender' }
-          : null,
-      ...(routeState === 'uncertain' && { uncertain: [{ worker: id, transfer: 'prior', createdAt: now }] }),
-      placement: {
-        allowed: [id],
-        costs: { [id]: { samples: 5, overheadMs: 900, successRate: 1 } },
-        durations: {
-          local: { [job]: { samples: 4, lowMs: 61000, medianMs: 65000, highMs: 71000 } },
-          [id]: { [job]: { samples: 4, lowMs: 12000, medianMs: 15800, highMs: 19000 } },
-        },
-      },
-    };
-    Object.assign(view.machines[0], {
-      lastReportAt: now,
-      capabilities: {
-        os: 'Windows',
-        arch: 'x64',
-        logicalCores: 12,
-        memoryBytes: 32 * GiB,
-        gpus: [],
-        encoders: [],
-      },
-      activity: {
-        agents: 0,
-        cpuPercent: 15,
-        memoryAvailable: 16 * GiB,
-        diskAvailable: 300 * GiB,
-        diskTotal: 512 * GiB,
-        onBattery: false,
-        taskGrant: {
-          forDevice: deviceId,
-          measuredRouting: true,
-          provider: 'demo',
-          code: 'abcdef123456',
-          expiresAt: now + 60000,
-        },
-      },
-    });
-    await route.fulfill({ response, json: view });
-  });
-  await page.reload();
-  const draft = page.getByLabel('Message', { exact: true });
-  await button('Try the local demo').or(draft).first().waitFor();
-  if (await button('Try the local demo').isVisible()) await button('Try the local demo').click();
-  await draft.fill('Build the app');
-  await button('Keep here').waitFor();
+  await page.getByRole('dialog', { name: 'Settings' }).getByText('This computer', { exact: true }).click();
   await page
-    .getByText(/Faster on CPU/)
-    .last()
+    .getByText(/logical processors/)
+    .first()
     .waitFor();
-  await screen('route');
+  assert.equal(await page.getByText('Paired tasks', { exact: true }).count(), 0);
+  assert.equal(await button('Video trial').count(), 0);
+  await button('Close machine panel').click();
+  if (await button('Close settings').isVisible()) await button('Close settings').click();
+  const draft = page.getByLabel('Message', { exact: true });
+  await draft.fill('Build the app');
+  assert.equal(await button('Keep here').count(), 0);
   await button('Task hardware · CPU').click();
   const dialog = page.getByRole('dialog', { name: 'Task hardware' });
-  await dialog
-    .getByText(/consistently finished/)
-    .last()
-    .waitFor();
-  await dialog
-    .getByText(/15.8 s median/)
-    .last()
-    .waitFor();
-  await screen('route-details');
-  await dialog.getByText(/Share the prompt, Git revision and hardware choice/).waitFor();
-  const sendTo = button('Send to Studio PC');
-  await sendTo.waitFor();
-  routeState = 'busy';
-  await dialog
-    .getByText(/until the current handoff finishes/)
-    .last()
-    .waitFor();
-  assert.ok(await sendTo.isHidden());
-  routeState = 'uncertain';
-  await dialog.getByText(/Review the previous task/).waitFor();
-  assert.ok(await sendTo.isHidden());
-  routeState = 'available';
-  await sendTo.waitFor();
+  await dialog.getByText('This computer', { exact: true }).waitFor();
+  assert.equal(await dialog.getByText(/Send to/).count(), 0);
   await button('Close task hardware').click();
-  await button('Keep here').click();
-  assert.ok(await button('Keep here').isHidden());
   assert.equal(await draft.inputValue(), 'Build the app');
   assert.deepEqual(errors, []);
-  console.log(
-    'Machine settings passed · consent, motion, limits, simulated wake, revocation, busy and uncertain workers, faster placement and keep here',
-  );
+  console.log('Machine settings passed · consent, motion, limits, local machine activity and task hardware');
 } finally {
   await browser?.close();
   await server?.close();
-  link?.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 }

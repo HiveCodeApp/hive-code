@@ -107,7 +107,6 @@ function summary(t: Thread): PhoneThread {
     updated: t.updated,
     title: label(t.title, 'Untitled thread'),
     model: t.reportedModel || t.model,
-    pairedAgent: !!t.pairedRound || undefined,
     chatMode: t.chatMode ?? (t.peer ? 'review' : undefined),
     agents: t.reviewBatch?.length ?? t.reviewers?.length ?? (t.peer ? 1 : undefined),
     queued: t.queue.length,
@@ -376,7 +375,6 @@ export function openPhones(opts: Options) {
       t.isolated,
       t.scratch,
       t.separateWorkers,
-      t.handoff,
       t.personal?.profile?.id,
       t.personal?.profile?.revision,
       restrictedAccess(t.personal),
@@ -384,7 +382,7 @@ export function openPhones(opts: Options) {
     );
     const destination = [config, attempt(t), t.active?.permission, waiting(t)];
     // Keep text input out of the private key flow. Only the computer can answer it.
-    const writable = !!lead && !t.secretRequest && !t.pairedRound && !t.handoff && (!t.parent || !!t.active);
+    const writable = !!lead && !t.secretRequest && (!t.parent || !!t.active);
     const canQueue =
       writable &&
       reviewers.every(Boolean) &&
@@ -394,7 +392,6 @@ export function openPhones(opts: Options) {
       t.active ||
       t.schedule ||
       t.queue.length ||
-      (t.handoff && t.status === 'running') ||
       t.status === 'waiting' ||
       t.status === 'sleeping'
     );
@@ -499,14 +496,7 @@ export function openPhones(opts: Options) {
             schedule: !!t.schedule,
             permission: t.active?.permission ?? (restrictedAccess(t.personal) ? 'ask' : permission),
             restricted: restrictedAccess(t.personal),
-            workspace:
-              t.handoff === 'sender' || t.pairedRound
-                ? 'peer'
-                : t.isolated
-                  ? 'isolated'
-                  : t.scratch
-                    ? 'scratch'
-                    : 'project',
+            workspace: t.isolated ? 'isolated' : t.scratch ? 'scratch' : 'project',
           }
         : undefined,
     };
@@ -589,7 +579,7 @@ export function openPhones(opts: Options) {
       const { t: thread, place } = find(action.id);
       if (action.project !== (everything ? place.id : undefined)) refuse(409);
       const view = place.view(thread);
-      if (!view || thread.scratch || thread.pairedRound || thread.handoff === 'sender') refuse(404);
+      if (!view || thread.scratch) refuse(404);
       reading = true;
       try {
         const result = await changes(view.path, action.file, view.base).catch(() => refuse(404));

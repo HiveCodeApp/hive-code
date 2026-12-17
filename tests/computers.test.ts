@@ -13,7 +13,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -28,7 +27,7 @@ import { serve } from '../apps/server/src/server.ts';
 import { computerRequest, type ComputerPhase } from '../packages/contracts/src/computers.ts';
 import { syntheticSample } from '../packages/worker/src/host.ts';
 
-const tsx = createRequire(import.meta.url).resolve('tsx');
+const tsx = import.meta.resolve('tsx');
 async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
   for (const end = Date.now() + 20000; Date.now() < end; await wait(25)) {
     const value = await read();
@@ -38,7 +37,11 @@ async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
 }
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'hive-computers-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cleanup: (() => Promise<void> | void)[] = [];
+  t.after(async () => {
+    for (const close of cleanup.reverse()) await close();
+    rmSync(root, { recursive: true, force: true });
+  });
   const control = join(root, 'control.json');
   let state: Record<string, unknown> = { key: randomBytes(32).toString('base64') };
   const set = (change: Record<string, unknown>) =>
@@ -48,7 +51,7 @@ function fixture(t: TestContext) {
     program: process.execPath,
     args: ['--import', tsx, join(import.meta.dirname, 'fake-ssh.ts'), control],
   };
-  return { root, set, launch };
+  return { root, set, launch, cleanup };
 }
 /** A real Hive service standing in for the one on the server. */
 async function server(root: string, port = 0, sameAccess?: string) {
@@ -144,7 +147,7 @@ test('a terminal may ask for a passphrase but keeps the confirmed key', () => {
   for (const [i, arg] of args.entries()) if (arg === '-o') assert.match(args[i + 1], /^\w+=/);
 });
 
-async function open(t: TestContext, f: ReturnType<typeof fixture>, more: Partial<ComputersOptions> = {}) {
+async function open(f: ReturnType<typeof fixture>, more: Partial<ComputersOptions> = {}) {
   const root = join(f.root, 'pc');
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const session = randomBytes(32).toString('hex');
@@ -161,7 +164,7 @@ async function open(t: TestContext, f: ReturnType<typeof fixture>, more: Partial
     pauses: [50, 200],
     ...more,
   });
-  t.after(() => links.close());
+  f.cleanup.push(() => links.close());
   const add = async () => {
     const check = await links.act({ kind: 'check', address: 'user@server' });
     assert.ok(check.ok && check.fingerprint);
@@ -192,10 +195,10 @@ async function open(t: TestContext, f: ReturnType<typeof fixture>, more: Partial
 test('a page reaches the server through the gateway and reconnects after a break and a restart', async (t) => {
   const f = fixture(t);
   let host = await server(f.root);
-  t.after(() => host.stop());
+  f.cleanup.push(() => host.stop());
   const { port, access } = host;
   const inspect = async (): Promise<Inspection> => ({ kind: 'ready', port, access, managed: false });
-  const { links, add, phase, call, root } = await open(t, f, { inspect });
+  const { links, add, phase, call, root } = await open(f, { inspect });
   const id = await add();
   await phase('connected');
   assert.equal(links.list().preferred, id);
@@ -259,11 +262,11 @@ test('a page reaches the server through the gateway and reconnects after a break
 test('a different Hive home cannot receive a replay or reconnect as a saved computer', async (t) => {
   const f = fixture(t);
   let host = await server(f.root);
-  t.after(() => host.stop());
+  f.cleanup.push(() => host.stop());
   const { port, access } = host;
   const original = host.app.info!.host;
   const synced: string[] = [];
-  const { links, add, phase, call, root } = await open(t, f, {
+  const { links, add, phase, call, root } = await open(f, {
     inspect: async () => ({ kind: 'ready', port, access, managed: false }),
     connected: (_id, host) => {
       synced.push(host);
@@ -300,19 +303,19 @@ test('a different Hive home cannot receive a replay or reconnect as a saved comp
 test('a saved computer connects by itself the next time, at the same address', async (t) => {
   const f = fixture(t);
   const host = await server(f.root);
-  t.after(() => host.stop());
+  f.cleanup.push(() => host.stop());
   const inspect = async (): Promise<Inspection> => ({
     kind: 'ready',
     port: host.port,
     access: host.access,
     managed: false,
   });
-  const first = await open(t, f, { inspect });
+  const first = await open(f, { inspect });
   const id = await first.add();
   await first.phase('connected');
   const origin = first.links.origin(id);
   await first.links.close();
-  const second = await open(t, f, { inspect });
+  const second = await open(f, { inspect });
   await second.phase('connected');
   assert.equal(second.links.origin(id), origin);
   assert.equal(second.links.owner(origin!), id);
@@ -322,7 +325,7 @@ test('a saved computer connects by itself the next time, at the same address', a
 test('failed computer saves never start sync or change a saved preference, name or connection', async (t) => {
   const f = fixture(t);
   let inspected = 0;
-  const { links, phase, root } = await open(t, f, {
+  const { links, phase, root } = await open(f, {
     inspect: async () => {
       inspected++;
       return { kind: 'setup', detail: 'Not installed', installable: true };
@@ -381,7 +384,7 @@ test('an unreadable or newer computer list stays untouched while the PC works lo
   mkdirSync(root);
   for (const contents of ['{', JSON.stringify({ version: 100, computers: [] })]) {
     writeFileSync(file, contents);
-    const { links } = await open(t, f);
+    const { links } = await open(f);
     assert.deepEqual(
       links.list().computers.map((item) => item.id),
       ['local'],
@@ -394,7 +397,7 @@ test('an unreadable or newer computer list stays untouched while the PC works lo
 });
 
 test('an unconfirmed fingerprint adds nothing', async (t) => {
-  const { links } = await open(t, fixture(t));
+  const { links } = await open(fixture(t));
   const fingerprint = 'SHA256:' + 'A'.repeat(43);
   const add = { kind: 'add', address: 'user@server', name: 'Studio', fingerprint } as const;
   assert.equal((await links.act(add)).ok, false);
@@ -406,10 +409,10 @@ test('an unconfirmed fingerprint adds nothing', async (t) => {
 test('an older managed server updates itself once and a newer one asks for an app update', async (t) => {
   const f = fixture(t);
   const host = await server(f.root);
-  t.after(() => host.stop());
+  f.cleanup.push(() => host.stop());
   let installs = 0;
   const ready: Inspection = { kind: 'ready', port: host.port, access: host.access, managed: true };
-  const older = await open(t, f, {
+  const older = await open(f, {
     own: { api: 'next', build: 5 },
     inspect: async () => ready,
     install: async (_remote, progress) => {
@@ -422,7 +425,7 @@ test('an older managed server updates itself once and a newer one asks for an ap
   assert.equal(installs, 1);
   assert.match(asked.detail!, /older than this app/);
   await older.links.close();
-  const newer = await open(t, f, { own: { api: 'old', build: -1 }, inspect: async () => ready });
+  const newer = await open(f, { own: { api: 'old', build: -1 }, inspect: async () => ready });
   assert.match((await newer.phase('outdated')).detail!, /Update this app/);
 });
 
@@ -431,8 +434,8 @@ test('installing is offered when Hive is missing, and a failure is explained', a
   let ready: Inspection | undefined;
   let broken = true;
   const host = await server(f.root);
-  t.after(() => host.stop());
-  const { links, add, phase } = await open(t, f, {
+  f.cleanup.push(() => host.stop());
+  const { links, add, phase } = await open(f, {
     inspect: async () => ready ?? { kind: 'setup', detail: 'Hive isn’t installed there.', installable: true },
     install: async (remote, progress) => {
       progress('Sending Hive to the server.');
@@ -453,10 +456,10 @@ test('installing is offered when Hive is missing, and a failure is explained', a
 test('nothing is sent to the port of a tunnel that ended, whoever listens there', async (t) => {
   const f = fixture(t);
   const host = await server(f.root);
-  t.after(() => host.stop());
+  f.cleanup.push(() => host.stop());
   const { port, access } = host;
   let first: { upstream: Upstream; ended: AbortSignal } | undefined;
-  const { add, phase } = await open(t, f, {
+  const { add, phase } = await open(f, {
     inspect: async () => ({ kind: 'ready', port, access, managed: false }),
     connected: (_id, _host, upstream, ended) => void (first ??= { upstream, ended }),
   });

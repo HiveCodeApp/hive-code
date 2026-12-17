@@ -1,6 +1,18 @@
 import { z } from 'zod';
 import { computerId } from './computers.ts';
 
+/**
+ * What the new computer tells the agent when the chat arrives. Its provider session
+ * stays behind, so without this the first turn there starts cold.
+ */
+export const moveHandoff = z.strictObject({
+  /** The owner's own words for the next computer. */
+  note: z.string().trim().max(4000).optional(),
+  /** Start a turn there at once, also when nothing was queued. */
+  start: z.boolean(),
+});
+export type MoveHandoff = z.infer<typeof moveHandoff>;
+
 // A chat on its way to another computer. The desktop carries it, so a page only
 // asks for the move and shows what `Computers.moves` says.
 
@@ -20,6 +32,8 @@ export const moveRequest = z.strictObject({
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
+  /** Brief the agent on the new computer. Without it the chat arrives as it was. */
+  handoff: moveHandoff.optional(),
 });
 /** Removes a failed move from the list. The chat stays where it is. */
 export const forgetMoveRequest = z.strictObject({ kind: z.literal('forget-move'), thread: z.uuid() });

@@ -83,9 +83,7 @@ export function workspaceService(
   }
   const previews = new Map<string, { id: string; revision: number; until: number }>();
   function members(id: string) {
-    return engine.list.filter(
-      (t) => t.id === id || (t.parent === id && !t.separateWorkers && !t.pairedRound),
-    );
+    return engine.list.filter((t) => t.id === id || (t.parent === id && !t.separateWorkers));
   }
   function inactiveSince(id: string) {
     return Math.max(0, ...members(id).map((t) => t.updated));
@@ -284,11 +282,11 @@ export function workspaceService(
         return null;
       });
     },
-    acquire(id: string, signal: AbortSignal, fromLead?: string, expectedBase?: string) {
+    acquire(id: string, signal: AbortSignal, fromLead?: string) {
       return enqueue(async () => {
         signal.throwIfAborted();
         if (!book || closed) throw Error('Isolation unavailable');
-        return book.acquire(id, signal, fromLead, expectedBase);
+        return book.acquire(id, signal, fromLead);
       });
     },
     /** A worktree for a chat from another computer. Undefined where this project can't have one. */
@@ -355,7 +353,6 @@ export function workspaceService(
         }
         const updated = new Map<string, number>();
         for (const thread of engine.list) {
-          if (thread.pairedRound) continue;
           const id = thread.parent && !thread.separateWorkers ? thread.parent : thread.id;
           updated.set(id, Math.max(updated.get(id) ?? 0, thread.updated));
         }

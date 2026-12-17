@@ -178,7 +178,7 @@
 .settings-item :is(.settings-link, .link-toggle, .machine-list button):hover {
   background: var(--inset);
 }
-.settings-item:has(> :is(.settings-link, .machine-list, .device-link)) {
+.settings-item:has(> :is(.settings-link, .machine-list)) {
   padding: 8px;
 }
 .settings-item .link-body {
@@ -361,19 +361,6 @@
     height: 0;
     opacity: 0;
   }
-}
-
-.heavy-tasks .segments button {
-  min-width: 30px;
-  min-height: 30px;
-  justify-content: center;
-  padding: 6px;
-}
-.heavy-tasks output {
-  min-width: 2ch;
-  text-align: center;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 
 .color-mode .segments,

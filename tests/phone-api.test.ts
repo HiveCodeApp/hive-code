@@ -462,7 +462,7 @@ test('a phone sees that a key is wanted, and can only stop the chat', async (t) 
   assert.equal(after.threads[0].question, false);
 });
 
-test('a Control phone can start one bounded Swarm on this host and stop its waiting and active agents', async (t) => {
+test('a Control phone can start one bounded Swarm on this host and stop its active agents', async (t) => {
   const f = await fixture(t);
   const phone = await f.pair('control');
   const watch = await f.pair('watch');
@@ -496,8 +496,7 @@ test('a Control phone can start one bounded Swarm on this host and stop its wait
   assert.deepEqual(await ok(f.invoke(phone, create)), receipt);
   await refused(f.invoke(phone, { ...create, command: solo }), 409);
 
-  // This host has one execution slot. The second agent must wait for it even
-  // when both agents can work independently.
+  // Both agents start at once, even past the host's old turn limit.
   const deadline = performance.now() + 10000;
   let current = await f.state(phone, id);
   while (!current.threads.some((th) => th.parent === id && th.question) && performance.now() < deadline) {
@@ -509,7 +508,7 @@ test('a Control phone can start one bounded Swarm on this host and stop its wait
   assert.equal(current.detail?.agents, 2);
   assert.equal(current.detail?.status, 'waiting');
   const children = current.threads.filter((th) => th.parent === id);
-  assert.deepEqual(children.map((th) => th.status).sort(), ['approval', 'queued']);
+  assert.deepEqual(children.map((th) => th.status).sort(), ['approval', 'approval']);
   assert.ok(children.every((th) => th.provider === 'demo'));
   const active = children.find((th) => th.question)!;
   const { approval, detail } = await f.approval(phone, active.id);

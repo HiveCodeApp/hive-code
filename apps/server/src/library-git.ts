@@ -28,6 +28,8 @@ type Options = {
 // Settings a repository or its owner can have that would run a program, change
 // what is stored or write somewhere else.
 const settings = [
+  // A private copy nests the project, host and thread IDs under the user's home.
+  ['core.longpaths', 'true'],
   ['core.fsmonitor', 'false'],
   ['core.untrackedCache', 'false'],
   ['core.splitIndex', 'false'],

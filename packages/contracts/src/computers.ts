@@ -3,7 +3,6 @@ import { hostProjectId } from './host-projects.ts';
 
 // The desktop app can work on this PC or on another computer running Hive,
 // such as an always-on server. It reaches the other one over the owner's own SSH.
-// These are not the paired computers of `device-link.ts`, which take single tasks.
 
 /** This PC. Another computer has an ID the desktop made when it was added. */
 export const thisComputer = 'local';
