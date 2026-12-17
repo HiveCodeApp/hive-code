@@ -113,7 +113,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   searchFolders: (query) => ipcRenderer.invoke('hive:search-folders', query),
   suggestProject: (query, account) => ipcRenderer.invoke('hive:suggest-project', query, account),
   cancelSuggestion: () => ipcRenderer.send('hive:cancel-suggestion'),
-  openProject: (request) => ipcRenderer.invoke('hive:open-project', request),
+  openProject: (request, moveChat) => ipcRenderer.invoke('hive:open-project', request, moveChat),
   projectThreads: () => ipcRenderer.invoke('hive:project-threads'),
   moveThread: (thread, project) => ipcRenderer.invoke('hive:move-thread', thread, project),
   onOpenProject: (listener) => {

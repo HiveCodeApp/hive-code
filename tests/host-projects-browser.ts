@@ -124,7 +124,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   assert.ok(await button('notes on Tower').isDisabled());
   await page.getByText('Only on Tower').waitFor();
   // Scratch has its own button below the list, as in the desktop picker.
-  await button('Start in scratch').waitFor();
+  await button('General chat (no project)').waitFor();
   assert.equal(await page.locator('.host-row b').getByText('Scratch', { exact: true }).count(), 0);
   await shot(page, 'projects');
   waiting = 3;
@@ -155,6 +155,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.waitForURL(origin + '/?project=' + studio + '#' + thread);
   await button('Projects').waitFor();
   await page.locator('.thread-tools').getByRole('button', { name: 'New thread' }).click();
+  await button('General chat (no project)').waitFor();
+  await page.locator('.host-row b').getByText('Studio').click();
+  await field.waitFor({ state: 'detached' });
   assert.equal(new URL(page.url()).searchParams.get('project'), studio);
   assert.ok(paths.includes('/api/p/' + atlas + '/events') && paths.includes('/api/p/' + studio + '/state'));
   assert.deepEqual(

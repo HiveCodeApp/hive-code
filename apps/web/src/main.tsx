@@ -350,6 +350,7 @@ function Intro({
   choose,
   suggestionsDisabled,
   demo,
+  scratch,
   project,
   switchProject,
   dictating,
@@ -357,6 +358,7 @@ function Intro({
   choose: (s: string) => void;
   suggestionsDisabled: boolean;
   demo: boolean;
+  scratch: boolean;
   project: string;
   switchProject?: () => void;
   dictating: boolean;
@@ -367,19 +369,29 @@ function Intro({
         [Clock3, 'Simulate a limit', '/quota'],
         [Zap, 'See a streamed reply', 'Hello Hive'],
       ] as const)
-    : ([
-        [
-          Search,
-          'Explore code',
-          'Explain the structure of this project and where to start. Do not edit anything.',
-        ],
-        [
-          GitBranch,
-          'Review changes',
-          'Review current changes for correctness and testing gaps. Do not make edits.',
-        ],
-        [FileCode2, 'Plan a feature', 'Help me make a plan for '],
-      ] as const);
+    : scratch
+      ? ([
+          [Search, 'Explain a topic', 'Help me understand '],
+          [Zap, 'Brainstorm ideas', 'Brainstorm ideas for '],
+          [
+            FileCode2,
+            'Plan a project',
+            'Help me plan a new project. Ask questions first and wait before creating files. My idea is ',
+          ],
+        ] as const)
+      : ([
+          [
+            Search,
+            'Explore code',
+            'Explain the structure of this project and where to start. Do not edit anything.',
+          ],
+          [
+            GitBranch,
+            'Review changes',
+            'Review current changes for correctness and testing gaps. Do not make edits.',
+          ],
+          [FileCode2, 'Plan a feature', 'Help me make a plan for '],
+        ] as const);
   return (
     <section className="intro">
       <div className="flight">
@@ -396,22 +408,26 @@ function Intro({
         </svg>
         <Mark hero />
       </div>
-      <h1 aria-label={`What are we building in ${project}?`}>
-        What are we building in{' '}
-        {switchProject ? (
-          <button
-            disabled={dictating}
-            data-tip={dictating ? 'Finish dictation before switching projects' : 'Switch project'}
-            aria-haspopup="dialog"
-            onClick={switchProject}
-          >
-            {project}
-          </button>
-        ) : (
-          <span>{project}</span>
-        )}
-        ?
-      </h1>
+      {scratch ? (
+        <h1>What would you like to ask or plan?</h1>
+      ) : (
+        <h1 aria-label={`What are we building in ${project}?`}>
+          What are we building in{' '}
+          {switchProject ? (
+            <button
+              disabled={dictating}
+              data-tip={dictating ? 'Finish dictation before switching projects' : 'Switch project'}
+              aria-haspopup="dialog"
+              onClick={switchProject}
+            >
+              {project}
+            </button>
+          ) : (
+            <span>{project}</span>
+          )}
+          ?
+        </h1>
+      )}
       <div className="suggestions">
         {ideas.map(([Icon, label, value]) => (
           <button key={label} disabled={suggestionsDisabled} onClick={() => choose(value)}>
@@ -645,7 +661,7 @@ function App() {
   /** A row whose chat is opening on another computer. */
   const [opening, setOpening] = useState<string>();
   const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
-  const canSwitch = !!projectDesktop || !!sidebar.host;
+  const canSwitch = !!projectDesktop?.projects || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
@@ -1744,6 +1760,13 @@ function App() {
   if (!state) return loading;
   const accounts = state.accounts.filter((a) => a.connected && !a.mismatch && !a.unconfirmed);
   const newThread = () => {
+    if (canSwitch) {
+      if (pickerReady) showProjects('projects');
+      return;
+    }
+    startHere();
+  };
+  const startHere = () => {
     // Returning to an unsent draft should preserve its account, manual model,
     // and an explicit choice to ignore model suggestions.
     if (
@@ -1783,7 +1806,7 @@ function App() {
             });
             setDrafts((d) => ({ ...d, '': d[selected], [selected]: '' }));
             setKeepHere(true);
-            newThread();
+            startHere();
           }}
         >
           Move unsent draft to new thread
@@ -2590,7 +2613,7 @@ function App() {
           computers={computers}
           refresh={sidebar.refresh}
           close={() => showProjects(undefined)}
-          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          startHere={projectsOpen === 'projects' ? startHere : undefined}
           confirmSwitch={confirmPageChange}
         />
       )}
@@ -2600,7 +2623,18 @@ function App() {
           computers={computers}
           accounts={accounts}
           selected={chosen?.id}
-          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          startHere={projectsOpen === 'projects' ? startHere : undefined}
+          chat={
+            projectsOpen === 'open' && state.scratchWorkspace && t && !t.parent && !t.retired
+              ? {
+                  id: t.id,
+                  blocker:
+                    activeThread || t.schedule || t.queue.length
+                      ? 'Finish or stop pending work and schedules before moving this chat.'
+                      : moveBlocker(t.id),
+                }
+              : undefined
+          }
           confirmSwitch={confirmProject}
           close={() => showProjects(undefined)}
         />
@@ -2637,6 +2671,8 @@ function App() {
           )}
           <button
             aria-label="New thread"
+            aria-haspopup={canSwitch ? 'dialog' : undefined}
+            disabled={canSwitch && !pickerReady}
             aria-keyshortcuts={ariaShortcut(shortcuts.newThread)}
             data-tip={shortcutTip('New thread', shortcuts.newThread)}
             onClick={newThread}
@@ -3221,6 +3257,7 @@ function App() {
             {!t ? (
               <Intro
                 demo={provider === 'demo'}
+                scratch={!!state.scratchWorkspace}
                 project={projectLabel}
                 switchProject={canSwitch ? () => showProjects('open') : undefined}
                 dictating={dictating}

@@ -246,7 +246,7 @@ export function HostPicker({
             onClick={() => run({ kind: 'open', id: scratchProject })}
           >
             <MessageSquare size={15} />
-            {startHere ? 'Start in scratch' : 'Return to scratch'}
+            {startHere ? 'General chat (no project)' : 'Return to scratch'}
             {(scratch.working > 0 || scratch.waiting > 0) && (
               <small data-waiting={!!scratch.waiting}>
                 {scratch.working} working · {scratch.waiting} waiting

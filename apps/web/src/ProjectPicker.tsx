@@ -35,6 +35,7 @@ export function ProjectPicker({
   accounts,
   selected,
   startHere,
+  chat,
   confirmSwitch,
   close,
 }: {
@@ -43,6 +44,7 @@ export function ProjectPicker({
   accounts: Account[];
   selected?: string;
   startHere?: () => void;
+  chat?: { id: string; blocker?: string };
   confirmSwitch(): boolean;
   close(): void;
 }) {
@@ -144,7 +146,7 @@ export function ProjectPicker({
       active = false;
     };
   }, [desktop, accountId, revision]);
-  async function open(request: ProjectRequest) {
+  async function open(request: ProjectRequest, moveChat?: string) {
     if (busy || finding) return;
     if (
       startHere &&
@@ -156,7 +158,7 @@ export function ProjectPicker({
     setBusy(true);
     fail('');
     try {
-      const message = await desktop.openProject(request);
+      const message = await desktop.openProject(request, moveChat);
       if (typeof message === 'string') fail(message);
       else if (message?.current) return modal.dismiss(startHere);
       refresh((n) => n + 1);
@@ -211,6 +213,11 @@ export function ProjectPicker({
     if (busy) return 'Opening project…';
     if (finding) return 'Looking for a match or a name for a new folder…';
     if (creating) {
+      if (chat && !repo && (!term || folderName(term)) && !suggestion)
+        return (
+          chat.blocker ||
+          'Create & open starts fresh. Create & move chat brings the conversation and leaves files in Scratch.'
+        );
       if (suggestion) return 'Choose the suggestion below to open it or create the new folder.';
       if (repo)
         return existing
@@ -222,7 +229,7 @@ export function ProjectPicker({
     }
     if (!term)
       return startHere
-        ? 'Choose a project to start a new thread, or start in scratch.'
+        ? 'Choose a project, or use General chat to ask questions and plan without a project.'
         : 'Search this computer or paste a GitHub URL to clone a repository.';
     if (!selectedAccount)
       return chooseAccount
@@ -470,6 +477,18 @@ export function ProjectPicker({
             </small>
           )}
         </div>
+        {chat && (
+          <button
+            className="project-scratch"
+            hidden={!creating || !!repo}
+            disabled={busy || finding || !create || !!chat.blocker}
+            onClick={() => open({ kind: 'create', name: term }, chat.id)}
+          >
+            <MessageSquare size={15} />
+            Create &amp; move chat
+            <ArrowRight size={15} />
+          </button>
+        )}
         {choices && (!choices.scratch || startHere) && (
           <button
             hidden={creating}
@@ -478,7 +497,7 @@ export function ProjectPicker({
             onClick={() => open({ kind: 'scratch' })}
           >
             <MessageSquare size={15} />
-            {startHere ? 'Start in scratch' : 'Return to scratch'}
+            {startHere ? 'General chat (no project)' : 'Return to scratch'}
             <ArrowRight size={15} />
           </button>
         )}

@@ -790,13 +790,21 @@ async function openPage(page: Electron.WebContents, url: string) {
     page.reload();
   });
 }
-async function openProject(request: ProjectRequest, hidden = false) {
+async function openProject(request: ProjectRequest, hidden = false, moveChat?: string) {
   if (!win || !home || !projects || switching || quitting) return;
   if (updater?.busy) return 'Wait for the update to finish before switching projects.';
   navigation++;
   switching = true;
   try {
     const revision = draftRevision;
+    if (
+      moveChat !== undefined &&
+      (request.kind !== 'create' ||
+        current !== home.scratch ||
+        typeof moveChat !== 'string' ||
+        !service?.threads().some((t) => t.id === moveChat && !t.parent))
+    )
+      return 'Choose a Scratch conversation.';
     const interrupted = 'The draft changed. Review it before switching projects.';
     const project = await projects.resolve(request, async (repo, create) => {
       const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
@@ -818,6 +826,10 @@ async function openProject(request: ProjectRequest, hidden = false) {
       arcade?.close();
       await dock?.close(thisComputer);
       if (draftRevision !== revision) return interrupted;
+      if (moveChat) {
+        const reason = await service!.moveThread(moveChat, project);
+        if (reason) return 'Project created. ' + reason;
+      }
       alert?.close();
       // Stop the old local document before its loopback port serves another project.
       if (away()) await win!.webContents.loadURL('about:blank');
@@ -825,7 +837,7 @@ async function openProject(request: ProjectRequest, hidden = false) {
       service = undefined;
       localLeave.replacedProject();
       const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
-      await launch(project, undefined, thread, hidden);
+      await launch(project, undefined, moveChat ?? thread, hidden);
       writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
     };
     const reason = await (hidden ? change() : covered(change));
@@ -1375,10 +1387,10 @@ async function start() {
       switching = false;
     }
   });
-  ipcMain.handle('hive:open-project', (event, request) => {
+  ipcMain.handle('hive:open-project', (event, request, moveChat) => {
     if (!trustedHere(event)) return;
     finding?.abort();
-    return openProject(request);
+    return openProject(request, false, moveChat);
   });
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([

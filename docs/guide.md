@@ -33,6 +33,10 @@ To stop sharing a project’s chats, open that project and choose **Settings →
 
 ### Keyboard shortcuts
 
+When project selection is available, **New thread** lets you choose a saved project, open a folder, create a project or start a **General chat (no project)** in Scratch. Use General chat for questions or to sketch a plan. The usual agent permissions still apply.
+
+On desktop, to keep planning in a new folder, finish any running work and send or clear drafts in the chat. Choose **Open project** then **Create project**, enter a folder name and choose **Create & move chat**. Hive moves the conversation and its team into the new project. Files stay in Scratch. **Create & open** starts fresh.
+
 Press **Ctrl+N** for a new thread, **Ctrl+K** to find a thread or **Ctrl+,** to open Settings. On Mac, use Command in place of Ctrl. Some browsers reserve shortcuts such as Ctrl+N for their own windows.
 
 In **Settings → Keyboard shortcuts**, click an action, press up to three keystrokes in order and choose **Save**. For example, press **Ctrl+J**, release it, then press **G** and **N**. Start with a modifier such as Ctrl or Alt, or a function key. When using a sequence, press each next key within 1.5 seconds. Hive flags conflicting sequences before you save.

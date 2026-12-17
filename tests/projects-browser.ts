@@ -212,13 +212,21 @@ try {
   assert.deepEqual(await request(), { kind: 'scratch' });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
-  // Saved projects must not interrupt the first keystroke in a new chat.
+  // Cancelling the destination choice preserves the current editor.
   const message = page.getByLabel('Message', { exact: true });
   await message.fill('First conversation');
   await message.press('Enter');
   await page.locator('nav .chosen').getByText('First conversation').waitFor();
   await message.fill('Keep this reply');
   await button('New thread').click();
+  await button('General chat (no project)').click();
+  assert.deepEqual(await request(), { kind: 'scratch' });
+  await page.keyboard.press('Escape');
+  await projects.waitFor({ state: 'detached' });
+  assert.equal(await message.inputValue(), 'Keep this reply');
+  await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await page.keyboard.type('Next task');
   const intro = page.locator('.intro h1');
   await intro.waitFor();
@@ -230,6 +238,8 @@ try {
   await page.locator('nav .chosen').getByText('First conversation').waitFor();
   assert.equal(await message.inputValue(), 'Keep this reply');
   await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await intro.waitFor();
   assert.equal(await message.inputValue(), 'Next task');
   assert.deepEqual(await request(), { kind: 'scratch' });
@@ -248,6 +258,8 @@ try {
   await page.waitForFunction('window.dirty === true && !!sessionStorage.getItem("hive.composer.v1")');
   await page.reload();
   await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await intro.getByRole('button', { name: basename(cwd) }).click();
   // The reloaded owner still has both editor drafts. A current desktop
   // confirms project switches in its main process.

@@ -69,7 +69,10 @@ export interface DesktopBridge {
   searchFolders(query: string): Promise<import('./projects').LocalFolder[]>;
   suggestProject(query: string, account: string): Promise<import('./projects').ProjectSuggestion | undefined>;
   cancelSuggestion(): void;
-  openProject(request: import('./projects').ProjectRequest): Promise<string | { current: true } | undefined>;
+  openProject(
+    request: import('./projects').ProjectRequest,
+    moveChat?: string,
+  ): Promise<string | { current: true } | undefined>;
   // Absent in older desktop builds, which only list the open project.
   projectThreads?(): Promise<import('./projects').ProjectThreads>;
   /** Returns why the thread has to stay, or null once it moved. */
