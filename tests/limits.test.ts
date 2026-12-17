@@ -272,4 +272,18 @@ test('the accounts service reads plan limits on start and keeps them for every w
   // A removed profile drops out of the shared readings.
   await request({ kind: 'remove', id: ids.codex });
   assert.deepEqual(Object.keys(profiles.usageLimits()), [ids.claude]);
+
+  // A newly connected account is read as soon as it connects, not at the next poll.
+  read.length = 0;
+  const added = (await request({ kind: 'add', provider: 'codex', label: 'Second' })) as string;
+  await request({ kind: 'verify', id: added });
+  assert.deepEqual(read, []);
+  await request({ kind: 'confirm', id: added });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(read, ['codex owner@example.invalid']);
+  assert.equal(profiles.usageLimits()[added][0].usedPercent, 40);
+  // Other account changes do not read an already connected account again.
+  await request({ kind: 'rename', id: added, label: 'Renamed' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(read.length, 1);
 });

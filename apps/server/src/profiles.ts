@@ -46,6 +46,9 @@ export class Profiles {
   // The latest plan limits per account, shared with every window through the state.
   private readings = new Map<string, UsageWindow[]>();
   private limitsTimer?: ReturnType<typeof setTimeout>;
+  // Accounts whose limits are already being kept, so a newly connected one is read at once.
+  private polled = new Set<string>();
+  private polling = false;
   private busy = false;
   // Accounts waiting for a sign-in, until when to keep checking them.
   private signingIn = new Map<string, number>();
@@ -91,7 +94,9 @@ export class Profiles {
     clearTimeout(this.limitsTimer);
     this.limitsTimer = undefined;
     if (this.signal.aborted) return;
-    const queue = this.list().filter((a) => a.connected && a.verified && !a.mismatch && a.billing !== 'api');
+    this.polling = true;
+    const queue = this.plans();
+    this.polled = new Set(queue.map((a) => a.id));
     // One CLI per profile. Keep at most two running even with many connected accounts.
     const next = async () => {
       for (let account; (account = queue.shift());)
@@ -107,6 +112,20 @@ export class Profiles {
         this.limitsTimer.unref?.();
       }
     }
+  }
+  private plans() {
+    return this.list().filter((a) => a.connected && a.verified && !a.mismatch && a.billing !== 'api');
+  }
+  /** Read the limits of an account that just connected, without waiting for the next poll. */
+  private readNewPlans() {
+    if (!this.polling || this.signal.aborted || this.checking) return;
+    const plans = this.plans();
+    for (const account of plans)
+      if (!this.polled.has(account.id))
+        void this.readLimits(account.id).catch(() => {
+          /* The next poll or a manual refresh tries again. */
+        });
+    this.polled = new Set(plans.map((a) => a.id));
   }
   /** Plan limits by account id, as last read from each provider. */
   usageLimits() {
@@ -242,6 +261,7 @@ export class Profiles {
     } finally {
       this.busy = false;
       this.notify();
+      this.readNewPlans();
     }
   }
   private watchSignIn(id: string) {
@@ -269,6 +289,7 @@ export class Profiles {
         if (JSON.stringify(after) !== JSON.stringify(before)) this.notify();
         if (!after || after.verified) this.signingIn.delete(id);
       }
+    this.readNewPlans();
     this.nextSignInCheck();
   }
   close() {
