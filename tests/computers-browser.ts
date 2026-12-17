@@ -1,3 +1,4 @@
+import { coverPage, waitForChat } from '../apps/desktop/src/cover-content.ts';
 import { startRequest, type StartRequest } from '../packages/contracts/src/placement.ts';
 import {
   moveRequest,
@@ -227,6 +228,7 @@ await ownerBrowser(async (page, origin, unlock) => {
           },
           async act(r) {
             await mock.recordComputer(r);
+            if (r.kind === 'open') document.body.dataset.opened = r.id;
             if (r.kind === 'sign-in' && !params.has('setup'))
               return { ok: false, reason: 'Could not open the terminal.' };
             if (r.kind === 'check') return { ok: true, fingerprint };
@@ -316,6 +318,12 @@ await ownerBrowser(async (page, origin, unlock) => {
     }
     return r.continue({ url: url.href });
   });
+  // The desktop owns the crossfade. A second page fade would flash behind it.
+  const switched = async (computer: string) => {
+    await page.waitForFunction((id) => document.body.dataset.opened === id, computer);
+    await page.evaluate(() => delete document.body.dataset.opened);
+    assert.equal(await page.locator('.app,.account-screen').evaluate((el) => el.getAnimations().length), 0);
+  };
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const phase = (p: ComputerPhase, detail = '') =>
     page.evaluate(
@@ -330,6 +338,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   const trigger = button('Switch computer · This PC');
   const runs = page.getByRole('combobox', { name: 'Runs on' });
   assert.equal(await runs.count(), 0);
+  // The account screen also has a computer switcher during the initial handoff.
+  await page.locator('.app').waitFor();
+  await settle();
   await trigger.focus();
   await page.keyboard.press('Enter');
   await button('Manage computers').waitFor();
@@ -453,7 +464,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await draft.fill('Review contrast.');
   await draft.press('Enter');
   await page.waitForFunction(() => document.querySelector('textarea')?.value === '');
-  await page.waitForFunction(() => document.querySelector('.app')!.getAnimations().length > 0);
+  await switched(id);
   assert.deepEqual(requests.at(-1), { kind: 'open', id, project, thread });
   assert.equal(starts.length, 5);
   assert.equal(new Set(starts.map((s) => s.key)).size, starts.length);
@@ -475,7 +486,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   const remote = page.locator('[data-thread-id="' + thread + '"]');
   await remote.getByText('Studio').waitFor();
   await remote.getByRole('button').click();
-  await page.waitForFunction(() => document.querySelector('.app')!.getAnimations().length > 0);
+  await switched(id);
   assert.deepEqual(requests.at(-1), { kind: 'open', id, project, thread });
   await phase('offline');
   await trigger.click();
@@ -718,7 +729,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await settle();
   await button('Open Studio').click();
   await computers.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.querySelector('.account-screen')!.getAnimations().length > 0);
+  await switched(id);
   assert.deepEqual(requests.at(-1), { kind: 'open', id });
   assert.equal(await page.evaluate(() => localStorage.getItem('hive.account')), null);
 
@@ -739,7 +750,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   await home.waitFor();
   await setupShot('switch');
   await home.click();
-  await page.waitForFunction(() => document.querySelector('.account-screen')!.getAnimations().length > 0);
+  await switched('local');
   assert.deepEqual(requests.at(-1), { kind: 'open', id: 'local' });
 
   // Finish measuring the desktop switch before changing both the emulated
@@ -794,4 +805,44 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.goto(origin + '/?browser');
   await button('Try the local demo').waitFor();
   assert.equal(await page.locator('.account-computers').count(), 0);
+
+  // Exercise the desktop's isolated cover over a simulated workspace.
+  const jpeg = (await page.screenshot({ type: 'jpeg' })).toString('base64');
+  const cover = await page.context().browser()!.newPage();
+  await cover.goto('data:text/html;charset=utf-8,' + encodeURIComponent(coverPage));
+  await cover.evaluate(`window.showStill('${jpeg}')`);
+  assert.ok(await cover.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
+  await cover.emulateMedia({ reducedMotion: 'no-preference' });
+  const midway = await cover.evaluate(async () => {
+    const faded = (window as unknown as { fade(): Promise<void> }).fade();
+    const [animation] = document.body.getAnimations();
+    animation.pause();
+    const duration = Number(animation.effect!.getTiming().duration);
+    animation.currentTime = duration / 2;
+    const opacity = Number(getComputedStyle(document.body).opacity);
+    animation.play();
+    await faded;
+    return { duration, opacity, end: getComputedStyle(document.body).opacity };
+  });
+  assert.ok(midway.duration <= 100 && midway.opacity > 0 && midway.opacity < 1);
+  assert.equal(midway.end, '0');
+  await cover.reload();
+  await cover.emulateMedia({ reducedMotion: 'reduce' });
+  await cover.evaluate('window.fade()');
+  assert.equal(await cover.evaluate(() => document.getAnimations().length), 0);
+  await cover.close();
+
+  const targetPage = await page.context().browser()!.newPage();
+  await targetPage.setContent('<div id="root"><main class="hive-loading"></main></div>');
+  await targetPage.evaluate(`void ${waitForChat(3000)}.then(() => document.body.dataset.ready = 'yes')`);
+  await targetPage.locator('#root').evaluate((root) => {
+    root.innerHTML = '<main class="conversation" aria-busy="true"></main>';
+  });
+  await targetPage.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  assert.equal(await targetPage.getAttribute('body', 'data-ready'), null);
+  await targetPage.locator('main').evaluate((el) => el.setAttribute('aria-busy', 'false'));
+  await targetPage.locator('body[data-ready]').waitFor({ state: 'attached', timeout: 1000 });
+  await targetPage.close();
 });
