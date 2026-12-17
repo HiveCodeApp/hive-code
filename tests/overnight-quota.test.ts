@@ -81,6 +81,7 @@ function fixture(t: TestContext) {
     state,
     send,
     thread,
+    mode: (id: string, mode: 'ask' | 'auto') => engine.setThreadPermission(id, mode),
     create,
     tick,
     asleep,
@@ -223,10 +224,10 @@ test('a held Swarm lead retries its report turn without spawning another team', 
   );
 });
 
-test('an Ask occurrence queued from a one-off Auto schedule raises the compatibility floor', async (t) => {
+test('an Ask occurrence queued from a one-off schedule raises the compatibility floor', async (t) => {
   const f = fixture(t);
   const id = f.create({ at: reset });
-  f.state.ask = true;
+  f.mode(id, 'ask');
   f.state.busy = true;
   await f.tick(reset);
   assert.equal(f.thread(id).schedule, undefined);
@@ -238,7 +239,7 @@ test('an Ask occurrence queued from a one-off Auto schedule raises the compatibi
   } finally {
     db.close();
   }
-  f.state.ask = false;
+  f.mode(id, 'auto');
   f.state.busy = false;
   f.state.reject = false;
   await f.tick();
