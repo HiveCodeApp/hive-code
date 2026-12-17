@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import {
   projectGroups,
@@ -100,4 +101,112 @@ test('move progress describes the destination and handles a removed computer', (
     moveLabel({ ...move, step: 'waiting', to: 'missing' }, list),
     'Waiting for the other computer',
   );
+});
+
+test('every computer lists its projects live, as last seen when offline, and reports the others', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { computerProjects } = await import('../apps/desktop/src/computer-projects.ts');
+  const { sharedRepositories, alsoOn } = await import('../packages/contracts/src/computer-projects.ts');
+  const root = mkdtempSync(join(tmpdir(), 'hive-computer-projects-'));
+  const hosts = { local: randomUUID(), vps: randomUUID() };
+  const computer = (id: string, host: string, name: string, phase: 'connected' | 'offline') => ({
+    id,
+    host,
+    name,
+    phase,
+    current: id === 'local',
+    working: 0,
+    waiting: 0,
+  });
+  let phase: 'connected' | 'offline' = 'connected';
+  let clock = 1000;
+  const posts: { id: string; path: string; body: unknown }[] = [];
+  const open = (file: string) =>
+    computerProjects({
+      file,
+      computers: () => [
+        computer('local', hosts.local, 'This PC', 'connected'),
+        computer('a'.repeat(16), hosts.vps, 'VPS', phase),
+      ],
+      localName: 'tower',
+      local: () => ({
+        projects: [
+          { id: 'b'.repeat(64), name: 'app', repo: 'Team/App' },
+          { id: 'scratch', name: 'Scratch' },
+        ],
+        current: 'scratch',
+      }),
+      async get(_id, path) {
+        assert.equal(path, '/api/host-projects');
+        return {
+          status: 200,
+          body: {
+            machine: 'vmi',
+            folder: '~/projects',
+            projects: [
+              {
+                id: 'c'.repeat(64),
+                name: 'app',
+                repo: 'team/app',
+                open: true,
+                current: false,
+                working: 1,
+                waiting: 0,
+              },
+            ],
+            threads: [],
+          },
+        };
+      },
+      async post(id, path, body) {
+        posts.push({ id, path, body });
+        return { status: 200 };
+      },
+      now: () => clock,
+    });
+  try {
+    const file = join(root, 'computer-projects.json');
+    const lists = await open(file).list();
+    assert.equal(lists[0].projects?.[1].open, true);
+    assert.equal(lists[1].seen, undefined);
+    assert.equal(lists[1].projects?.[0].working, 1);
+    const others = sharedRepositories(lists.filter((l) => l.id !== 'local'));
+    assert.equal(alsoOn(others('TEAM/app')), 'Also on VPS');
+    assert.equal(alsoOn(['A', 'B', 'C']), 'Also on A, B and C');
+    assert.deepEqual(others(undefined), []);
+
+    await open(file).report(lists);
+    assert.deepEqual(posts, [
+      {
+        id: 'a'.repeat(16),
+        path: '/api/elsewhere',
+        body: {
+          name: 'VPS',
+          computers: [
+            {
+              host: hosts.local,
+              name: 'tower',
+              seen: 1000,
+              // Each computer has its own scratch. It never goes to another.
+              projects: [{ id: 'b'.repeat(64), name: 'app', repo: 'Team/App' }],
+            },
+          ],
+        },
+      },
+    ]);
+    // Offline after a restart: the last list, with when it was read, and nothing to report to.
+    phase = 'offline';
+    clock = 5000;
+    const later = open(file);
+    const offline = (await later.list())[1];
+    assert.equal(offline.seen, 1000);
+    assert.deepEqual(offline.projects, [{ id: 'c'.repeat(64), name: 'app', repo: 'team/app' }]);
+    posts.length = 0;
+    await later.report();
+    assert.deepEqual(posts, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

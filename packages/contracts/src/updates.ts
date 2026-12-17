@@ -46,6 +46,8 @@ export interface DesktopBridge {
      * chat at the end, the desktop opens it on the other computer.
      */
     move?(request: import('./moves').MoveRequest): Promise<import('./computers').ComputerReply>;
+    /** Every computer's projects. Live where connected, otherwise as last seen. Absent in older builds. */
+    projects?(): Promise<import('./computer-projects').ComputerProjectList[]>;
   };
   arcade?: {
     prepareRawMouse?(): Promise<boolean>;

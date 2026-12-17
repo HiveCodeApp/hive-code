@@ -166,6 +166,24 @@ await ownerBrowser(async (page, origin, unlock) => {
           async list() {
             return structuredClone(list);
           },
+          async projects() {
+            return list.computers.map((c) => ({
+              ...c,
+              projects:
+                c.id === 'local'
+                  ? [
+                      { id: local, name: 'Atlas', repo: 'GROUP/Atlas', open: true },
+                      { id: 'scratch', name: 'Scratch', open: false },
+                    ]
+                  : [
+                      {
+                        id: crypto.randomUUID().replaceAll('-', '').repeat(2),
+                        name: 'Atlas',
+                        repo: 'group/atlas',
+                      },
+                    ],
+            }));
+          },
           onChange(f) {
             update = f;
             return () => {};
@@ -238,9 +256,19 @@ await ownerBrowser(async (page, origin, unlock) => {
     if (url.pathname === '/api/host-projects')
       return r.fulfill({
         json: {
-          machine: 'Studio',
+          machine: 'vmi-12345',
           folder: '~/Projects',
-          projects: [{ id: project, name: 'Atlas', current: true, open: true, working: 2, waiting: 1 }],
+          projects: [
+            {
+              id: project,
+              name: 'Atlas',
+              repo: 'group/atlas',
+              current: true,
+              open: true,
+              working: 2,
+              waiting: 1,
+            },
+          ],
           threads: [],
         },
       });
@@ -519,6 +547,17 @@ await ownerBrowser(async (page, origin, unlock) => {
   await page.goto(origin + '/?project=' + project);
   await button('Open project').click();
   await page.getByLabel('Folder path, repository or project name').waitFor();
+  // The desktop's name for the computer, and This PC's projects beside its own.
+  await page.locator('.host-name').getByText('Studio').waitFor();
+  await page.getByText('Current · 2 working · 1 waiting · Also on This PC').waitFor();
+  await page.getByText('Running · Also on Studio').waitFor();
+  await button('GROUP/Atlas on This PC').click();
+  assert.deepEqual(
+    { ...requests.at(-1), thread: undefined },
+    { kind: 'open', id: 'local', project: local, thread: undefined },
+  );
+  // Every computer has its own scratch. Only this one's is listed.
+  assert.equal(await button('Scratch on This PC').count(), 0);
   await page.keyboard.press('Escape');
   const message = page.getByLabel('Message', { exact: true });
   await runs.waitFor();

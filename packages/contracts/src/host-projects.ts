@@ -45,6 +45,10 @@ export type HostProject = {
 export type HostProjects = {
   /** The name of the computer these projects are on. */
   machine: string;
+  /** What the owner calls this computer in the desktop app, once the desktop has said. */
+  label?: string;
+  /** The owner's other computers and their projects, as the desktop app last saw them. */
+  elsewhere?: import('./computer-projects.ts').SeenComputer[];
   /** Where cloned and created projects go, shortened for display. */
   folder: string;
   projects: HostProject[];

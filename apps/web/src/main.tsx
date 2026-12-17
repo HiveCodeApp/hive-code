@@ -1671,6 +1671,7 @@ function App() {
               {projectsOpen && (
                 <HostPicker
                   host={sidebar.host}
+                  computers={computers}
                   close={() => showProjects(undefined)}
                   refresh={sidebar.refresh}
                   confirmSwitch={confirmPageChange}
@@ -2549,6 +2550,7 @@ function App() {
       {projectsOpen && sidebar.host && (
         <HostPicker
           host={sidebar.host}
+          computers={computers}
           refresh={sidebar.refresh}
           close={() => showProjects(undefined)}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
@@ -2558,6 +2560,7 @@ function App() {
       {projectsOpen && projectDesktop && (
         <ProjectPicker
           desktop={projectDesktop}
+          computers={computers}
           accounts={accounts}
           selected={chosen?.id}
           startHere={projectsOpen === 'projects' ? newThread : undefined}

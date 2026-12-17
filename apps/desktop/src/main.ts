@@ -19,6 +19,7 @@ import { Updater } from './updater.ts';
 import { updateProviders } from './providerUpdates.ts';
 import { ask, readJson } from './gateway.ts';
 import { openComputers, type ComputerLinks } from './computers.ts';
+import { computerProjects } from './computer-projects.ts';
 import { sshConsole, word } from './ssh.ts';
 import { inspect, installer, tunnelSide } from './server-service.ts';
 import { librarySync } from '../../server/src/library-sync.ts';
@@ -104,6 +105,14 @@ let preferences: ReturnType<typeof background> | undefined;
 let computers: ComputerLinks | undefined;
 let moves: Moves | undefined;
 let agents: ReturnType<typeof relayAgents> | undefined;
+let projectLists: ReturnType<typeof computerProjects> | undefined;
+let reportTimer: ReturnType<typeof setTimeout> | undefined;
+/** Soon leaves every connected computer a fresh copy of the others' projects. */
+function reportSoon() {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => void projectLists?.report().catch(() => {}), 2000);
+  reportTimer.unref();
+}
 /** Every computer, with the chats on their way between them. */
 function computerList() {
   const list = computers!.list();
@@ -298,6 +307,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   preferences?.reset();
   preferences?.observe(local.threads(), true);
   current = project.cwd;
+  reportSoon();
   // The server issues a session directly to this isolated desktop session. No reusable key in the renderer.
   await win.webContents.session.cookies.set({
     url: local.origin + '/api/',
@@ -343,6 +353,21 @@ async function openComputer(id: string, project?: string, thread?: string): Prom
     if (computer?.phase !== 'connected')
       return { ok: false, reason: computer?.detail ?? 'This computer isn’t connected yet.' };
     if (!confirmLeave(undefined, 'page')) return { ok: false, reason: 'Project switch cancelled.' };
+    if (project) {
+      // A closed project there would only show that it is unavailable.
+      const opened = await askComputer(
+        id,
+        'POST',
+        '/api/host-projects',
+        { kind: 'open', id: project },
+        60000,
+      ).catch(() => undefined);
+      if (opened?.status !== 200 || (opened.body as { id?: unknown } | undefined)?.id !== project)
+        return {
+          ok: false,
+          reason: typeof opened?.body === 'string' ? opened.body : 'The project couldn’t be opened there.',
+        };
+    }
     await visit(id, project, thread);
     return { ok: true };
   }
@@ -1027,6 +1052,12 @@ async function start() {
     if (!trusted(event) || !computers) throw Error('Unavailable');
     return computerList();
   });
+  ipcMain.handle('hive:computer-projects', async (event) => {
+    if (!trusted(event) || !projectLists) throw Error('Unavailable');
+    const lists = await projectLists.list();
+    void projectLists.report(lists).catch(() => {});
+    return lists;
+  });
   ipcMain.handle('hive:computers-act', async (event, value): Promise<ComputerReply> => {
     const request = computerRequest.safeParse(value);
     if (!trusted(event) || !computers || quitting) return { ok: false, reason: 'Hive is closing.' };
@@ -1258,6 +1289,7 @@ async function start() {
         syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
         signal.addEventListener('abort', () => syncs.delete(id), { once: true });
         agents?.poke();
+        reportSoon();
       },
       local: () => ({
         name: hostname(),
@@ -1267,6 +1299,16 @@ async function start() {
       notify: computersChanged,
     });
     powerMonitor.on('resume', () => computers?.wake());
+    projectLists = computerProjects({
+      file: join(home.root, 'computer-projects.json'),
+      computers: () => computers?.list().computers ?? [],
+      localName: hostname(),
+      local: () => projects && { projects: projects.shared(), current: projects.currentId(current) },
+      get: (id, path) => askComputer(id, 'GET', path, undefined, 4000),
+      post: (id, path, body) => askComputer(id, 'POST', path, body, 15000),
+    });
+    // Projects open and close on every computer. Keep the copies at most a few minutes old.
+    setInterval(() => void projectLists?.report().catch(() => {}), 5 * 60000).unref();
     moves = openMoves({
       file: join(home.root, 'moves.json'),
       computers: () => computers?.list().computers ?? [],
