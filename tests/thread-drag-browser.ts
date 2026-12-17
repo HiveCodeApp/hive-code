@@ -215,6 +215,16 @@ try {
           animation.playState === 'running',
       ),
   );
+  assert.equal(
+    await nav.evaluate((el) => {
+      const clip = getComputedStyle(
+        document.documentElement,
+        '::view-transition-group-children(thread-scrollport)',
+      );
+      return getComputedStyle(el).viewTransitionName === 'thread-scrollport' && clip.overflow === 'clip';
+    }),
+    true,
+  );
   await more.waitFor({ state: 'detached' });
   assert.equal(await settled.locator('.thread-row').count(), 15);
   await row(a).scrollIntoViewIfNeeded();

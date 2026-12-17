@@ -281,7 +281,7 @@ function confirmLeave(folder?: string, scope: 'all' | 'remote' | 'local' | 'relo
   const page =
     scope === 'remote' || (scope === 'all' && !remoteLeave.canInstall(false)) ? remoteLeave : localLeave;
   const question = page.question(
-    (scope === 'local' || scope === 'all') && !!service?.hasWork(),
+    scope === 'all' && !!service?.hasWork(),
     (scope === 'local' || scope === 'all') && !!dock?.busy(),
     folder,
   );
@@ -304,14 +304,25 @@ function keyProtector() {
 async function launch(project: Project, scrollTop?: number, thread?: string, hidden = false) {
   if (!win) throw Error('Window not ready');
   try {
-    projects?.moveChats(project);
+    if (!service?.projectOpen(project.db) && !service?.projectOpen(home!.project().db))
+      projects?.moveChats(project);
   } catch {
     dialog.showErrorBox(
       'Chat move postponed',
       'Hive kept the original chats in scratch. Reopen the project to try again.',
     );
   }
-  const local = await serve({
+  if (service) await service.selectDesktopProject(project);
+  const local = service ?? (await startLocalService(project));
+  service = local;
+  preferences?.reset();
+  preferences?.observe(local.threads(), true);
+  current = project.cwd;
+  reportSoon();
+  await showLocalProject(local, scrollTop, thread, hidden);
+}
+function startLocalService(project: Project) {
+  return serve({
     ...project,
     port: smoke ? 0 : 4318,
     desktopUse: () => ({ onBattery: powerMonitor.isOnBatteryPower() }),
@@ -330,11 +341,14 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
       : undefined,
     webRoot: join(folder, 'web'),
   });
-  service = local;
-  preferences?.reset();
-  preferences?.observe(local.threads(), true);
-  current = project.cwd;
-  reportSoon();
+}
+async function showLocalProject(
+  local: Awaited<ReturnType<typeof serve>>,
+  scrollTop?: number,
+  thread?: string,
+  hidden = false,
+) {
+  if (!win) throw Error('Window not ready');
   // The server issues a session directly to this isolated desktop session. No reusable key in the renderer.
   await win.webContents.session.cookies.set({
     url: local.origin + '/api/',
@@ -350,7 +364,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   await openPage(win.webContents, local.origin + (hidden ? '/' : restoreThread(selected, scrollTop)));
   if (!hidden) activate(thisComputer);
 }
-/** This PC's chats. Opening another project starts a new service, so ask for the current one each time. */
+/** This PC's chats. Read the current service each time. */
 const ownLibrary: LibrarySide = {
   request: (...request) =>
     service?.library
@@ -831,10 +845,19 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
         if (reason) return 'Project created. ' + reason;
       }
       alert?.close();
-      // Stop the old local document before its loopback port serves another project.
-      if (away()) await win!.webContents.loadURL('about:blank');
-      await service?.close();
-      service = undefined;
+      // Retire the document before the same address points to another workspace.
+      await win!.webContents.loadURL('about:blank');
+      // Legacy repository imports write both databases. Reopen them only when
+      // the entire service is idle. Otherwise defer the import until a safe open.
+      if (
+        service &&
+        projects!.repository(project) &&
+        service.projectOpen(home!.project().db) &&
+        !service.hasWork()
+      ) {
+        await service.close();
+        service = undefined;
+      }
       localLeave.replacedProject();
       const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
       await launch(project, undefined, moveChat ?? thread, hidden);
@@ -846,7 +869,9 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
     if (error instanceof ProjectError) return error.message;
     const message =
       'Choose an accessible project folder outside Hive storage. Check that the local service port is free.';
-    if (!service) {
+    if (service && win.webContents.getURL() === 'about:blank') {
+      await launch(home.project(current), undefined, undefined, hidden);
+    } else if (!service) {
       dialog.showErrorBox('Could not open project', message);
       await quit(1);
     }
@@ -1369,7 +1394,7 @@ async function start() {
   });
   ipcMain.handle('hive:project-threads', (event) => {
     if (!trustedHere(event) || !projects) return { projects: [], threads: [] };
-    return projects.threads(current, service?.copiedThreads());
+    return projects.threads(current, service?.copiedThreads(), service?.desktopRows());
   });
   ipcMain.handle('hive:move-thread', async (event, thread, destination) => {
     if (!trustedHere(event) || !projects || !service || switching || quitting || updater?.busy)

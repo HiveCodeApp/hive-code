@@ -392,6 +392,14 @@ nav h2[data-drop] .label,
   nav .label svg {
     transition: transform 180ms ease-out;
   }
+  /* Keep row snapshots inside the scrollport even when the window regains focus. */
+  nav[aria-label='Thread list'] {
+    view-transition-name: thread-scrollport;
+    view-transition-group: contain;
+  }
+  ::view-transition-group-children(thread-scrollport) {
+    overflow: clip;
+  }
   ::view-transition-group(.thread-heading),
   ::view-transition-group(.thread-move),
   ::view-transition-group(.thread-transfer) {

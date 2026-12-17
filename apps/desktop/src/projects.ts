@@ -72,14 +72,16 @@ export class Projects {
    * Every project, with the threads of those that aren't open. `copied` holds the
    * chats of the owner's other computers, from the service's `copiedThreads`.
    */
-  threads(current: string, copied: ProjectThread[] = []): ProjectThreads {
+  threads(current: string, copied: ProjectThread[] = [], live: ProjectThread[] = []): ProjectThreads {
     const saved = labeledProjects(this.entries());
     const all = [
       ...saved.map(({ id, cwd, name }) => ({ id, cwd, name, db: join(this.home.root, id) })),
       { id: scratchProject, cwd: this.home.scratch, name: 'Scratch', db: this.home.project().db },
     ];
     const elsewhere = new Set(copied.map((t) => t.id));
-    const threads = this.read(all.filter(({ cwd }) => cwd !== current))
+    const running = new Set(live.map((t) => t.project));
+    const threads = this.read(all.filter(({ cwd, id }) => cwd !== current && !running.has(id)))
+      .concat(live)
       .filter((t) => !elsewhere.has(t.id))
       .concat(copied)
       .sort((a, b) => (b.activityAt ?? b.created) - (a.activityAt ?? a.created));
@@ -98,8 +100,11 @@ export class Projects {
       { id: scratchProject, name: 'Scratch' },
     ].map((project) => ({ ...project, ...(!shared(project.id) && { shared: false as const }) }));
   }
+  repository(project: Project) {
+    return this.entries().find((e) => e.cwd === project.cwd)?.repo;
+  }
   moveChats(project: Project) {
-    const repo = this.entries().find((e) => e.cwd === project.cwd)?.repo;
+    const repo = this.repository(project);
     return repo ? moveProjectChats(this.home.project().db, project.db, repo) : 0;
   }
   remember(project: Project) {

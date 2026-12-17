@@ -77,7 +77,7 @@ try {
     {id:'studio',name:'Studio',phase:'connected'}
   ]})},
   projectThreads:async()=>({projects:[{id:'a',name:'Studio',current:true},{id:'b',name:'Atlas',current:false},{id:'c',name:'International product development and design systems',current:false},{id:'scratch',name:'Scratch',current:false}],
-   threads:[{id:'remote',title:'Another release',provider:'demo',status:'idle',project:'c',created:1,settled:true},...JSON.parse(localStorage.getItem('moved')||'[]')]}),
+   threads:[{id:'remote',title:'Another release',chatMode:'review',provider:'demo',status:'idle',project:'c',created:1,settled:true},...JSON.parse(localStorage.getItem('moved')||'[]')]}),
   moveThread:async(id,project)=>{
     if(project==='c') return 'Commit the changes in this worktree first.';
     localStorage.setItem('moved',JSON.stringify([{id,project,title:'New release plan',provider:'demo',status:'idle',created:2}]));
@@ -87,6 +87,7 @@ try {
  }`);
   await page.reload();
   await filter.waitFor();
+  await row('remote').getByRole('img', { name: 'Review mode' }).waitFor();
   await show();
   const move = item('Move to project');
   await move.waitFor();

@@ -40,7 +40,7 @@ import {
 } from '../../../packages/contracts/src/host-projects.ts';
 import { libraryPrefix } from '../../../packages/contracts/src/library.ts';
 import { elsewhereReport, type ElsewhereReport } from '../../../packages/contracts/src/computer-projects.ts';
-import { scratchProject } from '../../../packages/contracts/src/projects.ts';
+import { scratchProject, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
 import { renderService } from './render-service.ts';
 import { createServer, type ServerResponse } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -172,7 +172,7 @@ export async function serve(
   // The updater belongs to the entire host, including projects opened while
   // the patch downloads. A storage fault stops only the affected project.
   let storageFailure = new AbortController();
-  // The project Hive started with. Phones belong to it.
+  // The default project for unscoped requests and project-specific phone pairing.
   let main: Workspace | undefined;
   const total = (count: (engine: Engine) => number) => {
     let sum = 0;
@@ -610,7 +610,7 @@ export async function serve(
   main = openWorkspace(mainId, opts);
   open.set(mainId, main);
   moves?.opened(main);
-  const { cwd, engine, workspaces, hardware } = main;
+
   const phoneProject = (w: Workspace): PhoneProject => ({
     id: w.id,
     name: w.scratchWorkspace ? 'Scratch' : basename(w.cwd),
@@ -631,17 +631,18 @@ export async function serve(
     draining: () => closed || draining,
     isolationEnabled: () => coordination.isolate,
   };
-  const startedWith = main;
-  const phones = phoneAccess(
-    openPhones({ ...phoneOptions, cwd, projects: () => [phoneProject(startedWith)] }),
-    catalog &&
-      openPhones({
-        ...phoneOptions,
-        projects: () => [...open.values()].map(phoneProject),
-        saved: () => catalog.list().filter((p) => !p.unavailable),
-        open: (id, guard) => openProject({ kind: 'open', id }, guard),
-      }),
-  );
+  const projectPhones = (startedWith: Workspace) =>
+    phoneAccess(
+      openPhones({ ...phoneOptions, cwd: startedWith.cwd, projects: () => [phoneProject(startedWith)] }),
+      catalog &&
+        openPhones({
+          ...phoneOptions,
+          projects: () => [...open.values()].map(phoneProject),
+          saved: () => catalog.list().filter((p) => !p.unavailable),
+          open: (id, guard) => openProject({ kind: 'open', id }, guard),
+        }),
+    );
+  let phones = projectPhones(main);
   phoneUpdate = phones.update;
   const benchmarkBlock = () =>
     draining || closed
@@ -725,36 +726,39 @@ export async function serve(
     running: liveCount(),
     limit,
     gpu: !!host.gpu,
-    compute: hardware(false, true).local,
+    compute: main!.hardware(false, true).local,
   });
+  function liveRows(running: Workspace[]): (ProjectThread & { activityAt: number })[] {
+    return running.flatMap((w) => {
+      const waiting = new Set(
+        w.engine.list.filter((t) => !t.retired && t.status === 'approval').map((t) => t.parent ?? t.id),
+      );
+      return w.engine.list
+        .filter((t) => !t.parent && !t.movingTo)
+        .map((t) => ({
+          id: t.id,
+          project: w.id,
+          title: redact(t.title),
+          provider: t.provider,
+          ...(t.chatMode || t.peer ? { chatMode: t.chatMode ?? ('swarm' as const) } : {}),
+          status: t.status,
+          ...(waiting.has(t.id) && { waiting: true as const }),
+          created: t.created,
+          ...(t.settled !== undefined && { settled: t.settled }),
+          ...(t.pinned && { pinned: t.pinned }),
+          ...(t.snoozedUntil !== undefined && { snoozedUntil: t.snoozedUntil }),
+          activityAt: t.activityAt ?? t.updated,
+        }))
+        .sort((a, b) => b.activityAt - a.activityAt)
+        .slice(0, 200);
+    });
+  }
   function hostProjects(current: string): HostProjects {
     const saved = catalog!.list();
     const running = [...open.values()].filter((w) => w.id !== current);
     const copies = library?.threads() ?? [];
     const copied = new Set(copies.map((t) => t.id));
-    const threads = running
-      .flatMap((w) => {
-        const waiting = new Set(
-          w.engine.list.filter((t) => !t.retired && t.status === 'approval').map((t) => t.parent ?? t.id),
-        );
-        return w.engine.list
-          .filter((t) => !t.parent && !t.movingTo)
-          .map((t) => ({
-            id: t.id,
-            project: w.id,
-            title: redact(t.title),
-            provider: t.provider,
-            status: t.status,
-            ...(waiting.has(t.id) && { waiting: true as const }),
-            created: t.created,
-            ...(t.settled !== undefined && { settled: t.settled }),
-            ...(t.pinned && { pinned: t.pinned }),
-            ...(t.snoozedUntil !== undefined && { snoozedUntil: t.snoozedUntil }),
-            activityAt: t.activityAt ?? t.updated,
-          }))
-          .sort((a, b) => b.activityAt - a.activityAt)
-          .slice(0, 200);
-      })
+    const threads = liveRows(running)
       .concat(
         catalog!
           .threads(saved.filter((p) => !open.has(p.id)).map((p) => p.id))
@@ -827,6 +831,7 @@ export async function serve(
   let origin = '';
   const http = createServer(async (req, res) => {
     // A tab names its project in every request. Without one, use the project Hive started with.
+    const defaultProject = main;
     const route = projectRoute(req.url || '/');
     const path = route?.path ?? (req.url || '/');
     const send = (status: number, body: unknown) => {
@@ -870,7 +875,7 @@ export async function serve(
       // Copies and bundles can be large, so these read their own bodies, with their own limits.
       if (path.startsWith(libraryPrefix)) {
         // Settings asks about the project it shows: the tab's, or the window's own.
-        const sharing = path === libraryPrefix + 'share' && (route?.project ?? main?.id);
+        const sharing = path === libraryPrefix + 'share' && (route?.project ?? defaultProject?.id);
         if (route && !sharing) return send(404, 'Not found');
         if (!session || !sessions.has(session)) return send(401, 'Unlock Hive');
         if (!library) return send(404, 'Not found');
@@ -998,7 +1003,7 @@ export async function serve(
         }
         return send(404, 'Not found');
       }
-      requested = route ? open.get(route.project) : main;
+      requested = route ? open.get(route.project) : defaultProject;
       const target = requested;
       // A tab whose project has closed still needs this list to move on.
       if (path.split('?')[0] === '/api/host-projects' && catalog) {
@@ -1496,7 +1501,7 @@ export async function serve(
   if (catalog) {
     // Save the starting project, then bring back the ones that were running.
     // One that can't open must not keep the others from working.
-    if (!opts.scratchWorkspace) await openProject({ kind: 'folder', path: cwd }).catch(() => {});
+    if (!opts.scratchWorkspace) await openProject({ kind: 'folder', path: main.cwd }).catch(() => {});
     for (const { id, open: wanted } of catalog.list())
       if (wanted && !open.has(id)) await openProject({ kind: 'open', id }).catch(() => {});
   }
@@ -1526,6 +1531,36 @@ export async function serve(
   return {
     origin,
     createSession,
+    // Desktop navigation keeps one scheduler, account pool and loopback listener.
+    // The previous document must be gone before changing the default route.
+    async selectDesktopProject(project: Project) {
+      if (catalog || opts.secret) throw Error('Desktop only');
+      return change(async () => {
+        if (closed || draining) throw Error('Update pending');
+        const id = project.scratchWorkspace ? scratchProject : basename(project.db, '.sqlite');
+        const next = open.get(id) ?? openWorkspace(id, project);
+        if (next.cwd !== project.cwd) throw Error('Project changed');
+        if (!open.has(id)) {
+          open.set(id, next);
+          moves?.opened(next);
+        }
+        if (next === main) return;
+        sessions.clear();
+        await phones.close();
+        main = next;
+
+        phones = projectPhones(next);
+        phoneUpdate = phones.update;
+        broadcast();
+      });
+    },
+    desktopRows(): ProjectThread[] {
+      return liveRows([...open.values()].filter((w) => w !== main)).map((row) => ({
+        ...row,
+        project: row.project === scratchProject ? scratchProject : row.project + '.sqlite',
+      }));
+    },
+    projectOpen: (db: string) => [...open.values()].some((w) => w.project.db === db),
     get storageFailureSignal() {
       return storageFailure.signal;
     },
@@ -1533,12 +1568,13 @@ export async function serve(
     info,
     counts,
     capacity,
-    threads: () => engine.list,
+    threads: () => main!.engine.list,
     /** Chats on the owner's other computers, as GET /api/host-projects lists them. */
     copiedThreads: () => library?.threads() ?? [],
     /** Shared chats: `side` for the sync, and who may run a chat. Absent without a private home. */
     library,
     async chooseProject(accountId: string, prompt: string, cancel: AbortSignal) {
+      const { engine } = main!;
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
       if (!account || engine.writeFailed || draining || testing() || gate.evaluate(host, liveCount()))
         throw Error('Project search unavailable');
@@ -1546,6 +1582,7 @@ export async function serve(
     },
     /** Move an idle thread and its team to another saved project. Returns why it can't, or null. */
     async moveThread(id: string, target: Project): Promise<string | null> {
+      const { engine, cwd, workspaces, scratchWorkspace } = main!;
       if (engine.writeFailed) return writeError;
       if (closed || draining) return 'Update pending';
       if (target.cwd === cwd || target.scratchWorkspace) return 'Choose another project.';
@@ -1553,6 +1590,11 @@ export async function serve(
         const thread = engine.list.find((t) => t.id === id);
         const blocker = engine.moveBlocker(id);
         if (!thread || blocker) return blocker;
+        const destination = [...open.values()].find((w) => w.project.db === target.db);
+        if (!catalog && destination && destination !== main) {
+          const refusal = await closeProject(destination.id);
+          if (refusal) return refusal;
+        }
         const there = await destinationWorktrees(opts.accountRoot, target.cwd, id);
         if (there.used)
           return 'This thread already had a worktree in that project. Start a new thread there.';
@@ -1563,7 +1605,7 @@ export async function serve(
             throw new Conflict('Close the destination project before moving this thread.');
           engine.moveThread(id, {
             db: target.db,
-            from: opts.scratchWorkspace ? 'Scratch' : basename(cwd),
+            from: scratchWorkspace ? 'Scratch' : basename(cwd),
             to: basename(target.cwd),
             isolated: thread.provider !== 'demo' && coordination.isolate && there.supported,
           });
@@ -1575,6 +1617,7 @@ export async function serve(
       }
     },
     recentRepositories(accountId?: string) {
+      const { engine } = main!;
       const account = profiles.list().find((a) => a.id === accountId && a.connected && !a.mismatch);
       if (!account || !engine.projectContext.enabled) return [];
       return recentRepositories(engine.list, { provider: account.provider, accountId }, Date.now());
@@ -1632,6 +1675,7 @@ export async function serve(
           return;
         }
       }
+      const { engine } = main!;
       const stopping = checkpoint(engine) ?? engine.close();
       const others = [...open.values()].flatMap((w) => (w === main ? [] : w.close(checkpoint(w.engine))));
       closed = true;

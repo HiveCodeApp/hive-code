@@ -2513,7 +2513,9 @@ function App() {
                 />
               ) : x.pinned ? (
                 <Pin size={14} role="img" aria-label="Pinned" />
-              ) : remote ? null : x.parent ? (
+              ) : remote ? (
+                <ModeIcon mode={x.chatMode ?? 'normal'} />
+              ) : x.parent ? (
                 <CornerDownRight size={15} />
               ) : (
                 <ModeIcon
@@ -2523,7 +2525,11 @@ function App() {
               )}
               <span>{x.title}</span>
             </span>
-            {remote ? <RemoteStatus waiting={x.waiting} compact={compact} /> : <ThreadStatus thread={x} />}
+            {remote ? (
+              <RemoteStatus status={x.status} waiting={x.waiting} compact={compact} />
+            ) : (
+              <ThreadStatus thread={x} />
+            )}
             {(!remote || multiple) && !compact && (
               <span className="thread-footer">
                 <span className="thread-machine" data-tip={machine}>
