@@ -46,10 +46,31 @@ await ownerBrowser(async (page, origin, unlock) => {
       const current = url.searchParams.get('project') || atlas;
       return route.fulfill({
         json: {
-          machine: 'Workbench',
+          machine: 'vmi-12345',
+          label: 'Workbench',
+          elsewhere: [
+            {
+              host: randomUUID(),
+              name: 'Tower',
+              seen: Date.now() - 2 * 3600000,
+              projects: [
+                { id: 'c'.repeat(64), name: 'atlas', repo: 'Team/Atlas' },
+                { id: 'd'.repeat(64), name: 'web', repo: 'team/web' },
+                { id: 'e'.repeat(64), name: 'notes' },
+              ],
+            },
+          ],
           folder: '~/Projects',
           projects: [
-            { name: 'Atlas', id: atlas, open: true, current: current === atlas, working: 0, waiting: 0 },
+            {
+              name: 'Atlas',
+              repo: 'team/atlas',
+              id: atlas,
+              open: true,
+              current: current === atlas,
+              working: 0,
+              waiting: 0,
+            },
             { name: 'Studio', id: studio, open, current: current === studio, working: 1, waiting },
             { name: 'Scratch', id: 'scratch', current: false, open: false, working: 0, waiting: 0 },
           ],
@@ -87,12 +108,24 @@ await ownerBrowser(async (page, origin, unlock) => {
   });
   await page.goto(origin + '/?project=' + atlas);
   await unlock();
-  await page.getByRole('button', { name: /Snoozed/ }).click();
+  assert.equal(await page.getByRole('button', { name: /Snoozed/ }).count(), 0);
   for (const { id } of compact)
     await page.locator(`[data-thread-id="${id}"]`).getByRole('img', { name: 'Needs approval' }).waitFor();
   assert.equal(await page.locator('[data-remote]').getByRole('img', { name: 'Needs approval' }).count(), 2);
   await openDialog(page, button('Projects'), 'projects-midway');
   await page.getByText('Running · 1 working · 2 waiting').waitFor();
+  // The owner's name for this computer, and what the desktop last saw on the others.
+  await page.locator('.host-name').getByText('Workbench').waitFor();
+  await page.getByText('Saved projects on Workbench').waitFor();
+  await page.getByText('Current · 0 working · 0 waiting · Also on Tower').waitFor();
+  await page.locator('.other-computer h3').getByText('As of 2 hours ago').waitFor();
+  await page.getByText('Open here · Also on Workbench').waitFor();
+  assert.ok(await button('team/web on Tower').isEnabled());
+  assert.ok(await button('notes on Tower').isDisabled());
+  await page.getByText('Only on Tower').waitFor();
+  // Scratch has its own button below the list, as in the desktop picker.
+  await button('Start in scratch').waitFor();
+  assert.equal(await page.locator('.host-row b').getByText('Scratch', { exact: true }).count(), 0);
   await shot(page, 'projects');
   waiting = 3;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -109,6 +142,9 @@ await ownerBrowser(async (page, origin, unlock) => {
   await button('Create').waitFor();
   await field.fill('~/Projects/Studio');
   assert.ok(await button('Open').isEnabled());
+  await field.fill('team/web');
+  await page.getByText('Clone team/web into ~/Projects on Workbench. Also on Tower.').waitFor();
+  await button('notes on Tower').waitFor({ state: 'hidden' });
   await field.fill('team/studio');
   await button('Clone').click();
   await page.getByText(/Cloning team/).waitFor();

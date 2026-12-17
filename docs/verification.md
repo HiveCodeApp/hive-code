@@ -28,17 +28,15 @@ pnpm exec tsx tests/thread-drag-browser.ts
 pnpm exec tsx tests/thread-settle-browser.ts
 pnpm exec tsx tests/thread-menu-browser.ts
 pnpm exec tsx tests/rush-browser.ts
+pnpm exec tsx tests/rush-browser.ts --gallery
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
-pnpm exec tsx tests/rush-browser.ts --swarm
-pnpm exec tsx tests/rush-browser.ts --midway
 pnpm exec tsx tests/rush-browser.ts --vault
 pnpm exec tsx tests/rush-browser.ts --floe
 pnpm exec tsx tests/rush-browser.ts --rhythm
-pnpm exec tsx tests/rush-browser.ts --stratos
-pnpm exec tsx tests/rush-browser.ts --league-tokenwild
-pnpm exec tsx --test tests/stratos-input.test.ts
-node tests/stratos-performance.mjs
+pnpm exec tsx tests/rush-browser.ts --league
+pnpm exec tsx --test tests/aim.test.ts
+node tests/aim-performance.mjs
 pnpm exec tsx tests/extensions-browser.ts
 pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
@@ -291,7 +289,7 @@ Run from the checkout using the local demo and Playwright Chromium. Execute one 
 
 ```sh
 pnpm typecheck
-pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/rush.test.ts tests/swarm-survival.test.ts tests/midway.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/rush.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts
 pnpm exec tsx scripts/extensions.ts check examples/extensions/constellations.json
 pnpm exec tsx scripts/extensions.ts check examples/extensions/local-builds.json
 pnpm desktop:build
@@ -299,15 +297,13 @@ pnpm exec tsx tests/extensions-browser.ts
 pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
 pnpm exec tsx tests/rush-browser.ts
-pnpm exec tsx tests/rush-browser.ts --swarm
-pnpm exec tsx tests/rush-browser.ts --midway
+pnpm exec tsx tests/rush-browser.ts --gallery
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
 pnpm exec tsx tests/rush-browser.ts --vault
 pnpm exec tsx tests/rush-browser.ts --floe
 pnpm exec tsx tests/rush-browser.ts --rhythm
-pnpm exec tsx tests/rush-browser.ts --stratos
-pnpm exec tsx tests/rush-browser.ts --league-tokenwild
+pnpm exec tsx tests/rush-browser.ts --league
 ```
 
 - **Task independence.** Revoke a game from another tab while the engine holds a demo approval. Compare the complete pending thread before and after. The original decision must still work once. Block worker replies, then complete another turn while the game times out. Corrupting a disposable extension database must leave the demo usable.
@@ -315,7 +311,7 @@ pnpm exec tsx tests/rush-browser.ts --league-tokenwild
 - **Package lifecycle.** Install, enable and update an Ed25519-signed package. Reject changed bytes and unknown capabilities. Require fresh consent for expanded access. Save the package and minimal report. Roll back once and remove the package. A stale confirmation from another tab must make no change. The planner must stop receiving samples after the last hardware grant is revoked.
 - **Presentation.** Inspect intermediate disclosure and flip frames, keyboard navigation, touch, a narrow viewport, light and dark themes, reduced motion and the dock. Check the gallery art and all 32 Agent Roll course previews. In Floe Fox, watch the melting ice join the water, try stepping back, then undo. Verify the last lighthouse and the reduced-motion trail.
 
-The two-context browser test replaces only the desktop message bridge. The manual [Windows checks workflow](releasing.md) exercises a real packaged window and worker. On a physical Windows desktop, move the pop-out between displays, enter and exit fullscreen, and check audio. With fresh settings, check that Aim Relay and Stratos use raw input by default only during drills. Compare turn distance at the same sensitivity and DPI. Verify mouse release on P, Esc, Alt+Tab, closing to the tray and results. Press Esc again while paused and confirm the mouse stays free. Turn off raw input in each game and check that the cursor can leave the game during play. Switch to Lock Shift, finish a round and close Arcade. Confirm the pointer can cross the former game area in both directions. Compare CPU and GPU load while playing and docked. Device checks are separate from the loopback tests.
+The two-context browser test replaces only the desktop message bridge. The manual [Windows checks workflow](releasing.md) exercises a real packaged window and worker. On a physical Windows desktop, move the pop-out between displays, enter and exit fullscreen, and check audio. With fresh settings, check that Aim Relay uses raw input by default only during drills. Compare turn distance at the same sensitivity and DPI. Verify mouse release on P, Esc, Alt+Tab, closing to the tray and results. Press Esc again while paused and confirm the mouse stays free. Flick toward each edge, with raw input on and off. In both the main window and the pop-out, leave another window visible above Hive. Flick up past the top edge and click immediately. Repeat toward the top-left corner. Confirm Hive keeps focus, the drill stays active and the other window receives no click. Check that the camera stays in the drill area, the cursor stays in the game and a small reverse movement immediately moves the aim back. Switch to Lock Shift, finish a round and close Arcade. Confirm the pointer can cross the former game area in both directions. Compare CPU and GPU load while playing and docked. Device checks are separate from the loopback tests.
 
 ## Operational measures
 

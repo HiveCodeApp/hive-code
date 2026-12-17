@@ -1,3 +1,4 @@
+import { arcadeMouse } from './arcade-mouse-preload.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
 import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
@@ -36,13 +37,14 @@ if (process.platform === 'win32') {
   window.addEventListener('resize', reserveCaption);
 }
 
+ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
-  ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
-  ipcRenderer.on('hive:terminal-layout', (_event, { height, busy, visible }) => {
+  ipcRenderer.on('hive:terminal-layout', (_event, { height, side, busy, visible }) => {
     const root = document.documentElement;
     if (!root) return;
     root.style.setProperty('--terminal-height', height + 'px');
+    root.style.setProperty('--terminal-side', side + 'px');
     root.toggleAttribute('data-terminal-visible', visible);
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));
@@ -63,6 +65,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
     act: (request) => ipcRenderer.invoke('hive:computers-act', request),
     start: (request) => ipcRenderer.invoke('hive:computers-start', request),
     move: (request) => ipcRenderer.invoke('hive:computers-move', request),
+    projects: () => ipcRenderer.invoke('hive:computer-projects'),
     onChange: (listener) => {
       const receive = (_event: IpcRendererEvent, value: Computers) => listener(value);
       ipcRenderer.on('hive:computers-changed', receive);
@@ -72,9 +75,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
     },
   },
   arcade: {
-    ...(process.platform === 'win32'
-      ? { prepareRawMouse: () => ipcRenderer.invoke('arcade:prepare-mouse') }
-      : {}),
+    ...arcadeMouse(),
     open: () => ipcRenderer.invoke('hive:arcade-open'),
     publish: (frame) => ipcRenderer.send('hive:arcade-frame', frame),
     close: () => ipcRenderer.send('hive:arcade-close'),

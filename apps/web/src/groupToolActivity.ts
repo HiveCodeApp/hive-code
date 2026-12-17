@@ -19,9 +19,14 @@ export function workspacePreparation(message: Message) {
 }
 
 export function turnActivity(last?: Message) {
-  if (last?.role === 'assistant' || last?.agent) return 'Working';
-  if (last?.role === 'system' && (toolKind(last.text) || last.text.startsWith('Command exited with ')))
-    return 'Working';
+  if (last?.role === 'assistant' || last?.agent?.role) return 'Working';
+  if (last?.role === 'system') {
+    const text = last.text.replace(/^\[sub-agent\] /, '');
+    const kind = toolKind(text);
+    if (kind === 'command') return 'Command';
+    if (/^(MCP tool: hive\/|Tool: mcp__hive__)/i.test(text)) return 'Hive';
+    if (kind || last.agent || text.startsWith('Command exited with ')) return 'Working';
+  }
   return 'Thinking';
 }
 

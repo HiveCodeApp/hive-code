@@ -1,3 +1,4 @@
+import { shot } from './owner-browser.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -57,8 +58,9 @@ try {
   await row(second).getByRole('img', { name: 'Done' }).waitFor();
   await show();
   await item('Pin').waitFor();
-  const hour = page.getByRole('menuitem', { name: /1 hour/ });
-  const background = (button: typeof hour) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const atlas = item('Atlas');
+  const other = page.getByRole('menuitem', { name: /International/ });
+  const background = (button: typeof atlas) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
   const outside = () => page.mouse.move(900, 600);
   await outside();
   assert.equal(await background(item('Pin')), await background(item('Rename')));
@@ -70,6 +72,10 @@ try {
   assert.ok(await link(first).evaluate((el) => el === document.activeElement));
   await page.addInitScript(`window.hiveDesktop={
   customTitle:true,onOpenProject:()=>()=>{},draftsChanged:()=>{},
+  computers:{onChange:()=>()=>{},move:async()=>{},list:async()=>({computers:[
+    {id:'local',current:true,name:'This PC',phase:'connected'},
+    {id:'studio',name:'Studio',phase:'connected'}
+  ]})},
   projectThreads:async()=>({projects:[{id:'a',name:'Studio',current:true},{id:'b',name:'Atlas',current:false},{id:'c',name:'International product development and design systems',current:false},{id:'scratch',name:'Scratch',current:false}],
    threads:[{id:'remote',title:'Another release',provider:'demo',status:'idle',project:'c',created:1,settled:true},...JSON.parse(localStorage.getItem('moved')||'[]')]}),
   moveThread:async(id,project)=>{
@@ -82,37 +88,36 @@ try {
   await page.reload();
   await filter.waitFor();
   await show();
-  const snooze = item('Snooze');
-  await snooze.hover();
-  await hour.waitFor();
-  assert.equal(await background(hour), await background(item('Pick a time…')));
-  const destination = await item('Pick a time…').boundingBox();
+  const move = item('Move to project');
+  await move.waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: /Snooze|Change time|Wake now/ }).count(), 0);
+  await shot(page, 'thread-menu');
+  await move.hover();
+  await atlas.waitFor();
+  assert.equal(await background(atlas), await background(other));
+  const destination = await other.boundingBox();
   assert.ok(destination);
   await page.mouse.move(destination.x + 12, destination.y + 15, { steps: 10 });
   await page.waitForTimeout(350);
-  assert.ok(await hour.isVisible());
+  assert.ok(await atlas.isVisible());
   await outside();
-  await hour.waitFor({ state: 'hidden' });
-  await snooze.hover();
-  await hour.waitFor();
-  await item('Move to project').hover();
-  await item('Atlas').waitFor();
-  await snooze.hover();
-  await hour.waitFor();
-  await snooze.click();
+  await atlas.waitFor({ state: 'hidden' });
+  await move.hover();
+  await atlas.waitFor();
+  await move.click();
   await item('Rename').hover();
   await page.waitForTimeout(350);
   await outside();
   await page.waitForTimeout(350);
-  assert.ok(await hour.isVisible());
+  assert.ok(await atlas.isVisible());
   assert.equal(await background(item('Pin')), await background(item('Rename')));
-  assert.notEqual(await background(snooze), await background(item('Rename')));
-  await snooze.click();
-  await hour.waitFor({ state: 'hidden' });
+  assert.notEqual(await background(move), await background(item('Rename')));
+  await move.click();
+  await atlas.waitFor({ state: 'hidden' });
   await outside();
-  assert.equal(await background(snooze), await background(item('Rename')));
+  assert.equal(await background(move), await background(item('Rename')));
   await press('ArrowUp');
-  assert.ok(await item('Settle').evaluate((el) => el === document.activeElement));
+  assert.ok(await item('Continue on…').evaluate((el) => el === document.activeElement));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   // Watches every frame while one submenu replaces another. A string, so tsx leaves it alone.
   const swap = (from: string, to: string, delay: number) =>
@@ -143,7 +148,7 @@ try {
       return result;
     })()`);
   for (const delay of [0, 40]) {
-    const seen = await swap('Snooze', 'Move to project', delay);
+    const seen = await swap('Continue on…', 'Move to project', delay);
     assert.ok(seen.together > 1, 'the replaced submenu fades out instead of vanishing');
     assert.deepEqual([seen.from, seen.to], [false, true]);
   }
@@ -166,7 +171,7 @@ try {
   await link(first).press('Shift+F10');
   assert.notEqual(await background(item('Unpin')), await background(item('Rename')));
   await press('End');
-  assert.ok(await item('Settle').evaluate((el) => el === document.activeElement));
+  assert.ok(await item('Continue on…').evaluate((el) => el === document.activeElement));
   await press('Home');
   await press('r');
   await press('Enter');
@@ -198,28 +203,12 @@ try {
     await (document as Document & { activeViewTransition?: ViewTransition }).activeViewTransition?.finished;
   });
   await link(first).press('Shift+F10');
-  await press('s');
+  await press('m');
   await press('ArrowRight');
-  await hour.waitFor();
-  assert.notEqual(await background(hour), await background(item('Pick a time…')));
+  await atlas.waitFor();
+  assert.notEqual(await background(atlas), await background(other));
   await press('ArrowLeft');
-  await hour.waitFor({ state: 'hidden' });
-  await press('ArrowRight');
-  await hour.click();
-  const snoozed = page.locator('.snoozed-label button');
-  await snoozed.waitFor();
-  assert.equal(await snoozed.getAttribute('aria-expanded'), 'false');
-  await snoozed.click();
-  await row(first).locator('time').waitFor();
-  await show();
-  await item('Change time').click();
-  await item('Pick a time…').click();
-  await page.getByRole('dialog', { name: 'Snooze until' }).waitFor();
-  await press('Escape');
-  await show();
-  await item('Wake now').click();
-  await snoozed.waitFor({ state: 'detached' });
-  await show();
+  await atlas.waitFor({ state: 'hidden' });
   await item('Settle').click();
   await page.locator('#settled-threads').getByText('New release plan').waitFor();
   await show();
@@ -245,7 +234,7 @@ try {
   await page.getByText('No matching threads.').waitFor();
   await search.fill('plan');
   await show();
-  assert.equal(await page.getByRole('menuitem').count(), 1);
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Open in Atlas', 'Continue on…']);
   await item('Open in Atlas').click();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('opened')!)), {
     kind: 'saved',
@@ -253,7 +242,7 @@ try {
     thread: first,
   });
   assert.deepEqual(errors, []);
-  console.log('Thread menus, naming, snoozing, moves and project filters passed.');
+  console.log('Thread menus, naming, moves and project filters passed.');
 } finally {
   await browser.close();
   await app.close();

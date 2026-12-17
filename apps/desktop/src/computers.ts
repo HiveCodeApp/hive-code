@@ -102,6 +102,11 @@ export type ComputersOptions = {
   /** Counts for This PC, which has no connection. */
   local: () => { name: string; host?: string; working: number; waiting: number };
   notify: () => void;
+  /**
+   * Whether Hive may update this computer by itself now, such as when no chat is moving
+   * to or from it. Absent means never: the owner updates it from the list.
+   */
+  mayUpdate?: (id: string) => boolean;
   /** A connection is ready. The signal ends with it. */
   connected?: (id: string, host: string, upstream: Upstream, signal: AbortSignal) => void;
   /** Tests replace the SSH program and the pauses. */
@@ -149,6 +154,16 @@ export async function openComputers(opts: ComputersOptions) {
     // The live link and the saved list refer to the same entry.
     Object.assign(entry, change);
     return true;
+  }
+  // Its own file, so an older app still reads computers.json. On unless the owner turned it off.
+  const updatesFile = join(opts.root, 'computer-updates.json');
+  let autoUpdate = true;
+  try {
+    autoUpdate = z
+      .object({ autoUpdate: z.boolean() })
+      .parse(JSON.parse(readFileSync(updatesFile, 'utf8'))).autoUpdate;
+  } catch {
+    // Missing or unreadable: the default.
   }
   const links = new Map<string, Link>();
   const checked = new Map<string, { line: string; fingerprint: string }>();
@@ -292,6 +307,20 @@ export async function openComputers(opts: ComputersOptions) {
               Object.assign(link, { working, waiting });
               opts.notify();
             }
+            // The app was updated, so this computer follows, once per run. It waits until
+            // nothing is running there, because the switch restarts Hive.
+            if (
+              link.updateReady &&
+              autoUpdate &&
+              !link.updated &&
+              !link.installing &&
+              working === 0 &&
+              opts.mayUpdate?.(entry.id)
+            ) {
+              link.updated = true;
+              void update(link);
+              return;
+            }
           }
           await delay(countEvery, undefined, { signal: stopped }).catch(() => {});
         }
@@ -330,6 +359,14 @@ export async function openComputers(opts: ComputersOptions) {
     } finally {
       link.installing = undefined;
     }
+  }
+  /** Installs this app's Hive there, then connects to the new one. */
+  async function update(link: Link) {
+    const done = await install(link);
+    // The old session and tunnel belong to the Hive that was replaced.
+    link.drop?.();
+    retry(link);
+    return done;
   }
   /** Keeps one computer connected until it is removed. */
   async function keep(link: Link) {
@@ -401,6 +438,7 @@ export async function openComputers(opts: ComputersOptions) {
     const own = opts.local();
     return {
       preferred: state.preferred,
+      autoUpdate,
       computers: [
         {
           id: thisComputer,
@@ -503,6 +541,16 @@ export async function openComputers(opts: ComputersOptions) {
       opts.notify();
       return { ok: true, id };
     }
+    if (request.kind === 'auto-update') {
+      try {
+        savePrivateJson(updatesFile, { autoUpdate: request.on });
+      } catch {
+        return refuse('Hive couldn’t save this setting. Check free space and write access.');
+      }
+      autoUpdate = request.on;
+      opts.notify();
+      return { ok: true };
+    }
     if (request.kind === 'prefer') {
       if (request.id !== thisComputer && !state.computers.some((c) => c.id === request.id))
         return refuse('This computer is no longer in your list.');
@@ -546,10 +594,7 @@ export async function openComputers(opts: ComputersOptions) {
     }
     if (link.installing) return refuse('Hive is already being installed there.');
     if (!link.installable) return refuse(link.detail ?? 'Connect to this computer first.');
-    const done = await install(link);
-    // The old session and tunnel belong to the Hive that was replaced.
-    link.drop?.();
-    retry(link);
+    const done = await update(link);
     return done ? { ok: true } : refuse(link.detail ?? 'Hive couldn’t be installed.');
   }
   return {

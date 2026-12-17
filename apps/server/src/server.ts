@@ -39,6 +39,7 @@ import {
   type HostProjects,
 } from '../../../packages/contracts/src/host-projects.ts';
 import { libraryPrefix } from '../../../packages/contracts/src/library.ts';
+import { elsewhereReport, type ElsewhereReport } from '../../../packages/contracts/src/computer-projects.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { renderService } from './render-service.ts';
 import { createServer, type ServerResponse } from 'node:http';
@@ -60,6 +61,8 @@ import {
   autoSettleSettings,
   concurrencySettings,
   permissionChange,
+  permissionMode,
+  type PermissionMode,
   projectStorageError as writeError,
   request,
   type Provider,
@@ -202,10 +205,12 @@ export async function serve(
     }
   }
   const preference = opts.accountRoot && join(opts.accountRoot, 'permission');
-  let permission: 'auto' | 'ask' = 'auto';
+  let permission: PermissionMode = 'auto';
   if (preference) {
     try {
-      permission = readFileSync(preference, 'utf8') === 'auto' ? 'auto' : 'ask';
+      // Anything else, such as a damaged file, falls back to the strictest mode.
+      const saved = permissionMode.safeParse(readFileSync(preference, 'utf8').trim());
+      permission = saved.success ? saved.data : 'ask';
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') permission = 'ask';
     }
@@ -294,6 +299,15 @@ export async function serve(
     return globalMemory;
   }
   const info = opts.accountRoot ? hostInfo(opts.accountRoot, !!opts.service) : undefined;
+  // What the owner's desktop last saw on their other computers, for a browser that reaches only this one.
+  const elsewhereFile = opts.accountRoot && join(opts.accountRoot, 'elsewhere.json');
+  let elsewhere: ElsewhereReport | undefined;
+  if (elsewhereFile)
+    try {
+      elsewhere = elsewhereReport.parse(JSON.parse(readFileSync(elsewhereFile, 'utf8')));
+    } catch {
+      // Missing or from another version. The desktop sends a new one when it connects.
+    }
   // Before any engine, because it knows which chats another computer runs now.
   const library =
     info &&
@@ -752,6 +766,7 @@ export async function serve(
       .sort((a, b) => b.activityAt - a.activityAt);
     return {
       machine: hostname(),
+      ...(elsewhere && { label: elsewhere.name, elsewhere: elsewhere.computers }),
       folder: catalog!.folder,
       projects: saved.map(({ id, name, repo, unavailable }) => {
         const list = open.get(id)?.engine.list.filter((t) => !t.retired) ?? [];
@@ -928,6 +943,22 @@ export async function serve(
       if (path === '/api/host-info' && req.method === 'GET')
         return info ? send(200, { ...info, ...counts() } satisfies HostStatus) : send(404, 'Not found');
       if (path === '/api/placement' && req.method === 'GET') return send(200, capacity());
+      if (path === '/api/elsewhere' && req.method === 'POST' && !route) {
+        const parsed = elsewhereReport.safeParse(body);
+        if (!parsed.success || !elsewhereFile) return send(400, 'Invalid report.');
+        // A list that names this computer would show its projects twice.
+        const next = {
+          ...parsed.data,
+          computers: parsed.data.computers.filter((c) => c.host !== info?.host),
+        };
+        try {
+          writeFileSync(elsewhereFile, JSON.stringify(next), { mode: 0o600 });
+        } catch {
+          // Still shown until the service restarts.
+        }
+        elsewhere = next;
+        return send(200, true);
+      }
       if (path === '/api/move' && req.method === 'POST' && !route) {
         const parsed = moveStep.safeParse(body);
         if (!moves || !parsed.success) return send(400, 'Invalid move.');
@@ -1190,10 +1221,15 @@ export async function serve(
         const parsed = permissionChange.safeParse(body);
         if (!parsed.success) return send(400, 'Choose a permission mode.');
         const next = parsed.data;
-        if (typeof next !== 'string') await engine.setTurnPermission(next.thread, next.turn, next.mode);
-        const mode = typeof next === 'string' ? next : next.mode;
-        if (preference) writeFileSync(preference, mode, { mode: 0o600 });
-        permission = mode;
+        // One thread's mode never changes the default for new threads.
+        if (typeof next !== 'string') {
+          if ('turn' in next) await engine.setTurnPermission(next.thread, next.turn, next.mode);
+          else engine.setThreadPermission(next.thread, next.mode);
+          broadcast();
+          return send(200, true);
+        }
+        if (preference) writeFileSync(preference, next, { mode: 0o600 });
+        permission = next;
         broadcast();
         return send(200, true);
       }
@@ -1354,6 +1390,7 @@ export async function serve(
           installed: available,
           accounts: profiles.list(),
           checkingAccounts: profiles.checking,
+          limits: profiles.usageLimits(),
           desktopLogin: !!opts.desktopLogin,
           available: available.filter(
             (p) => p === 'demo' || profiles.list().some((a) => a.provider === p && a.connected),

@@ -1,6 +1,6 @@
 import type { ComputeHost } from '../../worker/src/compute-fit.ts';
 import { z } from 'zod';
-import { command } from './index.ts';
+import { command, permissionMode } from './index.ts';
 import { computerId } from './computers.ts';
 import { hostProjectId } from './host-projects.ts';
 
@@ -51,7 +51,7 @@ export const startRequest = z.strictObject({
   key: z.uuidv4(),
   source: computerId,
   scope: z.uuid(),
-  permission: z.enum(['ask', 'auto']),
+  permission: permissionMode,
   /** Identities selected in the composer, including reviewers. */
   accounts: z.array(placementAccount),
   /** Confirm the Hive homes the owner saw, even if an SSH address is reassigned. */

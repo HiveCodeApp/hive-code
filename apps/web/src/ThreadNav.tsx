@@ -27,7 +27,7 @@ export function useThreadOrder(
   useEffect(() => {
     if (!threads || (!order.working && !order.settled)) return;
     // Forget rows that left a group, including automatic moves by scheduled checks.
-    const group = new Map(threads.filter((t) => !t.snoozedUntil).map((t) => [t.id, !!t.settled]));
+    const group = new Map(threads.map((t) => [t.id, !!t.settled]));
     const working = order.working?.filter((id) => group.get(id) === false);
     const settled = order.settled?.filter((id) => group.get(id) === true);
     if (working?.length !== order.working?.length || settled?.length !== order.settled?.length || arrived)
@@ -120,7 +120,7 @@ export function ThreadNav({
       aria-label="Thread list"
       onDragStart={(event) => {
         const row = (event.target as Element).closest<HTMLElement>('[data-thread-id]');
-        if (!row || disabled || !row.matches('[data-status]:not([data-remote],[data-status=snoozed])'))
+        if (!row || disabled || !row.matches('[data-status]:not([data-remote])'))
           return event.preventDefault();
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('application/x-hive-thread', row.dataset.threadId!);

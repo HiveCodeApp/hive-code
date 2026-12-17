@@ -9,7 +9,7 @@ import {
   type ComputerRequest,
   type Computers,
 } from '../../../packages/contracts/src/computers';
-import { apiPath, fadePage, projectDesktop } from './api';
+import { apiPath, projectDesktop } from './api';
 import { ChatNotice, ConnectionNotice } from './ChatNotice';
 import './computers.css';
 
@@ -59,7 +59,7 @@ export function useComputers() {
 }
 
 async function act(request: ComputerRequest) {
-  if (request.kind === 'open') fadePage();
+  // For `open`, the desktop holds this page on screen until the next one has loaded.
   const result = await window.hiveDesktop!.computers!.act(request).catch(() => {
     throw Error('Could not reach the desktop app. Try again.');
   });
@@ -317,19 +317,17 @@ function AddServer() {
             </label>
           </>
         ) : (
-          <label>
-            SSH destination
-            <input
-              required
-              value={address}
-              maxLength={255}
-              placeholder="user@server or SSH config name"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={pending}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </label>
+          <input
+            aria-label="SSH destination"
+            required
+            value={address}
+            maxLength={255}
+            placeholder="user@server or SSH config name"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={pending}
+            onChange={(e) => setAddress(e.target.value)}
+          />
         )}
         {error && <div role="alert">{error}</div>}
         <div className="computer-actions">
@@ -469,11 +467,12 @@ export function ComputerSettings({ list, open }: { list: Computers; open?: Compu
   return (
     <div className="computer-settings">
       <p>Hive opens on your preferred computer. New chats run there.</p>
+      {list.autoUpdate !== undefined && <AutoUpdate on={list.autoUpdate} />}
       {list.computers.map((c) => (
         <ComputerRow key={c.id} computer={c} preferred={list.preferred === c.id} open={open} />
       ))}
       <ViewTransition default="thread-move">
-        <div className="computer-entry">
+        <div className="computer-entry computer-add">
           <b className="computer-heading">
             <Plus size={16} />
             Add a server
@@ -481,6 +480,35 @@ export function ComputerSettings({ list, open }: { list: Computers; open?: Compu
           <AddServer />
         </div>
       </ViewTransition>
+    </div>
+  );
+}
+
+function AutoUpdate({ on }: { on: boolean }) {
+  const [pending, setPending] = useState(false);
+  const [error, fail] = useState('');
+  async function save(value: boolean) {
+    setPending(true);
+    try {
+      await act({ kind: 'auto-update', on: value });
+      change(() => fail(''));
+    } catch (e) {
+      change(() => fail((e as Error).message));
+    } finally {
+      change(() => setPending(false));
+    }
+  }
+  return (
+    <div className="computer-form computer-auto-update">
+      <label>
+        <input type="checkbox" role="switch" disabled={pending} checked={on} onChange={() => save(!on)} />{' '}
+        Update servers with this app
+      </label>
+      <span>
+        After this app updates, each connected server it installed gets the same version once nothing is
+        running there.
+      </span>
+      {error && <div role="alert">{error}</div>}
     </div>
   );
 }

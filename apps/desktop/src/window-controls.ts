@@ -5,7 +5,12 @@ import { captionAction, captionHeight, captionWidth, type CaptionState } from '.
 
 // A sibling renderer stays interactive above modal backdrops, even while the
 // workspace is loading or unresponsive. It has no access to the project session.
-export async function windowControls(win: BrowserWindow, folder: string, dark: boolean) {
+export async function windowControls(
+  win: BrowserWindow,
+  folder: string,
+  dark: boolean,
+  active = () => win.webContents,
+) {
   const page = pathToFileURL(join(folder, 'caption.html')).href;
   const view = new WebContentsView({
     webPreferences: {
@@ -26,7 +31,7 @@ export async function windowControls(win: BrowserWindow, folder: string, dark: b
   wc.ipc.on('caption:action', (event, action) => {
     if (win.isDestroyed() || !view.getVisible()) return;
     // Return typing to the workspace first, so it has focus after a resize or restore.
-    if (wc.isFocused()) win.webContents.focus();
+    if (wc.isFocused()) active().focus();
     captionAction(win, wc, page, event, action);
   });
   view.setBackgroundColor('#00000000');
@@ -75,6 +80,10 @@ export async function windowControls(win: BrowserWindow, folder: string, dark: b
   layout();
   await wc.loadURL(page);
   return {
+    /** Back above views added since, such as a page cover. */
+    raise() {
+      if (!win.isDestroyed()) win.contentView.addChildView(view);
+    },
     theme(next: boolean) {
       dark = next;
       sync();

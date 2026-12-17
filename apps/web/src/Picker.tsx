@@ -135,7 +135,7 @@ export function Picker({
   model: string;
   thread?: Thread;
   choose: (a?: Account, m?: string, effort?: string) => Promise<boolean | undefined>;
-  manage: () => void;
+  manage: (view?: 'add') => void;
 }) {
   const [open, toggle] = useState(false),
     [search, filter] = useState(''),
@@ -484,11 +484,11 @@ export function Picker({
                       </button>
                     )}
                     <button
-                      aria-label="Add account"
-                      data-tip="Add account"
+                      aria-label="Add provider"
+                      data-tip="Add provider"
                       onClick={() => {
                         close();
-                        manage();
+                        manage('add');
                       }}
                     >
                       <Plus size={19} />

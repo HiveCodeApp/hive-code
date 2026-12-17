@@ -1,5 +1,5 @@
 import { arcadePointerLock } from './arcade-input.ts';
-import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
+import { openExternalLink } from './link-panel.ts';
 import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
@@ -10,6 +10,8 @@ import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
 import { windowControls } from './window-controls.ts';
+import { workspaces } from './workspaces.ts';
+import { pageCover } from './page-cover.ts';
 import { terminalDock } from './terminal.ts';
 import { isShortcut, shortcutStart } from '../../../packages/contracts/src/shortcut-keys.ts';
 import { download, latest, openUrl } from './feed.ts';
@@ -19,6 +21,7 @@ import { Updater } from './updater.ts';
 import { updateProviders } from './providerUpdates.ts';
 import { ask, readJson } from './gateway.ts';
 import { openComputers, type ComputerLinks } from './computers.ts';
+import { computerProjects } from './computer-projects.ts';
 import { sshConsole, word } from './ssh.ts';
 import { inspect, installer, tunnelSide } from './server-service.ts';
 import { librarySync } from '../../server/src/library-sync.ts';
@@ -98,21 +101,52 @@ let current = '';
 let home: ReturnType<typeof openHome> | undefined;
 let service: Awaited<ReturnType<typeof serve>> | undefined;
 let win: BrowserWindow | undefined;
+let pages: ReturnType<typeof workspaces> | undefined;
+const active = () => pages?.active() ?? win!.webContents;
+// An older project open may return after a later machine choice.
+let navigation = 0;
 let dock: ReturnType<typeof terminalDock> | undefined;
 let arcade: ReturnType<typeof arcadeWindow> | undefined;
 let preferences: ReturnType<typeof background> | undefined;
 let computers: ComputerLinks | undefined;
 let moves: Moves | undefined;
 let agents: ReturnType<typeof relayAgents> | undefined;
+let projectLists: ReturnType<typeof computerProjects> | undefined;
+/** Holds the old page over the window while another computer or project loads. */
+let cover: ReturnType<typeof pageCover> | undefined;
+const covered = <T>(change: () => Promise<T>) => (cover ? cover.during(change) : change());
+let reportTimer: ReturnType<typeof setTimeout> | undefined;
+/** Soon leaves every connected computer a fresh copy of the others' projects. */
+function reportSoon() {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => void projectLists?.report().catch(() => {}), 2000);
+  reportTimer.unref();
+}
 /** Every computer, with the chats on their way between them. */
-function computerList() {
+function computerList(id: string) {
   const list = computers!.list();
+  for (const computer of list.computers) computer.current = computer.id === id;
   const moving = moves?.list() ?? [];
   return moving.length ? { ...list, moves: moving } : list;
 }
 const computersChanged = () => {
-  if (win && !win.isDestroyed() && !quitting && computers)
-    win.webContents.send('hive:computers-changed', computerList());
+  if (!win || win.isDestroyed() || quitting || !computers || !pages) return;
+  for (const id of [thisComputer, pages.server]) {
+    const page = id && pages.page(id);
+    if (page && !page.isDestroyed() && !page.isCrashed() && allowed(page.getURL()))
+      page.send('hive:computers-changed', computerList(id));
+  }
+  // Prime only one connected server. Do not open projects or ask for a
+  // connection on the owner's behalf.
+  if (!service || pages.server || !win.isVisible() || switching || away()) return;
+  const target = computers.list().computers.find((c) => c.id !== thisComputer && c.phase === 'connected');
+  const origin = target && computers.origin(target.id);
+  if (target && origin) {
+    const page = pages.ensure(target.id);
+    void page.loadURL(origin + '/').catch(() => {
+      if (pages?.page(target.id) === page && active() !== page && !page.isLoading()) pages.remove();
+    });
+  }
 };
 /** The session of this app's own window, for This PC and every gateway. */
 let windowSession = '';
@@ -126,7 +160,9 @@ const allowed = (url: string) => isLocal(url) || !!computers?.owner(originOf(url
 const away = () => !!computers && computers.current !== thisComputer;
 let tray: Tray | undefined;
 let alert: Notification | undefined;
-const leave = desktopLeave();
+const localLeave = desktopLeave();
+const remoteLeave = desktopLeave();
+const canInstall = () => localLeave.canInstall(!!dock?.busy()) && remoteLeave.canInstall(false);
 let draftRevision = 0;
 function restore() {
   if (win?.isMinimized()) win.restore();
@@ -212,7 +248,7 @@ async function showUpdateWindow() {
 }
 async function signalVisible(window: BrowserWindow) {
   // Keep the outgoing window until the incoming one has actually painted.
-  await window.webContents.executeJavaScript(
+  await active().executeJavaScript(
     'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
   );
   if (!window.isVisible()) throw Error('Hive window is not visible');
@@ -241,12 +277,12 @@ async function quit(code = 0) {
     app.exit(code);
   }
 }
-function confirmLeave(folder?: string, scope: 'all' | 'page' | 'background' = 'all') {
-  // An open remote page can stay put while the local service changes.
-  const page = scope === 'background' ? desktopLeave() : leave;
+function confirmLeave(folder?: string, scope: 'all' | 'remote' | 'local' | 'reload' = 'all') {
+  const page =
+    scope === 'remote' || (scope === 'all' && !remoteLeave.canInstall(false)) ? remoteLeave : localLeave;
   const question = page.question(
-    scope !== 'page' && !!service?.hasWork(),
-    scope !== 'page' && !!dock?.busy(),
+    (scope === 'local' || scope === 'all') && !!service?.hasWork(),
+    (scope === 'local' || scope === 'all') && !!dock?.busy(),
     folder,
   );
   if (!win || !question) return true;
@@ -298,6 +334,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   preferences?.reset();
   preferences?.observe(local.threads(), true);
   current = project.cwd;
+  reportSoon();
   // The server issues a session directly to this isolated desktop session. No reusable key in the renderer.
   await win.webContents.session.cookies.set({
     url: local.origin + '/api/',
@@ -309,9 +346,9 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   });
   const selected = thread ?? process.env.HIVE_RESTORE_THREAD;
   delete process.env.HIVE_RESTORE_THREAD;
-  if (hidden) return;
-  await openPage(win, local.origin + restoreThread(selected, scrollTop));
-  computers?.show(thisComputer);
+  await saveLook(active());
+  await openPage(win.webContents, local.origin + (hidden ? '/' : restoreThread(selected, scrollTop)));
+  if (!hidden) activate(thisComputer);
 }
 /** This PC's chats. Opening another project starts a new service, so ask for the current one each time. */
 const ownLibrary: LibrarySide = {
@@ -322,32 +359,103 @@ const ownLibrary: LibrarySide = {
 };
 /** Keeps copies current with each connected computer. */
 const syncs = new Map<string, ReturnType<typeof librarySync>>();
-/** Loads another computer's page through its gateway. */
-async function visit(id: string, project?: string, thread?: string, scrollTop?: number) {
+function activate(id: string, project?: string) {
+  if (active() !== pages!.page(id)) arcade?.close();
+  pages!.show(id);
+  dock?.use(id);
+  dock?.layout();
+  computers?.show(id, project);
+}
+
+// A live workspace already has the authenticated snapshot, editor and event stream.
+// Ask it to select the chat in place, including when the host's default route
+// and an explicit project link refer to the same project.
+async function resume(ticket: number, id: string, project?: string, thread?: string) {
+  const page = pages?.page(id);
+  const source = active();
+  if (!page || page === source || page.isDestroyed() || page.isCrashed() || page.isLoading()) return false;
+  const url = page.getURL();
+  if (id === thisComputer ? !isLocal(url) : computers?.owner(originOf(url)) !== id) return false;
+  const look = await saveLook(source);
+  if (ticket !== navigation || page.isDestroyed() || active() !== source) return false;
+  const detail = { project: id === thisComputer ? undefined : project, thread, look: look ?? {} };
+  const ready = await Promise.race([
+    page
+      .executeJavaScript(
+        `!window.dispatchEvent(new CustomEvent('hive-resume', {cancelable:true, detail:${JSON.stringify(detail)}}))`,
+      )
+      .catch(() => false),
+    delay(500, false),
+  ]);
+  if (
+    !ready ||
+    navigation !== ticket ||
+    switching ||
+    page.isDestroyed() ||
+    pages?.page(id) !== page ||
+    active() !== source ||
+    quitting
+  )
+    return false;
+  activate(id, new URL(url).searchParams.get('project') ?? undefined);
+  return true;
+}
+
+async function visit(
+  id: string,
+  project?: string,
+  thread?: string,
+  scrollTop?: number,
+  ticket = ++navigation,
+) {
   const origin = computers?.origin(id);
   if (!win || !computers || !origin) throw Error('Unknown computer');
-  dock?.use(id);
-  computers.show(id, project);
-  leave.replacedProject();
-  await openPage(
-    win,
-    origin + '/' + (project ? '?project=' + project : '') + restoreThread(thread, scrollTop).slice(1),
-  );
+  await covered(async () => {
+    await saveLook(active());
+    if (ticket !== navigation || switching || quitting || computers?.origin(id) !== origin) return;
+    const page = pages!.ensure(id);
+    remoteLeave.replacedProject();
+    activate(id, project);
+    await openPage(
+      page,
+      origin + '/' + (project ? '?project=' + project : '') + restoreThread(thread, scrollTop).slice(1),
+    );
+  });
 }
 async function openComputer(id: string, project?: string, thread?: string): Promise<ComputerReply> {
   if (!win || !computers || !service || switching || quitting)
     return { ok: false, reason: 'Wait for the current change to finish.' };
   if (updater?.busy) return { ok: false, reason: 'Wait for the update to finish before switching.' };
+  const ticket = ++navigation;
+  const outdated = () => navigation !== ticket || switching || quitting;
+  const cancelled = { ok: false, reason: 'Project switch cancelled.' } as const;
   if (id !== thisComputer) {
     const computer = computers.list().computers.find((c) => c.id === id);
     if (computer?.phase !== 'connected')
       return { ok: false, reason: computer?.detail ?? 'This computer isn’t connected yet.' };
-    if (!confirmLeave(undefined, 'page')) return { ok: false, reason: 'Project switch cancelled.' };
-    await visit(id, project, thread);
+    if (await resume(ticket, id, project, thread)) return { ok: true };
+    if (outdated()) return cancelled;
+    if (project) {
+      // A closed project there would only show that it is unavailable.
+      const opened = await askComputer(
+        id,
+        'POST',
+        '/api/host-projects',
+        { kind: 'open', id: project },
+        60000,
+      ).catch(() => undefined);
+      if (opened?.status !== 200 || (opened.body as { id?: unknown } | undefined)?.id !== project)
+        return {
+          ok: false,
+          reason: typeof opened?.body === 'string' ? opened.body : 'The project couldn’t be opened there.',
+        };
+    }
+    if (outdated() || !confirmLeave(undefined, 'remote')) return cancelled;
+    await visit(id, project, thread, undefined, ticket);
     return { ok: true };
   }
-  const here = projects?.currentId(current);
-  const saved = projects?.shared().find((p) => p.id === project);
+  const here = project && projects?.currentId(current);
+  const saved = project && projects?.shared().find((p) => p.id === project);
   if (project && !saved) return { ok: false, reason: 'This project is no longer on this PC.' };
   if (saved && saved.id !== here) {
     const reason = await openProject(
@@ -361,11 +469,16 @@ async function openComputer(id: string, project?: string, thread?: string): Prom
     if (!reason) dock?.use(thisComputer);
     return { ok: true };
   }
-  if (!confirmLeave(undefined, 'page')) return { ok: false, reason: 'Project switch cancelled.' };
-  dock?.use(thisComputer);
-  leave.replacedProject();
-  await openPage(win, service.origin + (restoreThread(thread) || '/'));
-  computers.show(thisComputer);
+  if (await resume(ticket, id, project, thread)) return { ok: true };
+  if (outdated() || !confirmLeave(undefined, 'reload')) return cancelled;
+  const origin = service.origin;
+  await covered(async () => {
+    await saveLook(active());
+    if (outdated()) return;
+    localLeave.replacedProject();
+    await openPage(win!.webContents, origin + (restoreThread(thread) || '/'));
+    activate(thisComputer);
+  });
   return { ok: true };
 }
 /** One request to a computer's service, with a JSON answer. */
@@ -468,7 +581,7 @@ async function finishMove(move: { thread: string; to: string; project: string })
   const asked = followed.get(move.thread);
   followed.delete(move.thread);
   for (const sync of syncs.values()) sync.poke();
-  const url = win && !win.isDestroyed() ? win.webContents.getURL() : undefined;
+  const url = win && !win.isDestroyed() ? active().getURL() : undefined;
   // Follow the chat only when the owner is still looking at it, or asked for it here and waited.
   const shown = url?.includes('#' + move.thread);
   if (shown || (url && url === asked && computers?.current === move.to))
@@ -490,7 +603,7 @@ async function startChat(request: StartRequest, page: string): Promise<StartRepl
     !updater?.busy &&
     win &&
     !win.isDestroyed() &&
-    win.webContents.getURL() === page &&
+    active().getURL() === page &&
     draftRevision === revision &&
     computers?.current === source &&
     (local
@@ -599,7 +712,7 @@ async function remoteShell(): Promise<ConsoleCommand> {
   const upstream = computers!.upstream(id);
   const name = computers!.list().computers.find((c) => c.id === id)?.name ?? '';
   if (!ssh) throw Error('Unknown computer');
-  const project = new URL(win!.webContents.getURL()).searchParams.get('project');
+  const project = new URL(active().getURL()).searchParams.get('project');
   let cwd: string | undefined;
   if (upstream) {
     const answer = await ask(upstream, 'GET', projectRequestPath(project ?? undefined, '/api/folder'));
@@ -655,14 +768,13 @@ async function saveLook(page: Electron.WebContents) {
   const look = lookOf.safeParse(await Promise.race([read.catch(() => undefined), delay(500)]));
   if (look.success && JSON.stringify(look.data) !== JSON.stringify(readLook()))
     writeFileSync(lookFile(), JSON.stringify(look.data), { mode: 0o600 });
+  return look.data;
 }
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
-async function openPage(window: BrowserWindow, url: string) {
-  const page = window.webContents;
-  await saveLook(page);
+async function openPage(page: Electron.WebContents, url: string) {
   const same = url.includes('#') && page.getURL().split('#')[0] === url.split('#')[0];
-  await window.loadURL(url);
+  await page.loadURL(url);
   if (!same) return;
   await new Promise<void>((resolve, reject) => {
     const loaded = () => {
@@ -681,6 +793,7 @@ async function openPage(window: BrowserWindow, url: string) {
 async function openProject(request: ProjectRequest, hidden = false) {
   if (!win || !home || !projects || switching || quitting) return;
   if (updater?.busy) return 'Wait for the update to finish before switching projects.';
+  navigation++;
   switching = true;
   try {
     const revision = draftRevision;
@@ -695,25 +808,28 @@ async function openProject(request: ProjectRequest, hidden = false) {
     });
     if (!project || quitting) return;
     if (draftRevision !== revision) return interrupted;
-    if (
-      project.cwd !== current &&
-      !confirmLeave(request.kind === 'local' ? project.cwd : undefined, hidden ? 'background' : 'all')
-    )
+    if (project.cwd !== current && !confirmLeave(request.kind === 'local' ? project.cwd : undefined, 'local'))
       return;
     await projects.remember(project);
     if (project.cwd === current) return { current: true } as const;
     if (quitting) return;
     if (draftRevision !== revision) return interrupted;
-    arcade?.close();
-    await dock?.close(thisComputer);
-    if (draftRevision !== revision) return interrupted;
-    alert?.close();
-    await service?.close();
-    service = undefined;
-    if (!hidden) leave.replacedProject();
-    const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
-    await launch(project, undefined, thread, hidden);
-    writeFileSync(join(home.root, 'last-project'), project.cwd, { mode: 0o600 });
+    const change = async () => {
+      arcade?.close();
+      await dock?.close(thisComputer);
+      if (draftRevision !== revision) return interrupted;
+      alert?.close();
+      // Stop the old local document before its loopback port serves another project.
+      if (away()) await win!.webContents.loadURL('about:blank');
+      await service?.close();
+      service = undefined;
+      localLeave.replacedProject();
+      const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
+      await launch(project, undefined, thread, hidden);
+      writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+    };
+    const reason = await (hidden ? change() : covered(change));
+    if (reason) return reason;
   } catch (error) {
     if (error instanceof ProjectError) return error.message;
     const message =
@@ -773,7 +889,8 @@ async function start() {
   let canLock: (consume?: boolean) => boolean = () => false;
   isolated.setPermissionCheckHandler(
     (contents, permission, origin, details) =>
-      contents === win?.webContents &&
+      !!win &&
+      contents === active() &&
       allowed(origin) &&
       (permission === 'media' || (permission === 'pointerLock' && details.isMainFrame && canLock())),
   );
@@ -781,15 +898,15 @@ async function start() {
   ipcMain.handle('hive:forget-microphone', (event) => {
     if (
       !win ||
-      event.sender !== win.webContents ||
-      event.senderFrame !== win.webContents.mainFrame ||
+      event.sender !== active() ||
+      event.senderFrame !== active().mainFrame ||
       !allowed(event.senderFrame.url)
     )
       throw Error('Unknown window');
     microphone.forget();
   });
   isolated.setPermissionRequestHandler((contents, permission, respond, details) => {
-    if (!win || contents !== win.webContents || !allowed(contents.getURL())) return respond(false);
+    if (!win || contents !== active() || !allowed(contents.getURL())) return respond(false);
     // Only the local Hive surface may capture the mouse for first-person arcade play.
     if (permission === 'pointerLock')
       return respond(details.isMainFrame && allowed(details.requestingUrl) && canLock(true));
@@ -821,7 +938,7 @@ async function start() {
     const url = item.getURL();
     if (
       !win ||
-      source !== win.webContents ||
+      source !== active() ||
       !allowed(source.getURL()) ||
       !allowed(url) ||
       item.getURLChain().length !== 1 ||
@@ -833,6 +950,14 @@ async function start() {
   delete process.env.HIVE_RESTORE_WINDOW;
   const bounds = previous?.normal ?? previous;
   let isDark = previous?.dark ?? true;
+  const workspacePreferences = {
+    preload: join(folder, 'preload.cjs'),
+    session: isolated,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    webviewTag: false,
+  };
   win = new BrowserWindow({
     title: 'Hive',
     x: bounds?.x,
@@ -847,24 +972,20 @@ async function start() {
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const } : {}),
     icon: join(folder, 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: {
-      preload: join(folder, 'preload.cjs'),
-      session: isolated,
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: false,
-    },
+    webPreferences: workspacePreferences,
   });
-  canLock = arcadePointerLock(win.webContents, allowed);
-  const controls = process.platform === 'win32' ? await windowControls(win, folder, isDark) : undefined;
+  const locks = new WeakMap<Electron.WebContents, ReturnType<typeof arcadePointerLock>>();
+  canLock = (consume) => locks.get(active())?.(consume) ?? false;
+  const controls =
+    process.platform === 'win32' ? await windowControls(win, folder, isDark, active) : undefined;
+  if (!smoke) cover = pageCover({ win, active, allowed, raise: () => controls?.raise() });
   ipcMain.on('hive:appearance', (event, dark) => {
     if (
       process.platform !== 'win32' ||
       typeof dark !== 'boolean' ||
       !win ||
-      event.sender !== win.webContents ||
-      event.senderFrame !== win.webContents.mainFrame ||
+      event.sender !== active() ||
+      event.senderFrame !== active().mainFrame ||
       !allowed(event.senderFrame.url)
     )
       return;
@@ -873,43 +994,63 @@ async function start() {
     controls?.theme(dark);
     win.setBackgroundColor(backgroundColor(dark));
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (e) => {
-    // Another computer's page changes projects by loading itself again, like a browser tab.
-    const to = new URL(e.url);
-    const id = computers?.owner(to.origin);
-    if (id && id === computers!.current && to.pathname === '/' && !e.frame?.parent) return;
-    e.preventDefault();
-  });
-  win.webContents.on('did-navigate', (_event, url) => {
-    const id = computers?.owner(originOf(url));
-    if (id) computers!.show(id, new URL(url).searchParams.get('project') ?? undefined);
-  });
-  win.webContents.on('will-redirect', (e) => e.preventDefault());
-  win.webContents.on('context-menu', (_event, params) => {
-    if (
-      !win ||
-      switching ||
-      quitting ||
-      params.frame !== win.webContents.mainFrame ||
-      !allowed(params.pageURL)
-    )
-      return;
-    const items = textMenu(params);
-    if (items.length)
-      Menu.buildFromTemplate(items).popup({
-        window: win,
-        frame: params.frame,
-        x: params.x,
-        y: params.y,
-        sourceType: params.menuSourceType,
+  pages = workspaces(win, workspacePreferences, (page) => {
+    locks.set(page, arcadePointerLock(win!, page, allowed));
+    page.on('input-event', (_event, input) => {
+      if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown')
+        touched = true;
+    });
+    page.on('did-finish-load', () => {
+      if (page === active()) dock?.layout();
+    });
+    if (page !== win!.webContents) {
+      page.on('render-process-gone', () => {
+        if (page === active()) arcade?.close();
       });
+      page.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+        if (page === active() && isMainFrame && !isSameDocument) arcade?.close();
+      });
+    }
+    page.setWindowOpenHandler(() => ({ action: 'deny' }));
+    page.on('will-navigate', (e) => {
+      // Another computer's page changes projects by loading itself again, like a browser tab.
+      const to = new URL(e.url);
+      const id = computers?.owner(to.origin);
+      if (page === active() && id && id === computers!.current && to.pathname === '/' && !e.frame?.parent)
+        return;
+      e.preventDefault();
+    });
+    page.on('did-navigate', (_event, url) => {
+      const id = computers?.owner(originOf(url));
+      if (page === active() && id) computers!.show(id, new URL(url).searchParams.get('project') ?? undefined);
+    });
+    page.on('will-redirect', (e) => e.preventDefault());
+    page.on('context-menu', (_event, params) => {
+      if (
+        !win ||
+        switching ||
+        quitting ||
+        page !== active() ||
+        params.frame !== page.mainFrame ||
+        !allowed(params.pageURL)
+      )
+        return;
+      const items = textMenu(params);
+      if (items.length)
+        Menu.buildFromTemplate(items).popup({
+          window: win,
+          frame: params.frame,
+          x: params.x,
+          y: params.y,
+          sourceType: params.menuSourceType,
+        });
+    });
   });
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
     if (tray && preferences?.settings().keepRunning && updater?.status().phase !== 'installing') {
-      win?.webContents.send('hive:backgrounding');
+      active().send('hive:backgrounding');
       win?.hide();
       return;
     }
@@ -933,7 +1074,7 @@ async function start() {
       __HIVE_BUILD__,
       () => service,
       async () => {
-        if (switching || quitting || !win || !leave.canInstall(!!dock?.busy())) throw Error('Busy');
+        if (switching || quitting || !win || !canInstall()) throw Error('Busy');
         quitting = true;
         try {
           await service?.close('update');
@@ -978,8 +1119,8 @@ async function start() {
         !updater ||
         quitting ||
         switching ||
-        event.sender !== win.webContents ||
-        event.senderFrame !== win.webContents.mainFrame ||
+        event.sender !== active() ||
+        event.senderFrame !== active().mainFrame ||
         !allowed(event.senderFrame.url)
       )
         return updater?.status();
@@ -994,8 +1135,8 @@ async function start() {
             dark: isDark,
             scrollTop: Number.isSafeInteger(scrollTop) && scrollTop >= 0 ? scrollTop : undefined,
           },
-          new URL(win.webContents.getURL()).hash.slice(1),
-          () => leave.canInstall(!!dock?.busy()),
+          new URL(active().getURL()).hash.slice(1),
+          () => canInstall(),
         );
       }
       const status = updater.status();
@@ -1007,25 +1148,35 @@ async function start() {
       return { ...updater.status(), providers };
     });
   } else ipcMain.handle('hive:update', () => null);
+  // Background documents may identify themselves and report their own drafts.
+  // Commands, native permissions and file access belong to the foreground only.
+  const workspace = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) => {
+    if (!win || quitting || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return;
+    const url = event.senderFrame.url;
+    const id = isLocal(url) ? thisComputer : computers?.owner(originOf(url));
+    return id && pages?.page(id) === event.sender ? id : undefined;
+  };
   const trusted = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
-    !!win &&
-    !quitting &&
-    event.sender === win.webContents &&
-    event.senderFrame === win.webContents.mainFrame &&
-    allowed(event.senderFrame.url);
+    !!workspace(event) && event.sender === active();
   // This PC's folders and projects. A page of another computer has no business with them.
   const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
     trusted(event) && isLocal(event.senderFrame!.url);
   ipcMain.on('hive:look', (event) => {
-    event.returnValue = trusted(event) && !smoke ? readLook() : {};
+    event.returnValue = workspace(event) && !smoke ? readLook() : {};
   });
   ipcMain.on('hive:computer', (event) => {
-    event.returnValue =
-      (trusted(event) && computers?.owner(originOf(event.senderFrame!.url))) || thisComputer;
+    event.returnValue = workspace(event) ?? thisComputer;
   });
   ipcMain.handle('hive:computers', (event) => {
-    if (!trusted(event) || !computers) throw Error('Unavailable');
-    return computerList();
+    const id = workspace(event);
+    if (!id || !computers) throw Error('Unavailable');
+    return computerList(id);
+  });
+  ipcMain.handle('hive:computer-projects', async (event) => {
+    if (!trusted(event) || !projectLists) throw Error('Unavailable');
+    const lists = await projectLists.list();
+    void projectLists.report(lists).catch(() => {});
+    return lists;
   });
   ipcMain.handle('hive:computers-act', async (event, value): Promise<ComputerReply> => {
     const request = computerRequest.safeParse(value);
@@ -1040,6 +1191,12 @@ async function start() {
       const busy = (kind === 'remove' || kind === 'install') && request.data.id;
       if (busy && moves?.list().some((m) => m.step !== 'failed' && (m.from === busy || m.to === busy)))
         return { ok: false, reason: 'Wait until the chat that is moving has arrived.' };
+      if (kind === 'remove' && request.data.id === pages?.server && !away()) {
+        if (!confirmLeave(undefined, 'remote')) return { ok: false, reason: 'Removal cancelled.' };
+        navigation++;
+        pages?.remove();
+        remoteLeave.replacedProject();
+      }
       return await computers.act(request.data);
     } catch {
       return { ok: false, reason: 'That didn’t work. Try again.' };
@@ -1075,17 +1232,17 @@ async function start() {
     touched = true;
     try {
       const reply = await moves.request(request.data);
-      if (reply.ok && request.data.kind === 'move')
-        followed.set(request.data.thread, win!.webContents.getURL());
+      if (reply.ok && request.data.kind === 'move') followed.set(request.data.thread, active().getURL());
       return reply;
     } catch {
       return { ok: false, reason: 'That didn’t work. Try again.' };
     }
   });
   ipcMain.on('hive:drafts-changed', (event, dirty: unknown) => {
-    const owner = trusted(event);
-    if (owner && dirty === true) draftRevision++;
-    leave.draftsChanged(owner, dirty);
+    const id = workspace(event);
+    if (!id) return;
+    if (dirty === true) draftRevision++;
+    (id === thisComputer ? localLeave : remoteLeave).draftsChanged(true, dirty);
   });
   const arcadeActive = () =>
     !!service &&
@@ -1094,7 +1251,7 @@ async function start() {
     !!win &&
     !win.isDestroyed() &&
     (smoke || win.isVisible() || win.isMinimized());
-  arcade = arcadeWindow(win, folder, arcadeActive, (options) => new BrowserWindow(options));
+  arcade = arcadeWindow(win, folder, arcadeActive, (options) => new BrowserWindow(options), active);
   ipcMain.handle('hive:arcade-open', (event) =>
     trusted(event) && arcadeActive() && service ? (arcade?.open(service.origin) ?? false) : false,
   );
@@ -1106,16 +1263,10 @@ async function start() {
   });
   ipcMain.on('hive:chat-link', (event, href) => {
     if (!trusted(event) || switching) return;
-    const url = chatLink(href);
-    if (!url) return;
-    void shell
-      .openExternal(url)
-      .catch(() =>
-        dialog.showErrorBox('Could not open link', 'Check your default browser settings and try again.'),
-      );
+    openExternalLink(href);
   });
   if (process.platform === 'win32' && process.arch === 'x64') {
-    dock = terminalDock(win, folder, app.getPath('userData'), isDark);
+    dock = terminalDock(win, folder, app.getPath('userData'), isDark, active, () => (pages?.server ? 1 : 0));
     ipcMain.on('hive:terminal-shortcut', (event, keys) => {
       if (trusted(event) && isShortcut(keys) && (!keys.length || shortcutStart(keys[0])))
         dock?.shortcut(keys);
@@ -1236,7 +1387,7 @@ async function start() {
         submenu: [
           {
             label: 'Open project…',
-            click: () => win?.webContents.send('hive:show-projects'),
+            click: () => active().send('hive:show-projects'),
           },
           { role: 'close' },
         ],
@@ -1249,10 +1400,6 @@ async function start() {
     ]),
   );
   if (!smoke) {
-    win.webContents.on('input-event', (_event, input) => {
-      if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown')
-        touched = true;
-    });
     computers = await openComputers({
       root: home.root,
       webRoot: join(folder, 'web'),
@@ -1260,10 +1407,16 @@ async function start() {
       allowed: (session) => session === windowSession,
       inspect,
       install: installer(folder),
+      // An app update carries to every connected computer it manages, unless a chat is moving there.
+      mayUpdate: (id) =>
+        !quitting &&
+        !updater?.busy &&
+        !moves?.list().some((m) => m.step !== 'failed' && (m.from === id || m.to === id)),
       connected: (id, remoteHost, upstream, signal) => {
         syncs.set(id, librarySync({ local: ownLibrary, remote: tunnelSide(upstream), remoteHost, signal }));
         signal.addEventListener('abort', () => syncs.delete(id), { once: true });
         agents?.poke();
+        reportSoon();
       },
       local: () => ({
         name: hostname(),
@@ -1273,6 +1426,16 @@ async function start() {
       notify: computersChanged,
     });
     powerMonitor.on('resume', () => computers?.wake());
+    projectLists = computerProjects({
+      file: join(home.root, 'computer-projects.json'),
+      computers: () => computers?.list().computers ?? [],
+      localName: hostname(),
+      local: () => projects && { projects: projects.shared(), current: projects.currentId(current) },
+      get: (id, path) => askComputer(id, 'GET', path, undefined, 4000),
+      post: (id, path, body) => askComputer(id, 'POST', path, body, 15000),
+    });
+    // Projects open and close on every computer. Keep the copies at most a few minutes old.
+    setInterval(() => void projectLists?.report().catch(() => {}), 5 * 60000).unref();
     moves = openMoves({
       file: join(home.root, 'moves.json'),
       computers: () => computers?.list().computers ?? [],
@@ -1311,8 +1474,7 @@ async function start() {
     };
     if (await ready(4000)) await visit(first.id, first.project, restored, previous?.scrollTop);
     else {
-      await openPage(win, service!.origin + '/');
-      computers!.show(thisComputer);
+      activate(thisComputer);
       void ready(60000)
         .then(async (connected) => {
           if (connected && !touched && !switching && !quitting)
@@ -1350,12 +1512,13 @@ async function start() {
     // loadURL finishes before React has the first authenticated snapshot.
     // Keep the animated window in place until there is a workspace to show.
     for (let i = 0; i < 100; i++) {
-      if (await win.webContents.executeJavaScript("!!document.querySelector('.app,.account-screen')")) break;
+      if (await active().executeJavaScript("!!document.querySelector('.app,.account-screen')")) break;
       await delay(50);
     }
     if (previous.maximized) win.maximize();
   }
   win.show();
+  computersChanged();
   if (previous && process.connected) await signalVisible(win);
   if (process.env.HIVE_PATCH_ROLLBACK === 'yes') {
     delete process.env.HIVE_PATCH_ROLLBACK;

@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import type { Account } from '../packages/contracts/src/index.ts';
 import { serve } from '../apps/server/src/server.ts';
 import { reviewShots } from './review-shot.ts';
 import { chooseOption } from './dropdown.ts';
 
 const shot = reviewShots(process.env.HIVE_ACCOUNT_SHOTS);
 
-// Keep the real local profile store for add, rename and disconnect. Supply a
-// connected account in snapshots only, without a provider login or live turn.
+// Keep the real local profile store for add, rename and disconnect. Simulate
+// provider identities and confirmation without launching a CLI or live turn.
 const root = mkdtempSync(join(tmpdir(), 'hive-provider-settings-'));
 const app = await serve({
   cwd: root,
@@ -32,15 +32,8 @@ try {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.context().addCookies([{ name: 'hive', value: app.createSession(), url: app.origin }]);
-    const linked = {
-      id: randomUUID(),
-      provider: 'codex',
-      connected: true,
-      verified: true,
-      label: 'ChatGPT 2',
-      email: 'work@example.invalid',
-      plan: 'Team',
-    };
+    const linked = { label: 'ChatGPT 2', email: 'work@example.invalid' };
+    const identities = new Map<string, { email: string; connected: boolean }>();
     await page.route('**/api/state', async (route) => {
       const state = await (await route.fetch()).json();
       await route.fulfill({
@@ -48,25 +41,69 @@ try {
           ...state,
           machine: 'Studio',
           project: 'Sample project',
-          accounts: [linked, ...state.accounts],
+          accounts: state.accounts.map((account: Account) => {
+            const identity = identities.get(account.id);
+            return identity ? { ...account, ...identity, verified: true, plan: 'Team' } : account;
+          }),
         },
       });
     });
     await page.route('**/api/accounts', (route) => {
-      const { kind } = route.request().postDataJSON();
-      if (['add', 'instructions', 'rename', 'remove'].includes(kind)) return route.continue();
+      const { kind, id } = route.request().postDataJSON();
+      if (['add', 'rename', 'remove'].includes(kind)) return route.continue();
+      if (kind === 'instructions') return route.fulfill({ json: 'codex login' });
+      if (kind === 'verify') {
+        const email = identities.size ? linked.email : 'home@example.invalid';
+        identities.set(id, { email, connected: false });
+        return route.fulfill({ json: true });
+      }
+      if (kind === 'confirm') {
+        identities.get(id)!.connected = true;
+        return route.fulfill({ json: true });
+      }
       assert.ok(['models', 'effort', 'limits'].includes(kind), 'No real sign-in or verification');
       return route.fulfill({ json: kind === 'effort' ? null : [] });
     });
     await page.goto(app.origin);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const setup = page.locator('.account-screen');
+    const add = button('Add provider');
+    const settled = () =>
+      page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
+    await button('Try the local demo').waitFor();
+    await shot('hive-account-setup', setup);
+    for (const email of ['home@example.invalid', linked.email]) {
+      await add.click();
+      await setup.getByRole('heading', { name: 'Choose a provider' }).waitFor();
+      await settled();
+      if (!identities.size) await shot('hive-choose-provider', setup);
+      await setup.getByRole('button', { name: /ChatGPT/ }).click();
+      await button('Sign in with ChatGPT').click();
+      await button('Check sign-in').click();
+      await setup.getByText(email, { exact: false }).waitFor();
+      await button('Use this account').click();
+      await setup
+        .locator('.connect-row')
+        .filter({ hasText: email })
+        .filter({ hasText: 'Connected' })
+        .waitFor();
+    }
+    assert.equal(identities.size, 2);
+    assert.equal(await setup.getByText(/Connected/).count(), 2);
+    await settled();
+    await shot('hive-linked-accounts', setup);
+    await button('Continue to workspace').click();
+    await page.locator('.model-trigger .account-badge[data-tip*="work@example.invalid"]').waitFor();
+    await page.locator('.model-trigger').click();
+    await add.click();
+    await setup.getByRole('heading', { name: 'Choose a provider' }).waitFor();
+    await page.keyboard.press('Escape');
+    await button('Back to workspace').click();
     await button('Settings').click();
     await button('Providers').click();
     const panel = page.locator('.provider-settings');
     const row = (name: string) => panel.locator('.connect-row').filter({ hasText: name });
     await row(linked.email).waitFor();
-    const settled = () =>
-      page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
     await settled();
     await shot('hive-providers', page);
     // Pause the outgoing and incoming views at halfway, independent of CPU speed.
@@ -90,7 +127,7 @@ try {
         { signal: controller.signal },
       );
     });
-    await row(linked.email).click();
+    await add.click();
     await page.waitForFunction(() => document.getAnimations().some((a) => a.playState === 'paused'));
     await shot('hive-provider-transition', page, true);
     // The transition layer can be 0 x 0. Clip relative to the dialog's edges
@@ -120,6 +157,8 @@ try {
     });
     assert.ok(fades.includes('::view-transition-old') && fades.includes('::view-transition-new'));
     await settled();
+    await panel.locator('.previous').click();
+    await row(linked.email).click();
     const input = panel.getByRole('textbox', { name: 'Account name' });
     assert.equal(await input.inputValue(), linked.label);
     assert.ok(await button('Save name').isDisabled());
@@ -132,21 +171,28 @@ try {
       await input.waitFor();
       await page.keyboard.press('Escape');
     }
-    await row('Add Claude').click();
+    await add.click();
+    await row('Claude').click();
     assert.equal(await button('Claude subscription').getAttribute('aria-pressed'), 'true');
     await settled();
     await panel.locator('.previous').click();
-    await row('Add ChatGPT').click();
+    await row('ChatGPT').click();
     await button('Sign in with ChatGPT').click();
     await panel.getByText(/codex login/).waitFor();
     assert.equal(await input.inputValue(), 'ChatGPT 3');
+    await settled();
     await input.fill('  Personal  ');
     await button('Save name').click();
     await row('Personal').waitFor();
     await row(linked.email).waitFor();
     await settled();
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await row('Add ChatGPT').click();
+    await add.click();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.matches(':active-view-transition')),
+      false,
+    );
+    await row('ChatGPT').click();
     await input.fill('personal');
     await button('Sign in with ChatGPT').click();
     await panel
@@ -154,7 +200,7 @@ try {
       .filter({ hasText: /already in use/ })
       .waitFor();
     await page.setViewportSize({ width: 360, height: 740 });
-    await chooseOption(page.getByLabel('Settings category'), 'Models');
+    await chooseOption(page.getByLabel('Settings category'), 'Threads');
     await chooseOption(page.getByLabel('Settings category'), 'Providers');
     await row('Personal').waitFor();
     await shot('hive-providers-mobile', page);
@@ -172,7 +218,7 @@ try {
     await row(linked.email).waitFor();
     await row('Personal').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
-    console.log('Provider settings, isolated account creation, rename and disconnect passed');
+    console.log('Multi-account setup, model picker, provider settings, rename and disconnect passed');
   } finally {
     await browser.close();
   }

@@ -25,7 +25,7 @@ The pages always come from the installed app, never from the server. A server th
 
 Hive remembers the installation on that server as well as its SSH key. Reconnecting and renewing a session both check this identity before syncing or retrying commands. If a different Hive home appears at the same address, restore the original home to resume work. If you deliberately replaced it, review pending moves before removing the saved computer and adding it again.
 
-Both sides compare an API fingerprint before anything opens. An older server is offered an update from the app, which carries a matching server package. A server that is newer asks the owner to update the app.
+Both sides compare an API fingerprint before anything opens. An older server is offered an update from the app, which carries a matching server package. A server the app installed follows each app update by itself, once nothing runs there. See [Update from the desktop app](always-on.md#update-from-the-desktop-app). A server that is newer asks the owner to update the app.
 
 When a connection drops, Hive tries again with growing pauses of up to 30 seconds, and at once when the PC wakes. Work on the server goes on. Closing the app never stops the server.
 
@@ -58,7 +58,15 @@ A checkpoint holds a chat's files at the end of its last turn: its commits and i
 
 `git push --mirror` also pushes `refs/hive/`. Other pushes and clones leave it out.
 
+## Projects on every computer
+
+**Open project** lists the projects of every linked computer, one section each, under the name you gave it in **Computers**. A project whose GitHub repository is also on another computer says where else it is, ignoring case. Choosing a project on another computer opens it there and switches the window. An offline computer shows its projects as Hive last read them, greyed out. Scratch, where chats without a project folder live, has a button of its own below the list. Other computers' scratch isn't shown, since every computer has its own.
+
+A browser that reaches a server directly can't reach your other computers. While the desktop app is connected to that server, it leaves it a copy of the other computers' project names and repositories, never their folders. It sends the copy when it connects, when a project opens on this PC, when you open the picker, and every five minutes. The browser shows the copy with its age. **Open here** opens the same repository on that server, and **Clone here** clones it. A project without a repository stays where it is. The server keeps the copy in `elsewhere.json` in its home. The desktop remembers each computer's last list in `computer-projects.json`.
+
 ## Choosing a computer
+
+The desktop keeps **This PC** and one connected server loaded. Switching between them brings back each computer’s selected chat, scroll position and unsent drafts. The first connected server loads in the background. Opening a different server replaces that view. Hive asks before discarding unsent work. A different project or a chat whose history is still on the server may take a moment to load.
 
 **Runs on** in a new chat has **Auto** and every connected computer. Auto starts on the preferred computer. It goes to another connected one only when the preferred one can't take the chat, or would keep it waiting while another one is free. A computer can take a chat when it has the project, or its GitHub repository is known, and the same provider accounts are signed in there. Work that wants a GPU goes to a connected computer whose GPU is free and passed its [runtime check](task-hardware.md#check-gpu-runtimes-on-a-host) when the chosen one would run it on its processor. The rules are in [placement.ts](../apps/desktop/src/placement.ts). Auto decides once, when the chat starts. It never moves a running chat by itself.
 

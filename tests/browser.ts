@@ -1,4 +1,4 @@
-import { chooseOption } from './dropdown.ts';
+import { chooseDefaultModel, chooseOption } from './dropdown.ts';
 import { reviewShots } from './review-shot.ts';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
@@ -120,12 +120,14 @@ try {
   }
   await searchSettings.fill('ASK auto approvals');
   assert.equal(await dialog.getByRole('group', { name: 'Appearance' }).count(), 0);
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
-  await page.locator('button[aria-pressed="true"]').filter({ hasText: 'Ask' }).waitFor();
-  await page.getByRole('button', { name: 'Auto', exact: true }).click();
-  await page.locator('button[aria-pressed="true"]').filter({ hasText: 'Auto' }).waitFor();
+  const defaultMode = dialog.getByRole('combobox', { name: 'Default mode' });
+  await chooseOption(defaultMode, 'ask');
+  await defaultMode.getByText('Supervised').waitFor();
+  await chooseOption(defaultMode, 'auto');
+  await defaultMode.getByText('Auto', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await searchSettings.inputValue(), '');
+  await dialog.getByRole('button', { name: 'Threads', exact: true }).click();
   const titles = page.getByRole('group', { name: 'AI thread titles' });
   await titles.getByRole('button', { name: 'On', pressed: true }).waitFor();
   await page.getByText(/about 40 extra tokens/).waitFor();
@@ -404,7 +406,8 @@ try {
   await page.getByText('Dictating to Review simulated edit').waitFor();
   await settings.click();
   await searchSettings.fill('sign in');
-  await dialog.getByRole('button', { name: /Add ChatGPT/ }).click();
+  await dialog.getByRole('button', { name: 'Add provider' }).click();
+  await dialog.getByRole('button', { name: /ChatGPT/ }).click();
   await dialog.getByText(/Install Codex CLI/).waitFor();
   await page.getByLabel('Close settings').click();
   await page.getByLabel('Usage', { exact: true }).click();
@@ -601,15 +604,7 @@ try {
       }),
       'Conversation scrolls behind the composer and its open margins remain interactive',
     );
-    const before = await page.locator('.log').evaluate((el) => el.scrollTop);
-    await page.locator('header').getByLabel('Sleep', { exact: true }).click();
-    const alarm = page.getByRole('dialog', { name: 'Sleep thread' });
-    await alarm.waitFor();
-    assert.ok(await alarm.evaluate((el) => el.scrollWidth === el.clientWidth));
-    if (viewport.width === 390) await shot('hive-sleep', page);
-    assert.equal(await page.locator('.log').evaluate((el) => el.scrollTop), before);
-    await page.keyboard.press('Escape');
-    await alarm.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('header').getByLabel('Sleep', { exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Scroll to end' }).click();
     await page.waitForFunction(() => {
       const last = document.querySelector('.timeline article:last-of-type')!.getBoundingClientRect();
@@ -618,26 +613,6 @@ try {
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  const sleep = page.getByRole('button', { name: 'Sleep', exact: true });
-  const resume = page.getByRole('button', { name: 'Resume', exact: true });
-  await sleep.click();
-  await page.getByRole('button', { name: 'Tomorrow' }).click();
-  await page.getByRole('spinbutton', { name: 'Hour' }).press('End');
-  await page.getByRole('spinbutton', { name: 'Minute' }).press('Home');
-  await page.getByRole('spinbutton', { name: 'AM or PM' }).press('End');
-  await page.locator('.time-wheel').nth(1).getByText('01', { exact: true }).click();
-  await page.locator('.time-wheel[aria-valuetext="01"]').waitFor();
-  await page.getByRole('button', { name: 'Set wake time' }).click();
-  await page
-    .locator('.thread-controls')
-    .filter({ hasText: /Until.*12:01 PM/i })
-    .waitFor();
-  await resume.click();
-  await sleep.click();
-  await page.getByRole('button', { name: 'Sleep indefinitely' }).click();
-  await page.locator('.thread-controls').getByText('Sleeping', { exact: true }).waitFor();
-  await resume.click();
-  await sleep.waitFor();
   await shot('hive-ui-phone', page, true);
   await rename.click();
   await name.fill('Review local workspace edits');
@@ -808,7 +783,11 @@ try {
   await owner.route('**/api/permission', async (route) => {
     const body = route.request().postDataJSON();
     if (typeof body === 'string') return route.continue();
-    assert.deepEqual(body, { mode: body.mode, thread: activeThread, turn: activeTurn });
+    assert.deepEqual(body, {
+      mode: body.mode,
+      thread: activeThread,
+      ...(testingQuota ? {} : { turn: activeTurn }),
+    });
     turnMode = body.mode;
     // The live account is simulated. Use the real preference endpoint to
     // broadcast changes and refresh the selected turn in the state fixture.
@@ -866,6 +845,7 @@ try {
           {
             id: activeThread,
             title: 'Active fixture',
+            permission: turnMode,
             model: 'gpt-6.1-astra',
             effort: 'high',
             reportedModel: 'gpt-6.1-astra',
@@ -1040,6 +1020,7 @@ try {
   await owner.goto(app.origin);
   await owner.getByLabel('Access key').fill(secret);
   await owner.getByRole('button', { name: 'Unlock workspace' }).click();
+  await owner.getByRole('button', { name: 'Add provider' }).click();
   await owner.getByRole('button', { name: /ChatGPT/ }).click();
   await owner.getByPlaceholder('Personal or Work').fill('Work');
   await shot('hive-signin', owner, true);
@@ -1072,34 +1053,31 @@ try {
   await choose.filter({ hasText: 'Astra 6.3' }).waitFor();
   assert.equal(await owner.locator('html').getAttribute('data-saw-setup'), null);
   assert.equal(await loading.count(), 0);
-  const permission = owner.locator('.composer').getByRole('button', { name: 'Ask', exact: true });
+  const permission = owner.getByRole('combobox', { name: 'Thread mode', exact: true });
+  const beforeStart = owner.getByRole('combobox', { name: 'New thread mode' });
+  const defaultPicker = owner.getByRole('combobox', { name: 'Default mode' });
   const chooseAsk = async () => {
-    await owner.getByRole('button', { name: 'Settings', exact: true }).click();
-    await owner.getByRole('button', { name: 'Ask', exact: true }).click();
-    await owner.getByRole('button', { name: 'Ask', exact: true, pressed: true }).waitFor();
-    await owner.getByLabel('Close settings').click();
-    await owner.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
-    await permission.waitFor();
+    await chooseOption(permission, 'ask');
+    await permission.getByText('Supervised').waitFor();
   };
-  assert.ok(await permission.isHidden());
-  await chooseAsk();
-  assert.match((await permission.getAttribute('data-tip'))!, /Settings → General/);
+  const threads = owner.getByRole('button', { name: 'Threads', exact: true });
+  await beforeStart.getByText('Auto', { exact: true }).waitFor();
   await owner.getByRole('button', { name: 'Settings', exact: true }).click();
-  await owner.getByText(/Applies to new turns on this machine/).waitFor();
   await owner.getByRole('button', { name: 'Forget microphone permission' }).click();
   await owner.getByText('Hive will ask again the next time you dictate.').waitFor();
-  await owner.getByRole('button', { name: 'Ask', exact: true, pressed: true }).waitFor();
-  await owner.getByRole('button', { name: 'Auto', exact: true }).click();
-  await owner.getByRole('button', { name: 'Auto', exact: true, pressed: true }).waitFor();
+  await threads.click();
+  await chooseOption(defaultPicker, 'ask');
+  await defaultPicker.getByText('Supervised').waitFor();
   await owner.getByLabel('Close settings').click();
-  await owner.locator('.permission').waitFor({ state: 'hidden' });
+  await beforeStart.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: /Active fixture/ }).click();
-  // A turn already running in Ask keeps it after the machine default changes.
-  await permission.waitFor();
+  await permission.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: 'Settings', exact: true }).click();
-  await owner.getByText('Changes apply to this turn (Ask) and new turns (Auto) on this machine.').waitFor();
-  await owner.getByRole('button', { name: 'Ask', exact: true, pressed: true }).waitFor();
+  await threads.click();
+  await chooseOption(defaultPicker, 'auto');
+  await defaultPicker.getByText('Auto', { exact: true }).waitFor();
   await owner.getByLabel('Close settings').click();
+  await permission.getByText('Supervised').waitFor();
   // Closing keeps the native modal open through its exit animation. Only
   // type into the underlying composer once it can actually receive input.
   await owner.getByRole('dialog', { name: 'Settings' }).waitFor({ state: 'detached' });
@@ -1165,8 +1143,8 @@ try {
   agentFinished = true;
   assert.equal(await live.locator('p').count(), 0);
   reply = 'First **paragraph**.\n\nSec';
-  await permission.click();
-  await owner.locator('.permission').waitFor({ state: 'hidden' });
+  await chooseOption(permission, 'auto');
+  await permission.getByText('Auto', { exact: true }).waitFor();
   assert.equal(turnMode, 'auto');
   await workerRow.getByText('3 replied').waitFor();
   for (const stack of [owner.locator('.agent-button'), workerRow]) {
@@ -1254,8 +1232,8 @@ try {
   });
   await owner.getByRole('button', { name: 'Scroll to end' }).waitFor();
   reply += ' paragraph.\n\nFinal fragment';
-  await permission.click();
-  await owner.locator('.permission').waitFor({ state: 'hidden' });
+  await chooseOption(permission, 'auto');
+  await permission.getByText('Auto', { exact: true }).waitFor();
   await live.getByText('Unfinished paragraph.').waitFor();
   assert.equal(await owner.locator('.log').evaluate((el) => el.scrollTop), 0);
   testingPermissions = false;
@@ -1264,8 +1242,8 @@ try {
   await activityRow.waitFor({ state: 'hidden' });
   assert.equal(await owner.locator('.log').evaluate((el) => el.scrollTop), 0);
   testingQuota = true;
-  await permission.click();
-  await owner.locator('.permission').waitFor({ state: 'hidden' });
+  await chooseOption(permission, 'auto');
+  await permission.getByText('Auto', { exact: true }).waitFor();
   const switchAccount = owner.getByRole('button', { name: 'Switch to Personal', exact: true });
   await switchAccount.waitFor();
   assert.equal(await owner.getByRole('button', { name: 'Switch to Work', exact: true }).count(), 0);
@@ -1293,15 +1271,19 @@ try {
   await owner.getByLabel('Choose model · Astra 6.1 Max', { exact: true }).waitFor();
   // A preference belongs to new threads, even when saved from an existing conversation.
   const settingsButton = owner.getByRole('button', { name: 'Settings', exact: true });
-  const defaultModel = owner.getByLabel('Default model', { exact: true });
+  const defaultModel = owner.getByRole('region', { name: 'Default model', exact: true });
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await defaultModel.press('Enter');
-  await owner.getByRole('listbox').getByRole('group', { name: 'Work' }).waitFor();
-  await owner.getByRole('heading', { name: 'Settings' }).click();
-  assert.equal(await defaultModel.getAttribute('aria-expanded'), 'false');
-  assert.ok(await defaultModel.evaluate((el) => el === document.activeElement));
-  await chooseOption(defaultModel, work.id + ':gpt-6.2-sol');
+  await owner.getByRole('button', { name: 'Threads', exact: true }).click();
+  // Like the chat picker: one row per model under its provider, with no account to choose.
+  await defaultModel.getByRole('button', { name: 'ChatGPT models', exact: true }).click();
+  await defaultModel.locator('.pick-model[data-tip="gpt-6.2-sol"]').waitFor();
+  assert.equal(await defaultModel.locator('.pick-account, .account-badge').count(), 0);
+  await chooseDefaultModel(owner, 'gpt-6.2-sol');
+  assert.deepEqual(JSON.parse((await owner.evaluate(() => localStorage.getItem('hive.defaultModel')))!), {
+    accountId: work.id,
+    provider: 'codex',
+    model: 'gpt-6.2-sol',
+  });
   await owner.getByLabel('Close settings').click();
   await owner.getByLabel('Choose model · Astra 6.1 Max', { exact: true }).waitFor();
   assert.match((await choose.getAttribute('data-tip'))!, /Astra 6.1 Max · gpt-6.1-astra/);
@@ -1512,8 +1494,8 @@ try {
   // Claude's alias for a family carries no version. The account's model list names it, with the
   // picker closed and nothing remembered on the device.
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await chooseOption(defaultModel, other.id + ':fable');
+  await owner.getByRole('button', { name: 'Threads', exact: true }).click();
+  await chooseDefaultModel(owner, 'fable');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
   await owner.evaluate(() => localStorage.removeItem('hive.modelNames'));
@@ -1522,8 +1504,8 @@ try {
   assert.equal(await owner.locator('.catalog').count(), 0);
   await shot('hive-model-alias', owner, true);
   await settingsButton.click();
-  await owner.getByRole('button', { name: 'Models', exact: true }).click();
-  await chooseOption(defaultModel, '');
+  await owner.getByRole('button', { name: 'Threads', exact: true }).click();
+  await chooseDefaultModel(owner, '');
   await owner.getByLabel('Close settings').click();
   await owner.getByRole('button', { name: 'New thread', exact: true }).click();
   await owner.reload();
@@ -1573,6 +1555,7 @@ try {
   await shot('hive-settings', owner);
   await owner.getByLabel('Close settings').click();
   await owner.getByLabel('Usage', { exact: true }).click();
+  await owner.getByRole('tab', { name: 'Tokens' }).click();
   await owner.locator('.token-total').filter({ hasText: '148K' }).waitFor();
   await shot('hive-usage', owner);
   await owner.getByRole('tab', { name: 'Limits' }).click();

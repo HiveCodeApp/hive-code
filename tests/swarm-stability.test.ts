@@ -78,6 +78,7 @@ async function team(ctx: TestContext, scheduled = false) {
     id,
     broadcast: () => send({ kind: 'broadcast', id: lead, targets: [id], prompt: 'Check escapes.' }),
     permission: (mode: 'ask' | 'auto') => engine.setTurnPermission(id, worker().active!.id, mode),
+    teamMode: (mode: 'ask' | 'auto') => engine.setThreadPermission(lead, mode),
     restart: async () => {
       await engine.close();
       engine = open();
@@ -108,9 +109,14 @@ test('a scheduled All agents round keeps Ask for queued messages through a resta
       ['codex', 'ask'],
     ],
   );
+  // Changing the default leaves a running team in the mode it started in. Changing the team does not.
   h.send({ kind: 'send', id: h.id, mode: 'queue', prompt: 'A new task.' });
   await h.tick();
-  assert.equal(h.calls[4].permission, 'auto', 'the previous round has ended');
+  assert.equal(h.calls[4].permission, 'ask');
+  h.teamMode('auto');
+  h.send({ kind: 'send', id: h.id, mode: 'queue', prompt: 'Another task.' });
+  await h.tick();
+  assert.equal(h.calls[5].permission, 'auto', 'the previous round has ended');
 });
 
 test('an interrupted worker keeps Ask on retry, team messages and direct follow-ups', async (ctx) => {

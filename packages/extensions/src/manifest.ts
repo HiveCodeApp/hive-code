@@ -43,7 +43,7 @@ export const bundledGame = z.strictObject({
   template: z.literal('bundled'),
   game: z.enum(arcadeGameKeys),
 });
-const game = z.strictObject({
+export const gameManifest = z.strictObject({
   ...common,
   kind: z.literal('game'),
   permissions: z.array(z.literal('activity')).max(1),
@@ -55,7 +55,7 @@ const workload = z.strictObject({
   permissions: z.tuple([z.literal('hardware')]),
   workload: parallelSchema,
 });
-export const manifestSchema = z.discriminatedUnion('kind', [game, workload]);
+export const manifestSchema = z.discriminatedUnion('kind', [gameManifest, workload]);
 export type Manifest = z.infer<typeof manifestSchema>;
 
 // The public package format excludes host identifiers and native implementations.
@@ -64,7 +64,7 @@ const externalId = z
   .max(64)
   .regex(/^(?!hive\.)[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/);
 export const customManifestSchema = z.discriminatedUnion('kind', [
-  game.extend({ id: externalId, game: pairsSchema }),
+  gameManifest.extend({ id: externalId, game: pairsSchema }),
   workload.extend({ id: externalId }),
 ]);
 

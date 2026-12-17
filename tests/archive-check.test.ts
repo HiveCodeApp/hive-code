@@ -22,6 +22,7 @@ const terminalRuntime = [
   'prebuilds/win32-x64/conpty_console_list.node',
 ];
 const fixed = [
+  'koffi.node',
   'main.mjs',
   'package.json',
   'preload.cjs',
@@ -37,6 +38,8 @@ const fixed = [
   'server/hive.mjs',
   'server/manifest.json',
   'server/service.mjs',
+  'terminal/link-panel-preload.cjs',
+  'terminal/link-panel.html',
   'terminal/mono.woff2',
   'terminal/preload.cjs',
   'terminal/terminal.css',

@@ -22,11 +22,12 @@ export function arcadeWindow(
   folder: string,
   active: () => boolean,
   create: (options: BrowserWindowConstructorOptions) => BrowserWindow,
+  workspace = () => owner.webContents,
 ) {
   let current: Panel | undefined;
   function notify(action: ArcadeAction) {
-    if (!owner.isDestroyed() && !owner.webContents.isDestroyed() && !owner.webContents.isCrashed())
-      owner.webContents.send('hive:arcade-action', action);
+    if (!owner.isDestroyed() && !workspace().isDestroyed() && !workspace().isCrashed())
+      workspace().send('hive:arcade-action', action);
   }
   const close = () => current?.close();
   owner.on('closed', close);
@@ -62,7 +63,7 @@ export function arcadeWindow(
       });
       const wc = popup.webContents;
       const session = wc.session;
-      const canLock = arcadePointerLock(wc, (url) => url === page);
+      const canLock = arcadePointerLock(popup, wc, (url) => url === page);
       let loaded = false;
       let listening = false;
       let shown = false;

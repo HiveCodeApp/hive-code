@@ -240,7 +240,7 @@
 }
 .host-picker .project-results {
   height: auto;
-  max-height: 42dvh;
+  max-height: calc(42dvh + 40px);
 }
 .host-row button:first-child {
   flex: 1;
@@ -252,6 +252,7 @@
   justify-content: center;
 }
 .host-row span {
+  flex: 1;
   min-width: 0;
 }
 .host-row b,
@@ -263,6 +264,7 @@
 .host-row small {
   margin-top: 4px;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .host-row small[data-waiting='true'] {
   color: var(--accent-text);
@@ -286,4 +288,49 @@
 }
 .host-picker .host-row button:last-child:not(:first-child) {
   color: var(--muted);
+}
+.saved-heading span {
+  overflow-wrap: anywhere;
+}
+.other-computer h3 {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.other-computer h3 span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.other-computer h3 small {
+  margin-left: auto;
+  max-width: 60%;
+  text-align: right;
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.other-empty {
+  display: block;
+  padding: 2px 8px 8px;
+  color: var(--muted);
+}
+.host-row button > small {
+  flex: none;
+  margin-top: 0;
+}
+.other-computer button[data-unavailable='true'] {
+  color: var(--muted);
+  opacity: 1;
+  background: transparent;
+}
+.project-scratch small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.project-scratch small[data-waiting='true'] {
+  color: var(--accent-text);
+}
+.project-scratch small + svg:last-child {
+  margin-left: 0;
 }

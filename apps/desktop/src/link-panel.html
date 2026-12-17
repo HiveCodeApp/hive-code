@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'" />
+    <title>Hive browser</title>
+    <link rel="stylesheet" href="terminal.css" />
+  </head>
+  <body id="browser">
+    <header>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <ellipse cx="12" cy="12" rx="4" ry="9" />
+        <path d="M3 12h18" />
+      </svg>
+      <strong id="origin" dir="ltr"></strong>
+      <button id="external" title="Open in default browser" aria-label="Open in default browser">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5" />
+        </svg>
+      </button>
+      <button id="close" title="Close browser panel" aria-label="Close browser panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    <p role="status">This page couldn’t load. Try opening it in your default browser.</p>
+  </body>
+</html>

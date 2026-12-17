@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { permissionMode } from '../../../packages/contracts/src/index.ts';
 import { scratchProject } from '../../../packages/contracts/src/projects.ts';
 import { hostProjectId, projectRequestPath } from '../../../packages/contracts/src/host-projects.ts';
 import { draftTarget } from '../../../packages/contracts/src/draft-target.ts';
@@ -178,7 +179,7 @@ export function placeChat(
 const placementSnapshot = z.object({
   workspaceScope: z.uuid(),
   hostProjectId: hostProjectId.optional(),
-  permission: z.enum(['ask', 'auto']),
+  permission: permissionMode,
   service: z.object({ writeFailed: z.literal(false).optional() }),
   checkingAccounts: z.literal(false),
   accounts: z.array(

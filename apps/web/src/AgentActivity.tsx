@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, CircleStop, GitFork } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index.ts';
-import { agentConversation, type ToolGroup } from './groupToolActivity';
+import { agentConversation, turnActivity, type ToolGroup } from './groupToolActivity';
 import { AgentIcon, names } from './Accounts';
 import { ModelTag } from './ModelTag';
 import { modelName } from './modelName';
@@ -264,7 +264,9 @@ export function AgentChat({ group, thread, back }: { group: ToolGroup; thread?: 
               </article>
             ),
           )}
-          <ChatActivity phase={state === 'running' ? 'Working' : undefined} />
+          <ChatActivity
+            phase={state === 'running' ? turnActivity(group.events.at(-1)?.message) : undefined}
+          />
         </div>
       </div>
     </section>

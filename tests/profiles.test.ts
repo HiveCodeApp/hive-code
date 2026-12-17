@@ -84,7 +84,8 @@ test('permission and title preferences require a session and survive a desktop r
     assert.equal((await app.post('permission', 'ask', false)).status, 401);
     assert.equal((await app.post('permission', 'ask')).status, 200);
     assert.equal((await app.post('permission', 'unsupported')).status, 400);
-    assert.equal((await app.post('permission', { mode: 'auto', thread: randomUUID() })).status, 400);
+    assert.equal((await app.post('permission', { mode: 'auto', thread: randomUUID() })).status, 409);
+    assert.equal((await app.post('permission', { mode: 'any', thread: randomUUID() })).status, 400);
     assert.equal(
       (await app.post('permission', { mode: 'auto', thread: randomUUID(), turn: randomUUID() })).status,
       409,

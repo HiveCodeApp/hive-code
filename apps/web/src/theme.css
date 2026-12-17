@@ -261,6 +261,10 @@ header .theme-switch {
   height: calc(100dvh - var(--terminal-height, 0px));
   min-height: 0;
 }
+.desktop-frame .conversation,
+.desktop-frame .account-screen {
+  margin-right: var(--terminal-side, 0px);
+}
 .desktop-frame .account-screen {
   overflow-y: auto;
 }

@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { serve } from '../apps/server/src/server.ts';
 import { command as commandSchema } from '../packages/contracts/src/index.ts';
 import { Engine } from '../packages/core/src/engine.ts';
-import { chooseOption } from './dropdown.ts';
+import { chooseDefaultModel } from './dropdown.ts';
 import { reviewShots } from './review-shot.ts';
 
 const shot = reviewShots(process.env.HIVE_ACCOUNT_SHOTS);
@@ -391,7 +391,7 @@ try {
       await page.locator('[data-thread-id="' + queued + '"] .thread-link').click();
       await file.waitFor();
       await button('Settings').click();
-      await button('Models').click();
+      await button('Threads').click();
     };
     const sendWork = async (model: string, label = model) => {
       await button('New thread').click();
@@ -421,7 +421,7 @@ try {
     await button('New thread').click();
     await check('saved-choice', 'Saved choice');
     await stageWork();
-    await chooseOption(page.getByLabel('Default model', { exact: true }), a.id + ':personal-default');
+    await chooseDefaultModel(page, 'personal-default');
     await page.getByLabel('Close settings').click();
     await sendWork('saved-choice', 'Saved choice');
     await button('New thread').click();
@@ -538,7 +538,8 @@ try {
       .filter({ hasText: /email or billing type/ })
       .waitFor();
     await button('Accounts').click();
-    await page.locator('.connect-row').filter({ hasText: 'Add Claude' }).click();
+    await button('Add provider').click();
+    await page.locator('.add-providers .connect-row').filter({ hasText: 'Claude' }).click();
     assert.equal(await button('Claude subscription').getAttribute('aria-pressed'), 'true');
     await button('Sign in with Claude subscription').waitFor();
     await shot('billing-subscription', accountBody);

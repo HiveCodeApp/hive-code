@@ -550,11 +550,9 @@ nav .provider-icon {
   width: 100%;
   container-type: inline-size;
 }
-.provider-settings h4 {
-  margin: 26px 0 12px 2px;
-  font-size: 16px;
-  letter-spacing: -0.35px;
-  font-weight: 610;
+.connect-row.add-provider {
+  justify-content: center;
+  gap: 8px;
 }
 .provider-settings .previous {
   margin: 0;

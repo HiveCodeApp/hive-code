@@ -265,9 +265,6 @@
   .settings-item .setting-line {
     flex-wrap: wrap;
   }
-  .settings-item .default-model {
-    max-width: 100%;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-group(.settings-category) {
@@ -586,6 +583,10 @@
   opacity: 0.55;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .settings-item:has(> .provider-settings):not([hidden]) + .settings-item:has(.account-drainage) {
+    view-transition-name: match-element;
+    view-transition-class: account-panel;
+  }
   .drainage-order {
     transition: opacity 170ms ease;
   }

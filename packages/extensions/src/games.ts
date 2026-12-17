@@ -40,28 +40,10 @@ export const arcadeGames = [
     summary: 'Time your taps to open the lock.',
   },
   {
-    game: 'survival',
-    id: 'swarm-survival',
-    name: 'Swarm Survival',
-    summary: 'Dodge waves of drones and upgrade your robot.',
-  },
-  {
-    game: 'midway',
-    id: 'midway-magic',
-    name: 'Midway Magic',
-    summary: 'Aim for a high score across three carnival games.',
-  },
-  {
-    game: 'stratos',
-    id: 'stratos',
-    name: 'Stratos',
-    summary: 'Play 24 aim drills, build playlists and review your runs in 3D.',
-  },
-  {
     game: 'aim',
     id: 'aim-relay',
     name: 'Aim Relay',
-    summary: 'Practice quick hits and steady tracking.',
+    summary: 'Play 24 aim drills, build playlists and review your runs in 3D.',
   },
   {
     game: 'league',
@@ -69,12 +51,6 @@ export const arcadeGames = [
     name: 'Rush League',
     summary: 'Dodge defenders, dunk and score touchdowns in Prime Time.',
     keywords: 'prime time',
-  },
-  {
-    game: 'tokenwild',
-    id: 'tokenwild',
-    name: 'Tokenwild',
-    summary: 'Build a village, recruit bots and raid rival bases.',
   },
 ] as const satisfies readonly ArcadeEntry[];
 

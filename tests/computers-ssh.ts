@@ -96,7 +96,27 @@ const phase = (wanted: Computer['phase'], ms?: number) =>
   until('phase ' + wanted, async () => (await studio())?.phase === wanted, ms).catch(async (error) => {
     throw Error(`${error.message} ${JSON.stringify(await studio())}`);
   });
-const here = () => page.evaluate(() => window.hiveDesktop!.computer);
+// Electron keeps This PC in the main document and the server in a child view.
+const here = async () => {
+  const url = await app.evaluate(({ BrowserWindow, WebContentsView }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    for (const view of win.contentView.children)
+      if (
+        view instanceof WebContentsView &&
+        view.getVisible() &&
+        view.webContents.getURL().startsWith('http://')
+      )
+        return view.webContents.getURL();
+    return win.webContents.getURL();
+  });
+  const next = app
+    .context()
+    .pages()
+    .find((candidate) => candidate.url() === url);
+  if (!next) return;
+  page = next;
+  return page.evaluate(() => window.hiveDesktop!.computer);
+};
 /** A request of the page itself, so it goes the way the app's own requests go. */
 const api = (path: string, body?: unknown) =>
   page.evaluate(
@@ -154,7 +174,52 @@ try {
   assert.match(unit, /hive-app\/current\/hive\.mjs/);
   done('the app installed the real server package and connected');
 
+  await workspace();
+  const local = page;
+  const localTime = await local.evaluate(() => performance.timeOrigin);
+  const message = (p: Page) => p.getByLabel('Message', { exact: true });
+  const primed = await until('background server', async () => {
+    const candidate = app
+      .context()
+      .pages()
+      .find((p) => p !== local && p.url().startsWith('http://'));
+    if (candidate && (await candidate.locator('.app,.account-screen').count())) return candidate;
+  });
+  const primedTime = await primed.evaluate(() => performance.timeOrigin);
+  await message(local).fill('Local only');
   await go(id);
+  const remote = page;
+  const remoteTime = await remote.evaluate(() => performance.timeOrigin);
+  assert.equal(remoteTime, primedTime);
+  assert.notEqual(local, remote);
+  assert.equal(await message(remote).inputValue(), '');
+  assert.equal(
+    await local.evaluate(
+      async () => (await window.hiveDesktop!.computers!.act({ kind: 'open', id: 'local' })).ok,
+    ),
+    false,
+  );
+  await message(remote).fill('Remote only');
+  await remote.locator('.computer-toggle').click();
+  await remote
+    .locator('.computer-list')
+    .getByRole('button', { name: /This PC/ })
+    .click();
+  await until('This PC from the switcher', async () => (await here()) === 'local');
+  assert.equal(await page.evaluate(() => performance.timeOrigin), localTime);
+  assert.equal(await message(page).inputValue(), 'Local only');
+  await message(page).fill('');
+  await local.locator('.computer-toggle').click();
+  await local
+    .locator('.computer-list')
+    .getByRole('button', { name: /Studio/ })
+    .click();
+  await until('Studio from the switcher', async () => (await here()) === id);
+  await remote.locator('.computer-list').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => performance.timeOrigin), remoteTime);
+  assert.equal(await message(page).inputValue(), 'Remote only');
+  await message(page).fill('');
+  done('switches retain both documents and isolate their drafts and desktop commands');
   assert.equal((await api('host-info')).body.service, true);
   const access = readFileSync(join(server.home, '.local/share/hive/access'), 'utf8').trim();
   assert.ok(!(await page.content()).includes(access));
@@ -170,6 +235,17 @@ try {
     ((await api(`p/${project}/state`)).body.threads as any[]).find((t) => t.id === wanted);
   const chat = await command({ kind: 'create', provider: 'demo', prompt: '/approval' });
   await until('approval', async () => (await thread(chat))?.approval);
+
+  await remote.locator('[data-thread-id="' + chat + '"]').waitFor();
+  await go('local');
+  await go(id, 'scratch', chat);
+  assert.equal(await page.evaluate(() => performance.timeOrigin), remoteTime);
+  assert.equal(await page.evaluate(() => location.hash), '#' + chat);
+  await page.locator('.conversation[aria-busy="false"]').waitFor();
+  await go('local');
+  await go(id);
+  assert.equal(await page.evaluate(() => location.hash), '#' + chat);
+  done('a chat opened in place stays selected on return');
 
   // The network goes away and comes back. The server never noticed.
   const calls = server.calls().length;
@@ -223,6 +299,7 @@ try {
   ({ app, page } = await launch());
   await ready(page);
   await phase('connected');
+  await until('preferred computer on restart', async () => (await here()) === id);
   done('the app reconnects by itself after a restart');
 } catch (error) {
   await shot(page, 'ssh-failed').catch(() => {});

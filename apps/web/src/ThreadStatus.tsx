@@ -132,7 +132,7 @@ export function SteerButton({
     if (!thread.canSteer)
       reason = 'The agent isn’t accepting live messages right now. This message stays queued.';
     else if (item.requireAsk && active.permission !== 'ask')
-      reason = 'Switch this turn to Ask to steer this message.';
+      reason = 'Switch this turn to Supervised to steer this message.';
     else if (item.kind === 'chat' && item.compute && item.compute !== 'auto')
       reason = 'This message specifies hardware. Choose Auto to allow live steering of a regular message.';
     else if (item.kind === 'chat' && needsHardwareCheck(item, thread.lastCompute?.intent, item.displayIntent))

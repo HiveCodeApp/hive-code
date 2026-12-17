@@ -27,6 +27,7 @@ export type DesktopSettings = { keepRunning: boolean; notifications: boolean };
 export type ArcadeAction = 'ready' | 'closed' | { review: number };
 export interface ArcadeReceiver {
   prepareRawMouse?(): Promise<boolean>;
+  confineMouse?(): Promise<boolean>;
   onFrame(listener: (value: ArcadeFrame) => void): () => void;
   review(revision: number): void;
   close(): void;
@@ -46,9 +47,12 @@ export interface DesktopBridge {
      * chat at the end, the desktop opens it on the other computer.
      */
     move?(request: import('./moves').MoveRequest): Promise<import('./computers').ComputerReply>;
+    /** Every computer's projects. Live where connected, otherwise as last seen. Absent in older builds. */
+    projects?(): Promise<import('./computer-projects').ComputerProjectList[]>;
   };
   arcade?: {
     prepareRawMouse?(): Promise<boolean>;
+    confineMouse?(): Promise<boolean>;
     open(): Promise<boolean>;
     publish(value: ArcadeFrame): void;
     close(): void;

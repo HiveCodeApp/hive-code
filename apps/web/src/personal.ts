@@ -100,7 +100,7 @@ export function specialistOptions(profiles: ProfileCard[], accountId?: string, m
       description:
         unavailable ||
         [
-          p.access === 'read-only' ? 'Read-only' : p.access === 'ask' ? 'Ask' : 'Machine permissions',
+          p.access === 'read-only' ? 'Read-only' : p.access === 'ask' ? 'Supervised' : 'Thread settings',
           p.access === 'read-only' || !p.maxAgents
             ? 'Solo'
             : 'Up to ' + p.maxAgents + (p.maxAgents === 1 ? ' agent' : ' agents'),

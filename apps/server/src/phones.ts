@@ -90,7 +90,7 @@ type Options = {
   open?: (id: string, guard: () => void) => Promise<unknown>;
   available: Provider[];
   accounts: () => Account[];
-  permission: () => 'auto' | 'ask';
+  permission: () => import('../../../packages/contracts/src/index.ts').PermissionMode;
   draining: () => boolean;
   isolationEnabled: () => boolean;
 };
@@ -494,7 +494,8 @@ export function openPhones(opts: Options) {
             reason: t.secretRequest ? 'Enter the key on your computer.' : t.reason && redact(t.reason),
             account: t.accountId ? offered.find((a) => a.id === t.accountId)?.label : undefined,
             schedule: !!t.schedule,
-            permission: t.active?.permission ?? (restrictedAccess(t.personal) ? 'ask' : permission),
+            permission:
+              t.active?.permission ?? (restrictedAccess(t.personal) ? 'ask' : (t.permission ?? permission)),
             restricted: restrictedAccess(t.personal),
             workspace: t.isolated ? 'isolated' : t.scratch ? 'scratch' : 'project',
           }

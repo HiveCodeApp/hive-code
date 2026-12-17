@@ -170,7 +170,7 @@ nav .label span {
 nav .label[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
-nav :is(.settled-label, .snoozed-label) {
+nav .settled-label {
   border-top: 1px solid var(--line);
   padding-top: 5px;
 }
@@ -179,43 +179,43 @@ nav :is(.settled-label, .snoozed-label) {
   flex: none;
   overflow: clip;
 }
-.thread-list:is([data-thread-group='settled'], [data-thread-group='snoozed']) {
+.thread-list[data-thread-group='settled'] {
   --row-height: 30px;
 }
 @media (any-pointer: coarse) {
-  .thread-list:is([data-thread-group='settled'], [data-thread-group='snoozed']) {
+  .thread-list[data-thread-group='settled'] {
     --row-height: 44px;
   }
 }
-:is(#settled-threads, #snoozed-threads) .thread-link {
+#settled-threads .thread-link {
   display: flex;
   justify-content: flex-start;
   gap: 0;
   height: var(--row-height);
   padding: 0 calc(var(--row-height) + 6px) 0 10px;
 }
-:is(#settled-threads, #snoozed-threads) .mode-icon {
+#settled-threads .mode-icon {
   color: inherit;
 }
-:is(#settled-threads, #snoozed-threads) .thread-link:not(.chosen, :hover, :focus-visible) {
+#settled-threads .thread-link:not(.chosen, :hover, :focus-visible) {
   color: color-mix(in srgb, var(--muted) 80%, currentColor);
 }
-:is(#settled-threads, #snoozed-threads) .thread-summary {
+#settled-threads .thread-summary {
   flex: 1;
 }
-:is(#settled-threads, #snoozed-threads) .thread-project {
+#settled-threads .thread-project {
   display: block;
   flex: none;
   max-width: 32%;
   margin-left: 8px;
   text-align: right;
 }
-:is(#settled-threads, #snoozed-threads) .thread-settle {
+#settled-threads .thread-settle {
   bottom: 0;
   width: var(--row-height);
   height: var(--row-height);
 }
-:is(#settled-threads, #snoozed-threads) .thread-status {
+#settled-threads .thread-status {
   margin-left: 6px;
 }
 .settled-draft {
@@ -998,7 +998,7 @@ pre {
   padding: 6px 12px 12px;
   border: 1px dashed var(--line);
   border-radius: 15px;
-  background: var(--surface);
+  background: var(--paper);
 }
 .queued-message:last-child {
   margin-bottom: 0;
@@ -1201,6 +1201,62 @@ pre {
     display: none;
   }
 }
+.new-thread-options:not([hidden]) {
+  display: flex;
+}
+.new-thread-options {
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding-top: 6px;
+}
+.new-thread-options .dropdown {
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 12px;
+  gap: 5px;
+  background: var(--paper);
+}
+.mode-label {
+  color: var(--muted);
+  order: -1;
+}
+@container composer (width >= 400px) {
+  .new-thread-options .permission > svg:first-of-type {
+    display: none;
+  }
+}
+@container composer (width < 400px) {
+  .mode-label {
+    display: none;
+  }
+}
+.permission > svg:first-of-type {
+  order: -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .new-thread-options {
+    overflow: clip;
+    overflow-clip-margin: 2px;
+    transition:
+      height 180ms ease-out,
+      padding-top 180ms ease-out,
+      opacity 160ms ease-out,
+      display 180ms allow-discrete;
+  }
+  .new-thread-options[hidden] {
+    height: 0;
+    padding-top: 0;
+    opacity: 0;
+  }
+  @starting-style {
+    .new-thread-options:not([hidden]) {
+      height: 0;
+      padding-top: 0;
+      opacity: 0;
+    }
+  }
+}
 .permission-slot {
   min-width: 0;
   flex: none;
@@ -1249,7 +1305,7 @@ pre {
   .tools .permission {
     padding-inline: 6px;
   }
-  .permission svg {
+  .tools .permission svg {
     display: none;
   }
 }

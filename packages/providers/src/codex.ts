@@ -4,7 +4,7 @@ import { profileEnv, startProcess } from './process.ts';
 import {
   ProviderError,
   assertIdentifier,
-  automatic,
+  modeNow,
   clip,
   dict,
   effortLevel,
@@ -94,13 +94,18 @@ export async function runCodex(
     throw new ProviderError('input', 'Invalid reasoning level', 'codex');
 
   const keys = input.readOnly ? undefined : input.keys;
-  const auto = automatic(input);
+  const mode = modeNow(input);
+  const auto = mode === 'auto';
+  // Full access: no sandbox and no approvals, for this whole turn.
+  const full = mode === 'full';
+  // Auto-accept edits writes in the workspace sandbox like Auto. Anything beyond it asks the owner.
+  const writes = auto || mode === 'edits';
   // Codex accepts reviewer changes under "untrusted" but still routes every
   // prompt to the user. Use a switchable policy for interactive turns, keeping
   // writes gated when starting in Ask. A live switch never widens the sandbox.
   const switchable = !input.readOnly && !!input.onPermissionChange;
-  const approvalPolicy = auto || switchable ? 'on-request' : 'untrusted';
-  const readOnlySandbox = input.readOnly || (switchable && !auto);
+  const approvalPolicy = full ? 'never' : writes || switchable ? 'on-request' : 'untrusted';
+  const readOnlySandbox = !full && (input.readOnly || (switchable && !writes));
   let approvalsReviewer = auto ? 'auto_review' : 'user';
   const pending = new Map<RpcId, Pending>();
   const items = new Map<string, Dict>();
@@ -275,7 +280,7 @@ export async function runCodex(
       !input.readOnly &&
       !resolvedRequests.has(id) &&
       targets.every((path) => workspace.contains(path));
-    if (automatic(input) && eligibleForAuto()) return true;
+    if (modeNow(input) !== 'ask' && eligibleForAuto()) return true;
     const reason = str(params['reason']);
     return ask(
       id,
@@ -693,7 +698,7 @@ export async function runCodex(
     // A fresh isolated Windows profile otherwise silently opens workspace-write
     // as read-only. Leave configured, provisioned and managed sandboxes alone.
     let config: Dict | undefined;
-    if ((auto || switchable) && process.platform === 'win32' && input.profileEnv?.CODEX_HOME) {
+    if (!full && (writes || switchable) && process.platform === 'win32' && input.profileEnv?.CODEX_HOME) {
       const readiness = await request('windowsSandbox/readiness', {}).catch(() => undefined);
       if (readiness?.status === 'notConfigured') {
         const settings = await request('config/read', { cwd: workspace.root }).catch(() => undefined);
@@ -710,7 +715,7 @@ export async function runCodex(
       approvalsReviewer,
       // The level goes in as a setting of the thread, so the answer below reports it.
       config: input.effort !== undefined ? { ...config, model_reasoning_effort: input.effort } : config,
-      sandbox: readOnlySandbox ? 'read-only' : 'workspace-write',
+      sandbox: full ? 'danger-full-access' : readOnlySandbox ? 'read-only' : 'workspace-write',
       ...(input.model !== undefined ? { model: input.model } : {}),
     };
     const opened =
@@ -723,6 +728,7 @@ export async function runCodex(
     const sandboxType = str(sandbox?.['type']);
     const roots = list(sandbox?.['writableRoots']).map(String);
     const safeSandbox =
+      full ||
       sandboxType === 'readOnly' ||
       (!readOnlySandbox &&
         sandboxType === 'workspaceWrite' &&
@@ -771,15 +777,17 @@ export async function runCodex(
       cwd: workspace.root,
       approvalPolicy,
       approvalsReviewer,
-      sandboxPolicy: readOnlySandbox
-        ? { type: 'readOnly', networkAccess: false }
-        : {
-            type: 'workspaceWrite',
-            writableRoots: [],
-            networkAccess: false,
-            excludeSlashTmp: true,
-            excludeTmpdirEnvVar: true,
-          },
+      sandboxPolicy: full
+        ? { type: 'dangerFullAccess' }
+        : readOnlySandbox
+          ? { type: 'readOnly', networkAccess: false }
+          : {
+              type: 'workspaceWrite',
+              writableRoots: [],
+              networkAccess: false,
+              excludeSlashTmp: true,
+              excludeTmpdirEnvVar: true,
+            },
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
     });
@@ -795,13 +803,15 @@ export async function runCodex(
     // The running turn has its own reviewer. Updating the thread alone only
     // changes later turns. Already-issued shell approvals stay with the user.
     if (switchable)
-      input.onPermissionChange?.(async (mode) => {
+      input.onPermissionChange?.(async (next) => {
         await ready;
         if (settled || input.signal.aborted || !threadId || !turnId) throw Error('Turn ended');
+        // A turn without a sandbox can't get one back. The new mode starts with the next turn.
+        if (full && next !== 'full') throw Error('Full access lasts for this turn');
         const result = await request('turn/settings/update', {
           threadId,
           turnId,
-          approvalsReviewer: mode === 'auto' ? 'auto_review' : 'user',
+          approvalsReviewer: next === 'auto' || next === 'full' ? 'auto_review' : 'user',
         });
         if (result.status !== 'applied') throw Error('Reviewer change unavailable');
       });

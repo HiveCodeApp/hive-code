@@ -84,6 +84,7 @@
 .computer-actions button:not(.gold) {
   border: 1px solid var(--line);
 }
+.computer-add,
 .computer-form {
   display: grid;
   gap: 10px;
@@ -108,6 +109,9 @@
 .computer-form code {
   font: 12px var(--mono);
   user-select: all;
+}
+.computer-add .computer-form > input {
+  margin-top: 0;
 }
 .computer-form input[type='checkbox'] {
   margin: 0 5px 0 0;
@@ -145,7 +149,7 @@
 .copy-header > span {
   flex: 1;
 }
-.tools .runs-on {
+.new-thread-options .runs-on {
   max-width: 190px;
   font-size: 12px;
   gap: 5px;
@@ -160,8 +164,8 @@
 .runs-on > svg:first-of-type {
   display: none;
 }
-@media (width < 1050px) {
-  .tools .runs-on {
+@container composer (width < 400px) {
+  .new-thread-options .runs-on {
     max-width: 120px;
   }
   .runs-label {
@@ -232,15 +236,6 @@
     transform: rotate(360deg);
   }
 }
-@container composer (width < 435px) {
-  .runs-on .dropdown-value,
-  .runs-on > svg:last-child {
-    display: none;
-  }
-  .tools .runs-on {
-    padding-inline: 7px;
-  }
-}
 .chat-notice .move-status strong {
   display: block;
 }
@@ -301,4 +296,7 @@
   .account-computers > span {
     width: 100%;
   }
+}
+.computer-auto-update {
+  margin-top: 4px;
 }

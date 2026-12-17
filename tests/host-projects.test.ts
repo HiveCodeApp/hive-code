@@ -661,3 +661,37 @@ test('running projects come back after a restart and suspended turns resume', as
   for (const run of f.runs.slice(2)) finish(run);
   for (const id of [alpha, beta]) await until(async () => (await host.threads(id))[0].status === 'idle');
 });
+
+test('the desktop leaves a copy of the other computers, without this one, that survives a restart', async (t) => {
+  const f = fixture();
+  let host = await f.start();
+  t.after(async () => {
+    await host.app.close();
+    f.end();
+  });
+  const own = (await host.call(undefined, 'host-info')).body.host as string;
+  const other = randomUUID();
+  const report = {
+    name: 'Server',
+    computers: [
+      {
+        host: other,
+        name: 'Studio PC',
+        seen: 5,
+        projects: [{ id: 'c'.repeat(64), name: 'app', repo: 'team/app' }],
+      },
+      { host: own, name: 'Itself', seen: 5, projects: [] },
+    ],
+  };
+  assert.equal(
+    (await host.call(undefined, 'elsewhere', { ...report, computers: [{ path: '/home' }] })).status,
+    400,
+  );
+  assert.equal((await host.call(undefined, 'elsewhere', report)).status, 200);
+  const listed = async () => (await host.call(undefined, 'host-projects')).body;
+  assert.equal((await listed()).label, 'Server');
+  assert.deepEqual((await listed()).elsewhere, [report.computers[0]]);
+  await host.app.close();
+  host = await f.start();
+  assert.deepEqual((await listed()).elsewhere, [report.computers[0]]);
+});

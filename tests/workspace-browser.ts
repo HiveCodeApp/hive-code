@@ -360,8 +360,12 @@ try {
     });
     return samples;
   });
-  await button('Sleep').click();
-  await button('Sleep indefinitely').click();
+  // Seed a legacy sleeping thread through the service. Chat no longer offers Sleep.
+  const sleeping = await page.request.post(app.origin + '/api/command', {
+    headers: { origin: app.origin },
+    data: { key: randomUUID(), command: { kind: 'sleep', id: shared } },
+  });
+  assert.equal(sleeping.status(), 200);
   const notice = page.locator('.chat-alerts .chat-notice').filter({ has: button('Continue now') });
   const peerButton = notice.getByRole('button', { name: title });
   await peerButton.waitFor();
@@ -391,7 +395,7 @@ try {
   await shot('hive-wait', page);
   const [resume] = await Promise.all([page.waitForRequest('**/api/command'), button('Continue now').click()]);
   assert.deepEqual(resume.postDataJSON().command, { kind: 'resume', id: shared });
-  await button('Sleep').waitFor();
+  assert.equal(await button('Sleep').count(), 0);
   await notice.waitFor({ state: 'detached' });
 
   let reads = 0;

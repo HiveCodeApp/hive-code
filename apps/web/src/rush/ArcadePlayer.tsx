@@ -10,6 +10,7 @@ import {
   ViewTransition,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Gamepad2,
@@ -95,6 +96,7 @@ function Gallery({
   choose: (game: Game) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const pressed = useRef<HTMLButtonElement | null>(null);
   // The selected game claims its prepared frame in its layout effect.
   // Release any unused GPU resources after that handoff.
   useEffect(() => () => games.forEach((game) => game.cancel?.()), [games]);
@@ -136,10 +138,24 @@ function Gallery({
         {results.map((game) => (
           <ViewTransition key={game.key} default="arcade-tile">
             <button
+              type="button"
               onPointerEnter={() =>
                 game.prepare?.(gameEvent(game.slot.activity, activity, false).flight, roll)
               }
               onFocus={() => game.prepare?.(gameEvent(game.slot.activity, activity, false).flight, roll)}
+              // Complete a left mouse press on the same tile even if the
+              // desktop drops the following click. Touch keeps native scrolling.
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button === 0) pressed.current = e.currentTarget;
+              }}
+              onPointerLeave={() => (pressed.current = null)}
+              onPointerCancel={() => (pressed.current = null)}
+              onPointerUp={(e) => {
+                if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                const tile = pressed.current;
+                pressed.current = null;
+                if (tile === e.currentTarget) choose(game);
+              }}
               onClick={() => choose(game)}
             >
               <span {...gameArt(game.slot.game)} aria-hidden />
@@ -301,7 +317,9 @@ export function ArcadePlayer({
     if (fullscreen) void document.exitFullscreen().catch(() => {});
     else void document.documentElement.requestFullscreen().catch(() => {});
   };
-  return (
+  // The launcher lives inside the draggable Windows title bar. Keep the
+  // dialog and its input targets outside that region and its header styles.
+  return createPortal(
     <dialog
       className={
         'tool-dialog rush-dialog' +
@@ -436,6 +454,7 @@ export function ArcadePlayer({
           </div>
         </div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

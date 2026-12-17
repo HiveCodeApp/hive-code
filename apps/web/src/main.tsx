@@ -1,3 +1,4 @@
+import { PermissionPicker } from './PermissionPicker';
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
 import { HostPicker, changeProject, projectStatus } from './HostProjects';
@@ -42,7 +43,7 @@ import { quotaReset } from '../../../packages/contracts/src/quota-reset.ts';
 import { scheduleChoice } from './SchedulePanel';
 import { TaskHardware } from './TaskHardware';
 import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
-import { ThreadMenu, returnTime, useThreadMenu } from './ThreadMenu';
+import { ThreadMenu, useThreadMenu } from './ThreadMenu';
 import { readPreference, savePreference } from './browserPreference';
 import { useSidebarProjects } from './sidebarProjects';
 import { Dropdown } from './Dropdown';
@@ -84,6 +85,7 @@ import {
   useSyncExternalStore,
   ViewTransition,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   AttachButton,
@@ -131,7 +133,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { Accounts, AgentIcon, names } from './Accounts';
+import { Accounts, AgentIcon, changePanel as changeAccountPanel, names } from './Accounts';
 import { DecisionBody, TeamDecisions } from './TeamDecisions';
 import { SwarmSetup, SwarmBoard, defaultSwarm } from './Swarm';
 import { Picker, rememberedEffort, selectedModel, useModelCatalogs } from './Picker';
@@ -423,7 +425,7 @@ function ThreadGroup({
   revealId,
   children,
 }: {
-  title: 'Working' | 'Settled' | 'Snoozed';
+  title: 'Working' | 'Settled';
   count: number;
   searching: boolean;
   revealId?: string;
@@ -431,9 +433,7 @@ function ThreadGroup({
 }) {
   const group = title.toLowerCase();
   const key = `hive.${group}.expanded`;
-  const [open, setOpen] = useState(
-    () => searching || (readPreference(key) ?? String(title !== 'Snoozed')) === 'true',
-  );
+  const [open, setOpen] = useState(() => searching || (readPreference(key) ?? 'true') === 'true');
   const expanded = open || !!revealId;
   const list = useRef<HTMLDivElement>(null);
   const beforeToggle = useRef<Keyframe | null>(null);
@@ -585,7 +585,7 @@ function App() {
       accountId: '',
     }),
     [modes, setModes] = useState<Record<string, DraftMode>>({}),
-    [manageAccounts, manage] = useState(false),
+    [manageAccounts, manage] = useState<'list' | 'add'>(),
     [entered, enter] = useState(false),
     [retrying, retry] = useState('');
   const [defaultModel, setDefaultModel] = useState(readDefaultModel),
@@ -601,6 +601,7 @@ function App() {
   const [schedule, setSchedule] = useState<Schedule>(),
     [timeOpen, showTime] = useState(false),
     [managing, setManaging] = useState<Thread['schedule']>(),
+    [draftPermission, setDraftPermission] = useState<Snapshot['permission']>(),
     [savingPermission, setSavingPermission] = useState(false),
     [search, filter] = useState('');
   const [showAllSettled, setShowAllSettled] = useState(false);
@@ -632,16 +633,13 @@ function App() {
   );
   const [missingProject, setMissingProject] = useState(false);
   const [copyRow, readCopy] = useState<ProjectThread>();
+  /** A row whose chat is opening on another computer. */
+  const [opening, setOpening] = useState<string>();
   const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
   const canSwitch = !!projectDesktop || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
-  const [snoozeTarget, setSnoozeTarget] = useState<SidebarThread>();
-  const snoozeModal = useModal(() => {
-    setSnoozeTarget(undefined);
-    fail('');
-  });
   const [sidebarError, setSidebarError] = useState('');
   const reportSidebar = (reason: string) => startTransition(() => setSidebarError(reason));
   const restoreRow = useRef<string>(undefined);
@@ -896,6 +894,7 @@ function App() {
             setProfileRef(saved.options.profile);
             setContextChoice(saved.options.context);
             setSchedule(saved.options.schedule);
+            setDraftPermission(saved.options.permission);
             setWorktreeChoice(saved.options.worktree);
             setSeparateDraft(saved.options.separate);
             // A recovered prompt must never acquire a new automatic destination.
@@ -923,10 +922,9 @@ function App() {
             });
         }
         // Animate sidebar moves and changes to waits without freezing streaming text or elapsed time.
-        const { working, settled, snoozed } = sidebarGroups(next.threads);
+        const { working, settled } = sidebarGroups(next.threads);
         const layout = JSON.stringify([
           working.map((x) => [x.id, x.waitFor, x.pinned, x.title]),
-          snoozed.map((x) => [x.id, x.snoozedUntil, x.pinned, x.title]),
           settled.map((x) => [x.id, x.waitFor, x.status, x.goalPaused, x.title]),
           next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
           next.threads.flatMap((t) => (t.secretRequest ? [t.secretRequest.id] : [])),
@@ -1099,6 +1097,7 @@ function App() {
       files: attachments.drafts,
       options: {
         model: selection,
+        permission: draftPermission,
         profile: profileModel && profileRef ? { ...profileRef, effort: draftEffort } : profileRef,
         context: contextChoice,
         schedule,
@@ -1127,6 +1126,7 @@ function App() {
     profileRef,
     contextChoice,
     schedule,
+    draftPermission,
     worktreeChoice,
     separateDraft,
     profileModel,
@@ -1143,7 +1143,8 @@ function App() {
   const lastAssistant = t?.messages.findLast((m) => !m.agent && m.role === 'assistant');
   const streamingMessage =
     t?.active && t.status === 'running' && last?.role === 'assistant' ? last : undefined;
-  const showAccounts = manageAccounts || (!entered && !state?.accounts.some((a) => a.connected));
+  // After startup, a newly connected profile must not dismiss setup.
+  const showAccounts = !!manageAccounts || !entered;
   const projectUnavailable =
     missingProject ||
     (sidebar.host &&
@@ -1319,12 +1320,19 @@ function App() {
         readCopy(row);
       });
   };
-  const navigate = (id = '') => {
+  const navigate = (id = '', switchingComputer = false) => {
     setReviewSlot(undefined);
-    if (copyRow) viewCopy();
+    if (copyRow) {
+      if (switchingComputer) readCopy(undefined);
+      else viewCopy();
+    }
     showAgent(undefined);
     editThread(id);
-    if (!!id !== !!selected && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    if (
+      !switchingComputer &&
+      !!id !== !!selected &&
+      matchMedia('(prefers-reduced-motion: no-preference)').matches
+    ) {
       startTransition(() => {
         addTransitionType('draft');
         pick(id);
@@ -1341,6 +1349,42 @@ function App() {
     follow.current = true;
     setShowJump(false);
   };
+  // A retained desktop page keeps its own stream, editor and scroll position.
+  // Only acknowledge a chat if it belongs to this loaded project. Otherwise
+  // the desktop uses the normal project-open and focused history path.
+  const resumeWorkspace = useEffectEvent((event: Event) => {
+    const { project, thread, look } = (event as CustomEvent).detail;
+    if (!state || locked || replacement || (project && state.hostProjectId !== project)) return;
+    if (thread && document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    flushSync(() => {
+      for (const key of [
+        'hive.theme',
+        'hive.chatText',
+        'hive.runsOn',
+        'hive.readAloudVoice',
+        'hive.voice.pause',
+      ]) {
+        if (typeof look[key] !== 'string' || readPreference(key) === look[key]) continue;
+        savePreference(key, look[key]);
+        if (key === 'hive.theme') changeTheme(look[key] !== 'light');
+        if (key === 'hive.chatText') setChatText(readChatText());
+        if (key === 'hive.runsOn') window.dispatchEvent(new Event('hive-preferences'));
+        if (key === 'hive.readAloudVoice') window.dispatchEvent(new Event('hive:playback-voice'));
+      }
+      setOpening(undefined);
+      if (thread) {
+        enter(true);
+        if (thread !== selected || copyRow) navigate(thread, true);
+      }
+    });
+  });
+  useEffect(() => {
+    if (!window.hiveDesktop) return;
+    const resume = (event: Event) => resumeWorkspace(event);
+    window.addEventListener('hive-resume', resume);
+    return () => window.removeEventListener('hive-resume', resume);
+  }, []);
   const reviewComposer = (slot: string) => {
     const team = slot.startsWith('team:');
     navigate(team ? slot.slice(5) : slot);
@@ -1670,6 +1714,7 @@ function App() {
               {projectsOpen && (
                 <HostPicker
                   host={sidebar.host}
+                  computers={computers}
                   close={() => showProjects(undefined)}
                   refresh={sidebar.refresh}
                   confirmSwitch={confirmPageChange}
@@ -1738,19 +1783,15 @@ function App() {
   const active = live && !summarizing && (!t?.parent || t.swarmWorker) ? t?.active : undefined;
   const restriction = t ? restrictedAccess(t.personal) : selectedProfile?.access;
   const restricted = restriction === 'ask' || restriction === 'read-only';
-  const showPermission =
-    live &&
-    !summarizing &&
-    (!t?.parent || t.swarmWorker) &&
-    (restricted || (active?.permission ?? state.permission) === 'ask');
-  const savePermission = (mode: Snapshot['permission']) =>
-    call('permission', t && active && !restricted ? { mode, thread: t.id, turn: active.id } : mode);
-  const changePermission = async () => {
-    if (savingPermission || !online || restricted) return;
+  const showPermission = !!t && live && !summarizing && (!t.parent || !!t.swarmWorker);
+  const threadPermission = restricted ? 'ask' : (active?.permission ?? t?.permission ?? state.permission);
+  const newPermission = restricted ? 'ask' : (draftPermission ?? state.permission);
+  const changePermission = async (mode: Snapshot['permission']) => {
+    if (!t || savingPermission || !online || restricted) return;
     setSavingPermission(true);
     fail('');
     try {
-      await savePermission('auto');
+      await call('permission', { mode, thread: t.id, turn: active?.id });
     } catch (error) {
       fail((error as Error).message);
     } finally {
@@ -1845,9 +1886,11 @@ function App() {
       setSeparateDraft(false);
     }
   };
-  const openAccounts = () => {
-    manage(true);
-    showMenu(false);
+  const openAccounts = (view: 'list' | 'add' = 'list') => {
+    changeAccountPanel(() => {
+      manage(view);
+      showMenu(false);
+    });
   };
   const hold = writeFailed
     ? 'Copy your drafts, check storage, then quit Hive from the tray and reopen it.'
@@ -1862,26 +1905,29 @@ function App() {
             : unsent
               ? 'Send or clear unsent drafts to restart. Find them in Settings → General → Workspace health.'
               : '';
-  const finishAccounts = (a?: Account) => {
-    manage(false);
-    enter(true);
+  const selectAccount = (a: Account) => {
+    // Confirmation can arrive before the host publishes the connected row.
+    stream.current?.refresh();
     // Confirming a provider makes it available for future work. Only the
     // draft's own model picker can change where its existing text is sent.
     const pinned = pinNewDraft();
-    if (a) {
-      if (!pinned && !selected && defaultModel && defaultModel.accountId !== a.id) {
-        void chooseAccount(a);
-        return;
-      }
-      rememberAccount(a.id);
-      if (!pinned) {
-        setOverride(undefined);
-        if (!selected && provider === 'demo') setTeam(undefined);
-      }
-      setAutomatic({ provider: a.provider, accountId: a.id });
-    } else if (!accounts.length) {
+    if (!pinned && !selected && defaultModel && defaultModel.accountId !== a.id) {
+      void chooseAccount(a);
+      return;
+    }
+    rememberAccount(a.id);
+    if (!pinned) {
+      setOverride(undefined);
+      if (!selected && provider === 'demo') setTeam(undefined);
+    }
+    setAutomatic({ provider: a.provider, accountId: a.id });
+  };
+  const finishAccounts = () => {
+    manage(undefined);
+    enter(true);
+    if (!accounts.length) {
       if (!entered) rememberAccount('demo');
-      if (!pinned) {
+      if (!pinNewDraft()) {
         if (!selected) setTeam(undefined);
         setOverride(undefined);
       }
@@ -1918,6 +1964,8 @@ function App() {
           <Accounts
             state={state}
             first={!entered}
+            adding={manageAccounts === 'add'}
+            selectAccount={selectAccount}
             done={finishAccounts}
             offline={!!computers && !online}
             computer={
@@ -2084,6 +2132,7 @@ function App() {
           }
         : {
             kind: 'create',
+            permission: newPermission,
             contextChoice: localContext,
             profile: selectedProfile && { id: selectedProfile.id, revision: selectedProfile.revision },
             compute,
@@ -2122,6 +2171,7 @@ function App() {
       if (!t) {
         setOverride(undefined);
         setKeepHere(false);
+        setDraftPermission(undefined);
         setWorktreeChoice(undefined);
         resetContext();
         setSeparateDraft(false);
@@ -2151,7 +2201,7 @@ function App() {
     Date.now(),
     sidebar.group,
   );
-  const { working, settled, snoozed } = threadGroups(rows, order);
+  const { working, settled } = threadGroups(rows, order);
   const settledDrop = arrived && moving?.settled && moving.order ? moving.id : undefined;
   const previewSettled = !search && !showAllSettled && settled.length > settledPreviewSize;
   // A drop after the last preview row must be visible when ThreadGroup scrolls to it.
@@ -2281,7 +2331,12 @@ function App() {
     if (!(sidebar.host && !owner ? confirmPageChange() : confirmProject())) return;
     try {
       if (owner) {
-        await openComputer(owner.id, x.project, x.id);
+        // Mark the row at once. The desktop holds this page on screen until the chat
+        // has loaded there, then fades over to it.
+        setOpening(x.id);
+        await openComputer(owner.id, x.project, x.id).finally(() => {
+          setOpening(undefined);
+        });
         return;
       }
       if (sidebar.host) {
@@ -2345,9 +2400,9 @@ function App() {
       ? (x.copy?.projectName ?? sidebar.projects.find((p) => p.id === x.project)?.name)
       : threadProject;
     const tip = remote ? name : state.project;
-    const compact = !!(x.settled || x.snoozedUntil);
-    const draggable = !remote && !x.snoozedUntil;
-    const chosen = copyRow ? x.id === copyRow.id : !remote && x.id === selected;
+    const compact = !!x.settled;
+    const draggable = !remote;
+    const chosen = opening ? x.id === opening : copyRow ? x.id === copyRow.id : !remote && x.id === selected;
     const changing = renaming === x.id && !remote;
     const generating = writing.includes(x.id);
     const editing = !remote && !!(drafts[x.id]?.trim() || drafts['team:' + x.id]?.trim());
@@ -2360,7 +2415,7 @@ function App() {
           data-remote={remote || undefined}
           data-pinned={x.pinned}
           {...(changing ? {} : context.events(x.id))}
-          data-status={x.snoozedUntil ? 'snoozed' : x.settled ? 'settled' : 'working'}
+          data-status={x.settled ? 'settled' : 'working'}
         >
           {changing && (
             <RenameThread
@@ -2410,11 +2465,7 @@ function App() {
               )}
               <span>{x.title}</span>
             </span>
-            {remote ? (
-              <RemoteStatus waiting={x.waiting} compact={compact} />
-            ) : (
-              !x.snoozedUntil && <ThreadStatus thread={x} />
-            )}
+            {remote ? <RemoteStatus waiting={x.waiting} compact={compact} /> : <ThreadStatus thread={x} />}
             {(!remote || multiple) && !compact && (
               <span className="thread-footer">
                 <span className="thread-machine" data-tip={machine}>
@@ -2470,9 +2521,6 @@ function App() {
                 {name}
               </span>
             )}
-            {x.snoozedUntil && (
-              <time dateTime={new Date(x.snoozedUntil).toISOString()}>{returnTime(x.snoozedUntil)}</time>
-            )}
           </button>
           {draggable && !changing && (
             <button
@@ -2514,33 +2562,16 @@ function App() {
           rename={() => startTransition(() => renameRow(target.id))}
           generating={writing.includes(target.id)}
           generate={() => generate(target.id)}
-          pick={() => {
-            fail('');
-            setSnoozeTarget(menuThread);
-          }}
           move={(project) => relocate(target.id, project)}
           open={() => {
             if ('project' in menuThread) void openOther(menuThread);
           }}
         />
       )}
-      {snoozeTarget && (
-        <TimeDialog
-          sleep
-          snooze
-          modal={snoozeModal}
-          pending={pending}
-          error={error}
-          schedule={snoozeTarget.snoozedUntil ? { at: snoozeTarget.snoozedUntil } : undefined}
-          save={async (choice) => {
-            if (choice && (await send({ kind: 'snooze', id: snoozeTarget.id, until: choice.at })))
-              await snoozeModal.dismiss();
-          }}
-        />
-      )}
       {projectsOpen && sidebar.host && (
         <HostPicker
           host={sidebar.host}
+          computers={computers}
           refresh={sidebar.refresh}
           close={() => showProjects(undefined)}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
@@ -2550,6 +2581,7 @@ function App() {
       {projectsOpen && projectDesktop && (
         <ProjectPicker
           desktop={projectDesktop}
+          computers={computers}
           accounts={accounts}
           selected={chosen?.id}
           startHere={projectsOpen === 'projects' ? newThread : undefined}
@@ -2685,11 +2717,6 @@ function App() {
               </span>
             </div>
           )}
-          {!!snoozed.length && (
-            <ThreadGroup title="Snoozed" count={snoozed.length} searching={!!search}>
-              {snoozed.map(threadRow)}
-            </ThreadGroup>
-          )}
           {!!settled.length && (
             <ThreadGroup title="Settled" count={settled.length} searching={!!search} revealId={settledDrop}>
               {visibleSettled.map(threadRow)}
@@ -2723,6 +2750,7 @@ function App() {
             accounts={accounts}
             chosen={chosen}
             usage={state.usage}
+            limits={state.limits}
             manage={openAccounts}
             project={projectName}
           />
@@ -2915,19 +2943,6 @@ function App() {
             </ViewTransition>
           )}
           <TerminalButton />
-          {t && !activeThread && !t.retired && t.status !== 'sleeping' && !pastAssignment && online && (
-            <button
-              data-tip="Sleep"
-              aria-label="Sleep"
-              aria-haspopup="dialog"
-              onClick={() => {
-                fail('');
-                showTime(true);
-              }}
-            >
-              <Moon size={15} />
-            </button>
-          )}
           <Arcade
             ref={arcade}
             draftSong={
@@ -3023,7 +3038,7 @@ function App() {
               </ChatNotice>
               <CompactionNotice key={t?.id} thread={t} />
               <ChatNotice timerKey={error} dismiss={() => fail('')}>
-                {error && error !== projectStorageError && !timeOpen && !snoozeTarget && !reviewRequest && (
+                {error && error !== projectStorageError && !timeOpen && !reviewRequest && (
                   <div role="alert">
                     <RuntimeText text={error} />
                   </div>
@@ -3441,19 +3456,14 @@ function App() {
                     )}
                     {summarizing && <span className="muted">Read-only summary</span>}
                     <div className="permission-slot" hidden={!showPermission} inert={!showPermission}>
-                      <button
-                        className="permission"
-                        data-tip={
-                          restricted
-                            ? 'Tool access limited by this specialist'
-                            : `Switch to Auto for ${active ? 'this turn and ' : ''}future turns on this machine. Choose the default in Settings → General.`
-                        }
-                        disabled={restricted || !online || savingPermission || pending}
-                        onClick={changePermission}
-                      >
-                        <ShieldCheck size={15} />
-                        <RuntimeText text={restriction === 'read-only' ? 'Read-only' : 'Ask'} />
-                      </button>
+                      <PermissionPicker
+                        label="Thread mode"
+                        value={threadPermission}
+                        change={changePermission}
+                        disabled={!online || savingPermission || pending}
+                        restricted={restricted}
+                        readOnly={restriction === 'read-only'}
+                      />
                     </div>
                     {!t?.parent && !dictating && hasDraft && (
                       <TaskHardware
@@ -3644,7 +3654,6 @@ function App() {
                     )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
-                    {!selected && placement?.picker(pending)}
                     <div className="composer-project-slot">
                       {canSwitch ? (
                         <button
@@ -3730,19 +3739,31 @@ function App() {
                     </div>
                   </div>
                 </div>
+                <div className="new-thread-options" hidden={!!selected} inert={!!selected}>
+                  {placement?.picker(pending)}
+                  <PermissionPicker
+                    label="New thread mode"
+                    showLabel
+                    value={newPermission}
+                    change={setDraftPermission}
+                    disabled={pending}
+                    restricted={restricted}
+                    readOnly={restriction === 'read-only'}
+                  />
+                </div>
               </ViewTransition>
             )}
           </div>
         </div>
       </ChatWorkspace>
-      {timeOpen && (
+      {timeOpen && (!t || managing) && (
         <TimeDialog
-          sleep={!!t && !managing}
           schedule={managing ? scheduleChoice(managing) : t ? undefined : schedule}
           manager={
             t && managing
               ? {
                   current: managing,
+                  permission: restricted ? 'ask' : (t.permission ?? state.permission),
                   target: chosen ? accountLabel(chosen) : providers[t.provider],
                   ready: t.status === 'idle' && !t.goalPaused && !needsAccount,
                   change: async (action) => {
@@ -3768,7 +3789,7 @@ function App() {
                 }))
               )
                 return;
-            } else if (t && !(await send({ kind: 'sleep', id: t.id, at: choice?.at }))) return;
+            }
             await timeModal.dismiss(() => {
               if (!t) setSchedule(choice);
             });
@@ -3815,13 +3836,12 @@ function App() {
           }
           state={state}
           modal={settingsModal}
-          selectAccount={finishAccounts}
+          selectAccount={selectAccount}
           dark={dark}
           theme={changeTheme}
           chatText={chatText}
           setChatText={setChatText}
-          turnMode={restricted ? undefined : active?.permission}
-          permission={savePermission}
+          permission={(mode) => call('permission', mode)}
           autoTitles={(enabled) => call('auto-titles', enabled)}
           saveDrainage={(value) => call('account-drainage', value)}
           saveAutoSettle={(value) => call('auto-settle', value)}

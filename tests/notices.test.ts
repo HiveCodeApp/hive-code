@@ -116,7 +116,7 @@ test('package collection refuses missing licenses, changed attribution, invalid 
   assert.throws(() => notices.include('alias', join(modules, 'repeated')), /metadata/);
 });
 
-test('the embedded Stratos icons keep their reviewed notice through desktop packaging', (t) => {
+test('the embedded Aim Relay icons keep their reviewed notice through desktop packaging', (t) => {
   const { root, dep } = setup(t);
   const dir = join(root, 'third-party', 'lucide');
   mkdirSync(dir, { recursive: true });
@@ -126,7 +126,7 @@ test('the embedded Stratos icons keep their reviewed notice through desktop pack
   dep('lucide-react', 'Separate icon component license');
   const web = createNotices(root);
   web.include('lucide-react');
-  web.includeStratosIcons();
+  web.includeAimRelayIcons();
   const desktop = createNotices(root).emit(web.emit());
   const notices = parseNotices(desktop.text);
   assert.equal(notices.length, 2);
@@ -140,7 +140,7 @@ test('the embedded Stratos icons keep their reviewed notice through desktop pack
     },
   );
   writeFileSync(file, 'changed attribution');
-  assert.throws(() => createNotices(root).includeStratosIcons(), /attribution changed/);
+  assert.throws(() => createNotices(root).includeAimRelayIcons(), /attribution changed/);
 });
 
 test('an unreviewed ONNX runtime cannot reuse the pinned attribution', (t) => {
