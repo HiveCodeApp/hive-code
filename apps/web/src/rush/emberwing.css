@@ -1,0 +1,82 @@
+﻿.ember-stage {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: #130e2b;
+}
+.ember-stage .ember-flight {
+  position: relative;
+  width: min(100cqw, 180cqh);
+  aspect-ratio: 9/5;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+  cursor: pointer;
+  touch-action: none;
+  container-type: inline-size;
+}
+.ember-flight canvas {
+  width: 100%;
+  display: block;
+}
+.ember-score,
+.ember-time,
+.ember-message {
+  position: absolute;
+  border-radius: 16px;
+  background: #170f34ed;
+  padding: 1cqw 2cqw;
+  font-size: max(11px, 1.65cqw);
+  font-weight: 700;
+  pointer-events: none;
+}
+.ember-score {
+  top: 3%;
+  left: 2%;
+  letter-spacing: 0.1em;
+}
+.ember-time {
+  top: 3%;
+  right: 2%;
+  color: #ffdc67;
+}
+.ember-message {
+  display: grid;
+  text-align: center;
+  gap: 1.5cqw;
+  padding: 3cqw;
+  box-shadow:
+    0 10px 45px #290e3b80,
+    inset 0 0 0 1px #ffc98255;
+}
+.ember-message strong {
+  font-size: 5cqw;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: #ffce66;
+}
+.ember-message b {
+  background: #ffce66;
+  color: #361436;
+  padding: 1.3cqw;
+  border-radius: 30px;
+}
+.ember-time,
+.ember-message {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+.ember-time[data-show='false'],
+.ember-message[aria-hidden='true'] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ember-time,
+  .ember-message {
+    transition: none;
+  }
+}

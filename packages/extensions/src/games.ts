@@ -52,6 +52,13 @@ export const arcadeGames = [
     summary: 'Dodge defenders, dunk and score touchdowns in Prime Time.',
     keywords: 'prime time',
   },
+  {
+    game: 'emberwing',
+    id: 'emberwing',
+    name: 'Emberwing',
+    summary: 'Flap through shifting crystals. Catch shields and bend time in an endless volcanic canyon.',
+    keywords: 'bird phoenix flight hard',
+  },
 ] as const satisfies readonly ArcadeEntry[];
 
 type ArcadeEntry = { game: string; id: string; name: string; summary: string; keywords?: string };

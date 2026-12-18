@@ -10,6 +10,12 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - Aim Relay captures the mouse during drills. Press **P** or **Esc** to pause and release it. Switching windows or finishing a drill also releases it.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
+## Emberwing
+
+Tap, click or press **Space** to lift the phoenix. Coast down between flaps. Each crystal gate scores one point once your tail clears it. The canyon speeds up, the gaps narrow and the fifth gate starts to drift. Press **P** to pause or resume.
+
+Fly through the aqua shield to shatter the next crystal you hit. It won't save you at the top or bottom of the canyon. The gold hourglass slows the entire flight for five seconds. Your best score lasts for the arcade session.
+
 ## Aim Relay
 
 Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge code** to play the same mix of settings and seed as a friend. Under **Playlists**, try the daily run, follow a circuit or build a custom sequence. Use the sliders beside **Start run** to edit a drill. Choose **Race against** for a live score difference against a simulated pace or your personal best.
