@@ -1,7 +1,7 @@
 ﻿import { birdX, type Canyon } from './canyon';
 
 export function paint(c: CanvasRenderingContext2D, run: Canyon, reduced: boolean) {
-  const { distance, time } = run;
+  const { distance } = run;
   function shape(color: string, ...xy: number[]) {
     c.fillStyle = color;
     c.beginPath();
@@ -77,7 +77,6 @@ export function paint(c: CanvasRenderingContext2D, run: Canyon, reduced: boolean
   for (const g of run.gates) {
     c.save();
     c.translate(g.x, g.y);
-    if (g.broken) c.globalAlpha = reduced ? 0 : Math.max(0, 1 - (time - g.broken) * 6);
     for (const dir of [-1, 1]) {
       c.save();
       c.scale(1, dir);
@@ -97,34 +96,9 @@ export function paint(c: CanvasRenderingContext2D, run: Canyon, reduced: boolean
       c.restore();
     }
     c.restore();
-    if (g.power) {
-      c.save();
-      c.translate(g.x, g.y);
-      const fade = g.taken ? (reduced ? 1 : Math.min(1, (time - g.taken) * 6)) : 0;
-      c.globalAlpha = 1 - fade;
-      c.scale(1 + fade, 1 + fade);
-      const shield = g.power === 'shield';
-      const color = shield ? '#53ffe2' : '#ffe16c';
-      c.shadowBlur = 16;
-      c.shadowColor = color;
-      dot(0, 0, 18, color);
-      c.shadowBlur = 0;
-      dot(0, 0, 15, '#171536');
-      if (shield) shape(color, -9, -7, 0, -10, 9, -7, 8, 3, 0, 11, -8, 3);
-      else shape(color, -8, -9, 8, -9, 2, 0, 8, 9, -8, 9, -2, 0);
-      c.restore();
-    }
   }
   c.save();
   c.translate(birdX, run.y);
-  if (reduced ? run.shield : run.shieldGlow) {
-    c.globalAlpha = reduced ? 1 : run.shieldGlow;
-    dot(0, 0, 32, '#46ffe336');
-    c.strokeStyle = '#72ffec';
-    c.lineWidth = 2;
-    c.stroke();
-    c.globalAlpha = 1;
-  }
   c.rotate(reduced ? 0 : Math.min(0.95, run.velocity * 0.00135));
   const wing = reduced ? 0 : Math.max(0, -run.velocity / 337);
   c.shadowBlur = 14;

@@ -4,9 +4,6 @@
   y: number;
   half: number;
   index: number;
-  power?: 'shield' | 'slow';
-  taken?: number;
-  broken?: number;
   passed?: boolean;
 };
 
@@ -19,9 +16,6 @@ export class Canyon {
   velocity = 0;
   distance = 0;
   time = 0;
-  slow = 0;
-  shield = false;
-  shieldGlow = 0;
   gates: Gate[] = [];
 
   constructor() {
@@ -30,9 +24,7 @@ export class Canyon {
 
   reset() {
     this.phase = 'ready';
-    this.score = this.velocity = this.distance = this.time = this.slow = 0;
-    this.shield = false;
-    this.shieldGlow = 0;
+    this.score = this.velocity = this.distance = this.time = 0;
     this.y = 250;
     this.gates = [];
     this.add();
@@ -49,7 +41,6 @@ export class Canyon {
       y: base,
       index,
       half: Math.max(51, 76 - index),
-      power: index % 8 === 2 ? 'shield' : index % 8 === 6 ? 'slow' : undefined,
     });
   }
 
@@ -59,16 +50,14 @@ export class Canyon {
     this.velocity = -337;
   }
 
-  advance(seconds: number, sound: (cue: 'pass' | 'slow' | 'shield' | 'crash' | 'break') => void) {
-    // Subdivide long frames so neither pickups nor crystal edges can be skipped.
+  advance(seconds: number, sound: (cue: 'pass' | 'crash') => void) {
+    // Subdivide long frames so crystal edges cannot be skipped.
     while (seconds > 0 && this.phase === 'flying') {
-      const step = Math.min(seconds, 1 / 120);
-      seconds -= step;
-      const dt = step * (this.slow > 0 ? 0.67 : 1);
-      this.slow = Math.max(0, this.slow - step);
+      const dt = Math.min(seconds, 1 / 120);
+      seconds -= dt;
       this.time += dt;
-      this.shieldGlow = Math.max(0, Math.min(1, this.shieldGlow + (this.shield ? 7 : -7) * dt));
-      const dx = dt * Math.min(398, 263 + this.score * 6);
+      // Keep gaining speed after every gate, approaching 443 without changing flap physics.
+      const dx = dt * (263 + (180 * this.score) / (this.score + 16));
       this.distance += dx;
       this.velocity += 1450 * dt;
       this.y += this.velocity * dt;
@@ -82,20 +71,9 @@ export class Canyon {
           gate.y = gate.base + Math.sin(this.time * 2.3 + gate.index) * Math.min(32, gate.index * 2);
         const x = gate.x - birdX;
         const dy = Math.abs(this.y - gate.y);
-        if (gate.power && !gate.taken && Math.hypot(x, dy) < 29) {
-          gate.taken = this.time;
-          if (gate.power === 'shield') this.shield = true;
-          else this.slow = 5;
-          sound(gate.power);
-        }
-        if (!gate.broken && Math.abs(x) < 39 && dy > gate.half - 11) {
-          if (!this.shield) {
-            this.phase = 'lost';
-            return sound('crash');
-          }
-          this.shield = false;
-          gate.broken = this.time;
-          sound('break');
+        if (Math.abs(x) < 39 && dy > gate.half - 11) {
+          this.phase = 'lost';
+          return sound('crash');
         }
         if (x < -39 && !gate.passed) {
           gate.passed = true;

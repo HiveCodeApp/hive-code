@@ -56,7 +56,7 @@ export const arcadeGames = [
     game: 'emberwing',
     id: 'emberwing',
     name: 'Emberwing',
-    summary: 'Flap through shifting crystals. Catch shields and bend time in an endless volcanic canyon.',
+    summary: 'Fly through shifting crystal gates in a volcanic canyon. Each gate makes you faster.',
     keywords: 'bird phoenix flight hard',
   },
 ] as const satisfies readonly ArcadeEntry[];

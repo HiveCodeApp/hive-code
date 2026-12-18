@@ -22,7 +22,6 @@
   display: block;
 }
 .ember-score,
-.ember-time,
 .ember-message {
   position: absolute;
   border-radius: 16px;
@@ -36,11 +35,6 @@
   top: 3%;
   left: 2%;
   letter-spacing: 0.1em;
-}
-.ember-time {
-  top: 3%;
-  right: 2%;
-  color: #ffdc67;
 }
 .ember-message {
   display: grid;
@@ -63,19 +57,16 @@
   padding: 1.3cqw;
   border-radius: 30px;
 }
-.ember-time,
 .ember-message {
   transition:
     opacity 160ms ease,
     transform 160ms ease;
 }
-.ember-time[data-show='false'],
 .ember-message[aria-hidden='true'] {
   opacity: 0;
   transform: translateY(6px) scale(0.97);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ember-time,
   .ember-message {
     transition: none;
   }

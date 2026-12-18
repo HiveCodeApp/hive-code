@@ -14,7 +14,6 @@ export default function Emberwing({ run, held, sound }: GameProps & { run: Canyo
   const canvas = useRef<HTMLCanvasElement>(null);
   const [phase, setPhase] = useState(run.phase);
   const [score, setScore] = useState(run.score);
-  const [slow, setSlow] = useState(0);
   const retry = useRef(0);
   function pause() {
     if (run.phase !== 'flying') return;
@@ -69,7 +68,6 @@ export default function Emberwing({ run, held, sound }: GameProps & { run: Canyo
       last = now;
       paint(ctx, run, motion.matches);
       setScore(run.score);
-      setSlow(Math.ceil(run.slow));
       if (!held && run.phase === 'flying') frame = requestAnimationFrame(draw);
     }
     draw(last);
@@ -101,14 +99,11 @@ export default function Emberwing({ run, held, sound }: GameProps & { run: Canyo
           <span className="ember-score">
             GATES {score}　·　BEST {run.best}
           </span>
-          <span className="ember-time" data-show={slow > 0}>
-            Slow time {slow}s
-          </span>
           {(['ready', 'paused', 'lost'] as const).map((key) => (
             <span key={key} className="ember-message" aria-hidden={phase !== key}>
               <strong>{titles[key]}</strong>
               <span>
-                {key === 'lost' ? score + ' gates cleared' : 'Aqua shields block one hit · Gold slows time'}
+                {key === 'lost' ? score + ' gates cleared' : 'Each gate you clear makes you fly faster'}
               </span>
               <b>Tap or press Space to {actions[key].toLowerCase()}</b>
             </span>

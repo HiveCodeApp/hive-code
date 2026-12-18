@@ -281,7 +281,7 @@ export class ArcadeSound {
       this.note(bass * [3, 4, 2.5, 3, 5, 4, 6, 3][beat % 8], 0, 0.16, 0.017);
   }
 
-  emberwing(cue: 'flap' | 'pass' | 'shield' | 'slow' | 'break' | 'crash') {
+  emberwing(cue: 'flap' | 'pass' | 'crash') {
     switch (cue) {
       case 'flap':
         this.note(310, 0, 0.095, 0.09, 930);
@@ -290,15 +290,6 @@ export class ArcadeSound {
       case 'pass':
         this.note(740, 0, 0.15, 0.1);
         this.note(1109, 0.055, 0.23, 0.08);
-        break;
-      case 'shield':
-        [554, 740, 932, 1480].forEach((hz, i) => this.note(hz, i * 0.045, 0.32, 0.1));
-        break;
-      case 'slow':
-        [880, 1320].forEach((hz) => this.note(hz, 0, 0.65, 0.12, hz / 4));
-        break;
-      case 'break':
-        [1640, 1110, 720].forEach((hz, i) => this.note(hz, i * 0.027, 0.18, 0.13, 310));
         break;
       case 'crash':
         this.note(270, 0, 0.48, 0.24, 38);

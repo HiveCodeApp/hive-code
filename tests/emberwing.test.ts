@@ -2,20 +2,12 @@
 import { test } from 'node:test';
 import { Canyon, birdX } from '../apps/web/src/rush/canyon.ts';
 
-test('a centered pickup protects exactly one gate and a clear scores only once', () => {
+test('a clear scores only once and the first collision ends the flight', () => {
   const run = new Canyon();
   run.flap();
   const cues: string[] = [];
   const tick = () => run.advance(0.01, (cue) => cues.push(cue));
   const gate = run.gates[0];
-  gate.power = 'shield';
-  gate.x = birdX;
-  run.y = gate.y;
-  tick();
-  assert.ok(run.shield);
-  run.y = gate.y + 100;
-  tick();
-  assert.ok(!run.shield);
   gate.x = birdX - 40;
   tick();
   tick();
@@ -23,23 +15,31 @@ test('a centered pickup protects exactly one gate and a clear scores only once',
   run.gates[1].x = birdX;
   run.y = run.gates[1].y + 100;
   tick();
-  assert.deepEqual(cues, ['shield', 'break', 'pass', 'crash']);
+  assert.deepEqual(cues, ['pass', 'crash']);
   run.flap();
   assert.equal(run.best, 1);
   assert.equal(run.score, 0);
 });
 
-test('slow time affects the whole canyon and pauses freeze its duration', () => {
+test('each gate increases scroll speed without changing flap physics, including beyond gate 23', () => {
   const run = new Canyon();
-  run.flap();
-  const gate = run.gates[0];
-  gate.power = 'slow';
-  gate.x = birdX;
-  run.y = gate.y;
-  run.advance(0.1, () => {});
-  assert.ok(run.distance < 20 && run.slow > 4.9);
-  const left = run.slow;
-  run.phase = 'paused';
-  run.advance(1, () => {});
-  assert.equal(run.slow, left);
+  function sample() {
+    run.y = 250;
+    run.flap();
+    const start = run.distance;
+    run.advance(0.005, assert.fail);
+    return run.distance - start;
+  }
+  const initial = sample();
+  const height = run.y;
+  let previous = initial;
+  for (let score = 1; score <= 100; score++) {
+    run.score = score;
+    const distance = sample();
+    assert.ok(distance > previous && distance < 2.215);
+    assert.equal(run.y, height);
+    previous = distance;
+  }
+  run.reset();
+  assert.equal(sample(), initial);
 });

@@ -12,9 +12,7 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 
 ## Emberwing
 
-Tap, click or press **Space** to lift the phoenix. Coast down between flaps. Each crystal gate scores one point once your tail clears it. The canyon speeds up, the gaps narrow and the fifth gate starts to drift. Press **P** to pause or resume.
-
-Fly through the aqua shield to shatter the next crystal you hit. It won't save you at the top or bottom of the canyon. The gold hourglass slows the entire flight for five seconds. Your best score lasts for the arcade session.
+Tap, click or press **Space** to lift the phoenix. Coast down between flaps. Each gate you clear earns a point and speeds up the canyon. The gaps narrow and gates start drifting at gate five. Hit a crystal or either edge of the canyon and the flight ends. Press **P** to pause or resume. Your best score lasts for the arcade session.
 
 ## Aim Relay
 
