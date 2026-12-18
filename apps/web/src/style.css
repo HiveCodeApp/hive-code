@@ -1779,3 +1779,22 @@ meter {
     transition: opacity 140ms ease;
   }
 }
+
+.message-field {
+  position: relative;
+}
+#next-prompt {
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  color: var(--muted);
+  font: var(--chat-size) / 1.55 var(--chat-font);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#next-prompt .runtime-copy > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

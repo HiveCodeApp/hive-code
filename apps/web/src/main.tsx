@@ -20,6 +20,7 @@ import { CopyReader } from './CopyReader';
 import { projectDesktop, apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
+import { nextPrompt } from './nextPrompt';
 import { DraftTextarea } from './DraftField';
 import { Mark } from './Mark';
 import { watchSnapshots } from './snapshotStream';
@@ -1363,6 +1364,19 @@ function App() {
     [pickerReady, showProjects],
   );
   const dictatingHere = dictating && destination === selected;
+  const [dismissedPrompt, dismissPrompt] = useState<string>();
+  const promptHint =
+    t?.status === 'idle' &&
+    !t.queue.length &&
+    !pending &&
+    !dictatingHere &&
+    editorThread === t.id &&
+    !editorDraft &&
+    !attachments.files.length &&
+    last?.role === 'assistant' &&
+    dismissedPrompt !== last.id
+      ? nextPrompt(last.text)
+      : undefined;
   const detached = dictating && !dictatingHere;
   const voiceTarget = detached && (
     <div className="voice-target" role="status">
@@ -3557,8 +3571,31 @@ function App() {
                         }}
                         rows={2}
                         placeholder={
-                          activeThread ? 'Send a follow-up…' : 'Describe a task, ask a question, or dictate…'
+                          promptHint
+                            ? ''
+                            : activeThread
+                              ? 'Send a follow-up…'
+                              : 'Describe a task, ask a question, or dictate…'
                         }
+                        aria-describedby={promptHint ? 'next-prompt' : undefined}
+                        onKeyDown={(e) => {
+                          if (
+                            !promptHint ||
+                            !last ||
+                            e.currentTarget.value ||
+                            e.defaultPrevented ||
+                            e.nativeEvent.isComposing ||
+                            e.shiftKey ||
+                            e.ctrlKey ||
+                            e.altKey ||
+                            e.metaKey
+                          )
+                            return;
+                          if (e.key !== 'Tab' && e.key !== ' ' && e.key !== 'Escape') return;
+                          e.preventDefault();
+                          dismissPrompt(last.id);
+                          if (e.key !== 'Escape') write(promptHint);
+                        }}
                         aria-label="Message"
                         aria-keyshortcuts={ariaShortcut(shortcuts.focus)}
                         maxLength={32000}
@@ -3566,6 +3603,9 @@ function App() {
                         onValue={write}
                       />
                     )}
+                    <span id="next-prompt">
+                      <RuntimeText text={promptHint ? 'Tab or Space · ' + promptHint : ''} />
+                    </span>
                   </div>
                   <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
                     <div className="context-conflict" role="status">
