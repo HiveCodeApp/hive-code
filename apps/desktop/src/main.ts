@@ -1321,6 +1321,9 @@ async function start() {
           );
       }
     });
+    ipcMain.on('hive:close-browser', (event) => {
+      if (trusted(event)) dock?.closeBrowser();
+    });
     ipcMain.on('hive:hide-terminal', (event) => {
       if (trusted(event)) dock?.hide();
     });

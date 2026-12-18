@@ -57,11 +57,29 @@ if (process.platform === 'win32') {
 ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
+  function navigate(event: KeyboardEvent | MouseEvent) {
+    if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    if (event instanceof KeyboardEvent) {
+      if (
+        event.key !== 'Enter' ||
+        event.repeat ||
+        event.isComposing ||
+        !(event.target instanceof HTMLInputElement)
+      )
+        return;
+    } else if (!(event.target instanceof HTMLButtonElement)) return;
+    if (!event.target.closest('#website-panel:not([inert])')) return;
+    const url = chatLink(event.target.dataset.browserUrl);
+    if (url) ipcRenderer.send('hive:chat-link', url, 'hive');
+  }
+  document.addEventListener('keydown', navigate);
+  document.addEventListener('click', navigate);
   ipcRenderer.on('hive:terminal-layout', (_event, { height, side, busy, visible }) => {
     const root = document.documentElement;
     if (!root) return;
     root.style.setProperty('--terminal-height', height + 'px');
     root.style.setProperty('--terminal-side', side + 'px');
+    root.toggleAttribute('data-browser-visible', side > 0);
     root.toggleAttribute('data-terminal-visible', visible);
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));
@@ -116,6 +134,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   ...(windows
     ? {
         terminal: () => ipcRenderer.send('hive:terminal'),
+        closeBrowser: () => ipcRenderer.send('hive:close-browser'),
         terminalShortcut: (keys: string[]) => ipcRenderer.send('hive:terminal-shortcut', keys),
         background: (next?: import('../../../packages/contracts/src/updates.ts').DesktopSettings) =>
           ipcRenderer.invoke('hive:background', next),

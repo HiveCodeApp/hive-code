@@ -2,7 +2,8 @@ import { recapPrompt } from './Stages';
 import { startTransition, ViewTransition, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpenText,
-  PanelRight,
+  Info,
+  X,
   PanelRightClose,
   RefreshCw,
   MousePointer2,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index';
 import { apiPath } from './api';
+import { chatLink } from '../../../packages/contracts/src/chat-link';
 import { usePanelWidth } from './Sidebar';
 import { useShortcuts, ariaShortcut, formatShortcut } from './shortcuts';
 import './thread-panel.css';
@@ -31,7 +33,7 @@ export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => voi
         if (open && event.key === 'Escape') toggle();
       }}
     >
-      <PanelRight size={17} />
+      <Info size={17} />
     </button>
   );
 }
@@ -46,33 +48,34 @@ function Preview({ disabled, append }: Feedback) {
   const [mark, annotate] = useState(false);
   const [pin, place] = useState<{ x: number; y: number; width: number; height: number }>();
   const [note, edit] = useState('');
+  const desktop = !!window.hiveDesktop?.closeBrowser;
+  const value = address.trim();
+  const local = /^(?:localhost|127\.0\.0\.1)(?:[:/?#]|$)/i.test(value);
+  const href = chatLink(/^https?:\/\//i.test(value) ? value : (local ? 'http://' : 'https://') + value);
+  const target = href ? new URL(href) : undefined;
+  const preview = target?.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname);
+  const browser =
+    desktop && target && !preview && target.origin !== location.origin && target.hostname.includes('.')
+      ? target.href
+      : undefined;
   function open() {
-    try {
-      const target = new URL(/^https?:\/\//i.test(address) ? address : 'http://' + address);
-      if (
-        !['127.0.0.1', 'localhost'].includes(target.hostname) ||
-        target.protocol !== 'http:' ||
-        target.username ||
-        target.password ||
-        target.origin === location.origin
-      )
-        throw Error();
-      if (url !== target.href) edit('');
-      load(target.href);
-      reload((n) => n + 1);
-      place(undefined);
-      annotate(false);
-      fail(false);
-    } catch {
-      fail(true);
-    }
+    // Desktop navigation is handled only by a trusted gesture in the preload.
+    if (browser) return;
+    if (!target || !preview || target.origin === location.origin) return fail(true);
+    if (url !== target.href) edit('');
+    load(target.href);
+    reload((n) => n + 1);
+    place(undefined);
+    annotate(false);
+    fail(false);
   }
   return (
     <div className="site-review">
       <div className="inspect-row">
         <input
-          aria-label="Local website"
-          placeholder="localhost:3000"
+          aria-label={desktop ? 'Website address' : 'Local website'}
+          data-browser-url={browser}
+          placeholder={desktop ? 'localhost:3000 or example.com' : 'localhost:3000'}
           spellCheck={false}
           value={address}
           onChange={(e) => {
@@ -83,14 +86,18 @@ function Preview({ disabled, append }: Feedback) {
             if (e.key === 'Enter') open();
           }}
         />
-        <button onClick={open} disabled={!address.trim()}>
+        <button data-browser-url={browser} onClick={open} disabled={!value}>
           Open
         </button>
       </div>
       <small role="status">
         {error
-          ? 'Use an HTTP localhost or 127.0.0.1 address on a different port.'
-          : 'Use a trusted local server on this device. Some sites block embedded previews.'}
+          ? desktop
+            ? 'Enter a valid web address or a local development server on another port.'
+            : 'Use an HTTP localhost or 127.0.0.1 address on a different port.'
+          : desktop
+            ? 'Open a site in Hive or enter a local HTTP server to preview and annotate it.'
+            : 'Use a trusted local server on this device. Some sites block embedded previews.'}
       </small>
       {url && (
         <>
@@ -212,8 +219,7 @@ export function ThreadPanel({
   recap,
   recapBlock,
   children,
-  ...feedback
-}: Feedback & {
+}: {
   thread: Thread;
   open: boolean;
   close: () => void;
@@ -222,18 +228,6 @@ export function ThreadPanel({
   recapBlock?: string;
   children: ReactNode;
 }) {
-  const card = useRef<HTMLElement>(null);
-  const [limit, setLimit] = useState(620);
-  useEffect(() => {
-    const parent = card.current?.parentElement;
-    if (!parent || !open) return;
-    const observer = new ResizeObserver(() =>
-      setLimit(Math.max(324, Math.min(620, parent.clientWidth - 24))),
-    );
-    observer.observe(parent);
-    return () => observer.disconnect();
-  }, [open]);
-  const { width, divider } = usePanelWidth('hive.details.width', 364, 324, limit, -1);
   const lastRecap = thread.messages.findLastIndex((m) => m.role === 'user' && m.text === recapPrompt);
   let answer;
   if (lastRecap >= 0) {
@@ -268,8 +262,6 @@ export function ThreadPanel({
   }, [open, workspace, revision, thread.status, thread.retired]);
   return (
     <section
-      ref={card}
-      style={{ width }}
       id="thread-panel"
       aria-label="Thread details"
       hidden={!open}
@@ -278,20 +270,14 @@ export function ThreadPanel({
         if (e.key === 'Escape' && !e.defaultPrevented) close();
       }}
     >
-      {divider('thread-panel', 'Resize thread details')}
       <div className="inspect-row inspect-title">
         <button aria-label="Close thread details" data-tip="Close thread details" onClick={close}>
-          <PanelRightClose size={17} />
+          <X size={15} />
         </button>
         <strong>Thread details</strong>
+        <span className="inspect-status">{thread.status === 'sleeping' ? 'Snoozing' : thread.status}</span>
       </div>
       <div className="inspect-body">
-        <ViewTransition default="thread-heading">
-          <div className="inspect-row">
-            <strong>{thread.settled ? 'Settled' : 'Working'}</strong>
-            <span>{thread.status === 'sleeping' ? 'Snoozing' : thread.status}</span>
-          </div>
-        </ViewTransition>
         <ViewTransition default="thread-heading">
           {thread.status === 'sleeping' && (
             <small>
@@ -303,17 +289,16 @@ export function ThreadPanel({
             </small>
           )}
         </ViewTransition>
-        <button className="recap-action" disabled={!!recapBlock} onClick={recap}>
+        <button
+          data-tip={recapBlock ?? 'Uses a follow-up turn to summarize the thread and check overlapping PRs.'}
+          className="recap-action"
+          disabled={!!recapBlock}
+          onClick={recap}
+        >
           <BookOpenText size={15} />
           Summarize thread
         </button>
-        <small>
-          {recapBlock ??
-            (thread.provider === 'demo'
-              ? 'Local demo simulates the reply.'
-              : (thread.settled ? 'Reopens this thread and asks' : 'Asks') +
-                ' the current agent about findings, checks and overlapping PRs. Uses a follow-up turn.')}
-        </small>
+        {recapBlock && <small>{recapBlock}</small>}
         <ViewTransition default="thread-heading">
           {answer && (
             <div className="recap-answer">
@@ -324,7 +309,6 @@ export function ThreadPanel({
         </ViewTransition>
         {children && <div className="inspect-row">Permissions {children}</div>}
         <div className="inspect-row inspect-divider">
-          <strong>Git changes</strong>
           <button
             disabled={thread.retired}
             aria-label="Refresh changes"
@@ -332,33 +316,71 @@ export function ThreadPanel({
           >
             <RefreshCw size={14} />
           </button>
+          <ViewTransition default="thread-heading">
+            <button
+              className="inspect-row inspect-changes"
+              data-tip={
+                workspace ? 'Tracked text since the starting commit' : 'Tracked text in the shared checkout'
+              }
+              disabled={thread.retired}
+              onClick={review}
+            >
+              <GitBranch size={15} /> Git
+              {thread.retired || stats === null ? (
+                'Preview unavailable'
+              ) : stats === undefined ? (
+                'Reading changes…'
+              ) : (
+                <>
+                  {stats.paths.length} {stats.paths.length === 1 ? 'file' : 'files'}
+                  <b>+{stats.added}</b>
+                  <em>−{stats.deleted}</em>
+                </>
+              )}
+            </button>
+          </ViewTransition>
         </div>
-        <ViewTransition default="thread-heading">
-          <button className="inspect-row inspect-changes" disabled={thread.retired} onClick={review}>
-            <GitBranch size={15} />
-            {thread.retired || stats === null ? (
-              'Preview unavailable'
-            ) : stats === undefined ? (
-              'Reading changes…'
-            ) : (
-              <>
-                {stats.paths.length} {stats.paths.length === 1 ? 'file' : 'files'}
-                <b>+{stats.added}</b>
-                <em>−{stats.deleted}</em>
-              </>
-            )}
-          </button>
-        </ViewTransition>
-        <small>
-          {workspace ? 'Since the starting commit' : 'Shared checkout'} · Line totals cover tracked text in
-          the filtered file list.
-        </small>
         <ViewTransition default="thread-heading">
           {stats?.delivery && <GitStatus info={stats.delivery} />}
         </ViewTransition>
-        <strong className="inspect-divider">Website preview</strong>
-        <Preview {...feedback} />
       </div>
+    </section>
+  );
+}
+
+export function WebsitePanel({ open, close, ...feedback }: Feedback & { open: boolean; close: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  const [limit, setLimit] = useState(620);
+  useEffect(() => {
+    const parent = card.current?.parentElement;
+    if (!parent || !open) return;
+    const observer = new ResizeObserver(() =>
+      setLimit(Math.max(324, Math.min(900, parent.clientWidth - 420))),
+    );
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, [open]);
+  const { width, divider } = usePanelWidth('hive.website.width', 440, 324, limit, -1);
+
+  return (
+    <section
+      ref={card}
+      id="website-panel"
+      aria-label="Website preview"
+      inert={!open}
+      style={{ width, marginRight: open ? 0 : -width }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) close();
+      }}
+    >
+      {divider('website-panel', 'Resize website preview', !open)}
+      <div className="inspect-row inspect-title">
+        <button aria-label="Close website preview" data-tip="Close website preview" onClick={close}>
+          <PanelRightClose size={17} />
+        </button>
+        <strong>Website preview</strong>
+      </div>
+      <Preview {...feedback} />
     </section>
   );
 }

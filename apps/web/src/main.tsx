@@ -1,5 +1,5 @@
 import { Stages, recapPrompt } from './Stages';
-import { ThreadPanel, PanelToggle } from './ThreadPanel';
+import { ThreadPanel, PanelToggle, WebsitePanel } from './ThreadPanel';
 import { PermissionPicker } from './PermissionPicker';
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
@@ -122,6 +122,7 @@ import {
   Hourglass,
   Mic,
   Monitor,
+  PanelRight,
   Ellipsis,
   LoaderCircle,
   Moon,
@@ -344,6 +345,26 @@ function ChatWorkspace({ children, reader }: { children: ReactNode; reader?: Rea
     <ViewTransition update={{ default: 'none', draft: 'chat-change' }}>
       <main className="workspace">{reader ?? children}</main>
     </ViewTransition>
+  );
+}
+function ChatSplit({
+  children,
+  preview,
+  viewing,
+  busy,
+}: {
+  children: ReactNode;
+  preview: ReactNode;
+  viewing: boolean;
+  busy: boolean;
+}) {
+  return (
+    <div className="chat-split">
+      <div className={viewing ? 'conversation viewing-agent' : 'conversation'} aria-busy={busy}>
+        {children}
+      </div>
+      {preview}
+    </div>
   );
 }
 function Intro({
@@ -618,6 +639,14 @@ function App() {
     [details, showDetails] = useState('');
   const [panelThread, setPanelThread] = useState('');
   const panel = panelThread === selected;
+  const [previewThread, setPreviewThread] = useState('');
+  const browserOpen = useSyncExternalStore(subscribeTerminal, () =>
+    root.hasAttribute('data-browser-visible'),
+  );
+  const previewOpen = !!selected && previewThread === selected && !browserOpen;
+  useEffect(() => {
+    if (browserOpen) setPreviewThread('');
+  }, [browserOpen]);
   const [changes, review] = useState(false);
   const [build, setBuild] = useState<number>();
   const [reviewSlot, setReviewSlot] = useState<string>();
@@ -3020,6 +3049,21 @@ function App() {
             </ViewTransition>
           )}
           {t && <PanelToggle open={panel} toggle={toggleDetails} />}
+          {(t || browserOpen) && (
+            <button
+              aria-label="Browser panel"
+              data-tip={browserOpen || previewOpen ? 'Close browser panel' : 'Open browser panel'}
+              aria-expanded={browserOpen || previewOpen}
+              aria-controls={browserOpen ? undefined : 'website-panel'}
+              onClick={() => {
+                if (browserOpen) return window.hiveDesktop?.closeBrowser?.();
+                if (!previewOpen) setPanelThread('');
+                setPreviewThread(previewOpen ? '' : selected);
+              }}
+            >
+              <PanelRight size={17} />
+            </button>
+          )}
           <TerminalButton />
           <Arcade
             ref={arcade}
@@ -3051,9 +3095,20 @@ function App() {
           />
           {theme}
         </header>
-        <div
-          className={focusedAgent ? 'conversation viewing-agent' : 'conversation'}
-          aria-busy={loadingHistory}
+        <ChatSplit
+          viewing={!!focusedAgent}
+          busy={!!loadingHistory}
+          preview={
+            t && (
+              <WebsitePanel
+                key={t.id}
+                open={previewOpen}
+                close={() => setPreviewThread('')}
+                disabled={pending || dictating || editorThread !== selected || !!t.retired || summarizing}
+                append={(note) => write([draft, note].filter(Boolean).join('\n\n'))}
+              />
+            )
+          }
         >
           <div className="chat-notices">
             <QueueStatus
@@ -3836,7 +3891,7 @@ function App() {
               </ViewTransition>
             )}
           </div>
-        </div>
+        </ChatSplit>
         {t && (
           <ThreadPanel
             key={t.id}
@@ -3865,8 +3920,6 @@ function App() {
                   : undefined
             }
             review={() => review(true)}
-            disabled={pending || dictating || editorThread !== selected || !!t.retired || summarizing}
-            append={(note) => write([draft, note].filter(Boolean).join('\n\n'))}
           >
             {showPermission && (
               <PermissionPicker

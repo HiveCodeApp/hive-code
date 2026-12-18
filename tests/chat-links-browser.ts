@@ -157,8 +157,10 @@ try {
       const process = {platform:'win32', arch:'x64'};
       const require = () => ({
         webFrame: {getZoomFactor: () => 1},
-        ipcRenderer: {sendSync: () => undefined, send: (...args) => window.sent.push(args), on: () => {}},
-        contextBridge: {exposeInMainWorld: () => {}}
+        ipcRenderer: {sendSync: () => undefined, send: (...args) => window.sent.push(args), on: (name, handler) => {
+          if (name === 'hive:terminal-layout') window.layout = handler;
+        }},
+        contextBridge: {exposeInMainWorld: (name, bridge) => {window[name] = {closeBrowser: bridge.closeBrowser}}}
       });
       ${preload}
     })()`,
@@ -217,6 +219,24 @@ try {
     ]);
     assert.equal(context.pages().length, 1);
     assert.equal(page.url(), original);
+    const browserButton = page.getByRole('button', { name: 'Browser panel' });
+    await browserButton.click();
+    const address = page.getByLabel('Website address', { exact: true });
+    await address.fill('example.org/docs');
+    await address.dispatchEvent('keydown', { key: 'Enter' });
+    assert.equal(await page.evaluate('window.sent.length'), 5);
+    await address.press('Enter');
+    assert.deepEqual(await page.evaluate('window.sent.at(-1)'), [
+      'hive:chat-link',
+      'https://example.org/docs',
+      'hive',
+    ]);
+    await page.evaluate('window.layout(null, {height:0, side:360, visible:false, busy:false})');
+    await page.locator('#website-panel[inert]').waitFor({ state: 'attached' });
+    await browserButton.click();
+    assert.deepEqual(await page.evaluate('window.sent.at(-1)'), ['hive:close-browser']);
+    await page.evaluate('window.layout(null, {height:0, side:0, visible:false, busy:false})');
+    await page.locator('#website-panel').waitFor({ state: 'hidden' });
     await page.locator('.log').evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });

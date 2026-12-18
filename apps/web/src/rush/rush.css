@@ -832,7 +832,7 @@ header .rush-launch {
 header:has(.rush-dock) {
   position: relative;
 }
-header:has(.rush-dock[data-pinned='true']) + .conversation {
+header:has(.rush-dock[data-pinned='true']) + .chat-split {
   margin-top: 48px;
 }
 .rush-dock {
@@ -975,7 +975,7 @@ header:has(.rush-dock[data-pinned='true']) + .conversation {
       transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1),
       background-color 160ms;
   }
-  header:has(.rush-dock) + .conversation {
+  header:has(.rush-dock) + .chat-split {
     transition: margin-top 205ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .rush-dock {

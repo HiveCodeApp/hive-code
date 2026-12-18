@@ -248,6 +248,7 @@ export function terminalDock(
   return {
     busy,
     openLink,
+    closeBrowser,
     layout,
     hide,
     shortcut(keys: string[]) {

@@ -7,17 +7,66 @@
   display: flex;
   flex-direction: column;
   top: calc(var(--controls-height, 62px) + 10px);
-  right: 12px;
+  right: min(calc(var(--terminal-side, 0px) + 12px), max(12px, 100% - 314px));
+  width: 302px;
   max-width: calc(100% - 24px);
   max-height: calc(100% - var(--controls-height, 62px) - clamp(24px, 18vh, 156px));
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 12px 40px #0002, 0 2px 6px #0001;
+  box-shadow:
+    0 12px 40px #0002,
+    0 2px 6px #0001;
   z-index: 5;
   font-size: 13px;
 }
-#thread-panel .sidebar-resize {
+.chat-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container: split / inline-size;
+  overflow: clip;
+}
+.chat-split .conversation {
+  min-width: 0;
+}
+#website-panel {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+  z-index: 2;
+}
+#website-panel[inert] {
+  opacity: 0;
+  visibility: hidden;
+}
+@container split (width < 744px) {
+  #website-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    max-width: 100%;
+  }
+  #website-panel .sidebar-resize {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #website-panel {
+    transition:
+      margin-right 190ms ease,
+      opacity 160ms ease,
+      visibility 190ms;
+  }
+  #website-panel:has(.sidebar-resize:active) {
+    transition: none;
+  }
+}
+#website-panel .sidebar-resize {
   position: absolute;
   inset: 14px auto 14px 0;
 }
@@ -26,6 +75,7 @@
     z-index: 2;
   }
 }
+#website-panel [hidden],
 #thread-panel [hidden],
 #thread-panel[hidden] {
   display: none;
@@ -37,7 +87,7 @@
   gap: 8px;
 }
 .inspect-title {
-  flex: 0 0 48px;
+  flex: 0 0 40px;
   justify-content: flex-start;
   gap: 4px;
   border-bottom: 1px solid var(--line);
@@ -49,38 +99,53 @@
 .pin-feedback {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 .inspect-body {
   overflow: auto;
   overscroll-behavior: contain;
   border-radius: 0 0 16px 16px;
-  padding: 14px 16px 18px;
+  padding: 9px 12px 12px;
 }
 .inspect-body > * {
   flex-shrink: 0;
 }
+.site-review small,
 .inspect-body small {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
 }
-.inspect-body > .inspect-row:first-child span,
-#thread-panel button[aria-pressed='true'],
+.inspect-status,
+#website-panel button[aria-pressed='true'],
+header button[aria-label='Browser panel'][aria-expanded='true'],
 header button[aria-controls='thread-panel'][aria-expanded='true'] {
   background: color-mix(in srgb, var(--amber) 22%, transparent);
   border-radius: 8px;
 }
-.inspect-body > .inspect-row:first-child span {
-  padding: 4px 9px;
+.inspect-status {
+  margin-left: auto;
+  padding: 3px 7px;
+  font-size: 11px;
   text-transform: capitalize;
 }
 .inspect-divider {
   border-top: 1px solid var(--line);
-  padding-top: 16px;
-  margin-top: 8px;
+  padding-top: 6px;
 }
-.inspect-changes,
+.inspect-changes {
+  flex: 1;
+  padding: 6px;
+}
+.site-review {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
+}
+.site-review > * {
+  flex-shrink: 0;
+}
 .site-review input,
 .site-review textarea,
 .site-frame {
@@ -107,7 +172,8 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
   color: #25251e;
 }
 .site-frame {
-  height: clamp(280px, 45vh, 650px);
+  flex: 1;
+  min-height: 180px;
   position: relative;
   overflow: hidden;
   padding: 0;
@@ -177,7 +243,7 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
 .recap-action {
   background: var(--amber);
   color: #25251e;
-  min-height: 36px;
+  min-height: 30px;
 }
 .recap-action:hover {
   background: color-mix(in srgb, var(--amber) 85%, white);
@@ -186,8 +252,9 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
 .recap-answer {
   background: color-mix(in srgb, var(--muted) 7%, transparent);
   border-radius: 10px;
-  padding: 12px;
-  line-height: 1.55;
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .delivery code {
@@ -199,7 +266,7 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
   margin-top: 6px;
 }
 .recap-answer p {
-  max-height: 32vh;
+  max-height: 16vh;
   overflow: auto;
   white-space: pre-wrap;
   margin: 6px 0 0;

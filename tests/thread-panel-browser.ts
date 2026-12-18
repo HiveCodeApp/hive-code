@@ -51,25 +51,13 @@ async function exercise(page: Page, origin: string, secret: string) {
   await page.keyboard.press('Control+Shift+B');
   await panel.waitFor();
   assert.equal(await panel.evaluate((el) => el.getAnimations().length), 0);
-  const handle = page.getByRole('separator', { name: 'Resize thread details' });
   const bounds = (await panel.boundingBox())!;
   const caption = (await page.locator('#window-caption').boundingBox())!;
   const close = (await button('Close thread details').boundingBox())!;
   assert.ok(bounds.y >= caption.y + caption.height + 8);
   assert.ok(close.x + close.width < caption.x);
-  await handle.hover();
-  await page.mouse.down();
-  await page.mouse.move(bounds.x - 80, bounds.y + 100);
-  await page.mouse.up();
-  assert.ok((await panel.boundingBox())!.width > bounds.width + 70);
-  await handle.press('Home');
-  assert.equal((await panel.boundingBox())!.width, 324);
-  await handle.press('ArrowLeft');
-  assert.equal((await panel.boundingBox())!.width, 334);
-  await handle.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  await toggle.click();
-  assert.equal((await panel.boundingBox())!.width, 334);
+  assert.ok(bounds.width <= 310 && bounds.height < 340);
+  assert.equal(await panel.locator('input, iframe').count(), 0);
   const recap = button('Summarize thread');
   const request = page.waitForRequest((r) => r.url().endsWith('/api/command') && r.method() === 'POST');
   await recap.click();
@@ -103,24 +91,66 @@ async function exercise(page: Page, origin: string, secret: string) {
   await page.waitForFunction(() => document.querySelector('.log')!.scrollTop > 40);
   await button('Close thread details').click();
   await button('Open thread recap').click();
-  const input = page.getByLabel('Local website');
+  await panel.getByText('Latest recap').waitFor();
+  const browserButton = button('Browser panel');
+  const site = page.locator('#website-panel');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const expanding of [true, false]) {
+    const widths = await browserButton.evaluate(async (el) => {
+      const chat = document.querySelector('.conversation')!;
+      const widths = [chat.clientWidth];
+      (el as HTMLElement).click();
+      const start = performance.now();
+      while (performance.now() - start < 320) {
+        await new Promise(requestAnimationFrame);
+        widths.push(chat.clientWidth);
+      }
+      return widths;
+    });
+    assert.ok(new Set(widths).size > 2);
+    assert.equal(widths[0] > widths.at(-1)!, expanding);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await browserButton.click();
+  await site.waitFor();
+  assert.equal(await site.evaluate((el) => el.getAnimations().length), 0);
+  const handle = page.getByRole('separator', { name: 'Resize website preview' });
+  const siteBounds = (await site.boundingBox())!;
+  await handle.hover();
+  await page.mouse.down();
+  await page.mouse.move(siteBounds.x - 80, siteBounds.y + 100);
+  await page.mouse.up();
+  assert.ok((await site.boundingBox())!.width > siteBounds.width + 70);
+  await handle.press('Home');
+  assert.equal((await site.boundingBox())!.width, 324);
+  await handle.press('ArrowLeft');
+  assert.equal((await site.boundingBox())!.width, 334);
+  await handle.press('Escape');
+  await site.waitFor({ state: 'hidden' });
+  await browserButton.click();
+  assert.equal((await site.boundingBox())!.width, 334);
+
+  const input = site.getByLabel('Local website');
   await input.fill('https://example.invalid');
   await input.press('Enter');
-  await panel.getByText(/Use an HTTP/).waitFor();
-  assert.equal(await panel.locator('iframe').count(), 0);
+  await site.getByText(/Use an HTTP/).waitFor();
+  assert.equal(await site.locator('iframe').count(), 0);
   await page.route('http://localhost:3210/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<p>Project preview</p>' }),
   );
   await input.fill('localhost:3210/home?private=ignored');
   await input.press('Enter');
-  await page.frameLocator('#thread-panel iframe').getByText('Project preview').waitFor();
+  await page.frameLocator('#website-panel iframe').getByText('Project preview').waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(
-    await panel.evaluate((el) => el.getBoundingClientRect().left >= 0 && el.scrollWidth <= el.clientWidth),
+    await site.evaluate((el) => el.getBoundingClientRect().left >= 0 && el.scrollWidth <= el.clientWidth),
   );
   await page.setViewportSize({ width: 1280, height: 820 });
   await draft.fill('Existing draft');
+  await toggle.click();
   assert.ok(await recap.isDisabled());
+  assert.ok(await site.isVisible());
+  await button('Close thread details').click();
   await button('Annotate').click();
   await button('Place annotation pin').click();
   await page.getByLabel('Annotation', { exact: true }).fill('Move the heading');
