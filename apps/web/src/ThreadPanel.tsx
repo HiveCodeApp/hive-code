@@ -1,6 +1,14 @@
 import { recapPrompt } from './Stages';
 import { startTransition, ViewTransition, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpenText, PanelRight, X, RefreshCw, MousePointer2, MapPin, GitBranch } from 'lucide-react';
+import {
+  BookOpenText,
+  PanelRight,
+  PanelRightClose,
+  RefreshCw,
+  MousePointer2,
+  MapPin,
+  GitBranch,
+} from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index';
 import { apiPath } from './api';
 import { usePanelWidth } from './Sidebar';
@@ -272,10 +280,10 @@ export function ThreadPanel({
     >
       {divider('thread-panel', 'Resize thread details')}
       <div className="inspect-row inspect-title">
-        <strong>Thread details</strong>
-        <button aria-label="Close thread details" onClick={close}>
-          <X size={17} />
+        <button aria-label="Close thread details" data-tip="Close thread details" onClick={close}>
+          <PanelRightClose size={17} />
         </button>
+        <strong>Thread details</strong>
       </div>
       <div className="inspect-body">
         <ViewTransition default="thread-heading">

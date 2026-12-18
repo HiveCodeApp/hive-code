@@ -11,6 +11,7 @@ import { basicInventory } from '../packages/worker/src/inventory.ts';
 async function exercise(page: Page, origin: string, secret: string) {
   page.setDefaultTimeout(6000);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.addInitScript(() => Object.assign(window, { hiveDesktop: { customTitle: true } }));
   await page.goto(origin);
   await page.getByLabel('Access key').fill(secret);
   await button('Unlock workspace').click();
@@ -52,7 +53,10 @@ async function exercise(page: Page, origin: string, secret: string) {
   assert.equal(await panel.evaluate((el) => el.getAnimations().length), 0);
   const handle = page.getByRole('separator', { name: 'Resize thread details' });
   const bounds = (await panel.boundingBox())!;
-  assert.ok(bounds.y > (await toggle.boundingBox())!.y);
+  const caption = (await page.locator('#window-caption').boundingBox())!;
+  const close = (await button('Close thread details').boundingBox())!;
+  assert.ok(bounds.y >= caption.y + caption.height + 8);
+  assert.ok(close.x + close.width < caption.x);
   await handle.hover();
   await page.mouse.down();
   await page.mouse.move(bounds.x - 80, bounds.y + 100);
