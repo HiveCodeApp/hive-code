@@ -110,6 +110,8 @@ export function gameUI(host, env) {
     hud: true,
     invert: false,
     fov: 103,
+    fovAxis: 0,
+    indicators: false,
     dpi: 800,
     sens: 0.4,
     profile: 0,
@@ -146,6 +148,7 @@ export function gameUI(host, env) {
     held = false;
   let save = {
     settings: { ...system },
+    gameProfiles: [],
     tweaks: {},
     runs: [],
     lists: [],
@@ -245,10 +248,9 @@ export function gameUI(host, env) {
   }
   function config(override, preferences = save.settings) {
     const cfg = { ...preferences, ...(override || modeConfig()) };
-    // Retries and challenges use the current mouse preferences.
-    const { sens, profile, dpi, hiveDpi, rawMouse, direct, cursorSpeed, invert } = preferences;
-    Object.assign(cfg, { sens, profile, dpi, hiveDpi, rawMouse, direct, cursorSpeed, invert });
-    if (hasRawMouseSetting) cfg.direct = rawMouse !== true;
+    // Retrying an old run must use the currently selected game's view and reticle.
+    Object.assign(cfg, aimPreferences(preferences));
+    if (hasRawMouseSetting) cfg.direct = !cfg.rawMouse;
     cfg.yaw = turnRate(cfg);
     if (!cfg.seed) cfg.seed = 1 + Math.floor(Math.random() * 2147483645);
     const model = boards.rate(cfg, 0);
@@ -550,6 +552,31 @@ export function gameUI(host, env) {
       })
       .join('')}</select></label>`;
   }
+  const aimKeys = [
+    'sens',
+    'profile',
+    'dpi',
+    'hiveDpi',
+    'rawMouse',
+    'direct',
+    'cursorSpeed',
+    'invert',
+    'fov',
+    'fovAxis',
+    'cross',
+    'crossSize',
+    'ink',
+    'indicators',
+  ];
+  const aimPreferences = (source) => Object.fromEntries(aimKeys.map((key) => [key, source[key]]));
+  let profileName = '',
+    measuredDpi = 0;
+  function profileControls() {
+    return `<div class="label gold">Game profiles</div><div class="opts">
+      <label class="field"><span>Load profile</span><select id="gameProfile"><option value="">Choose game</option>${save.gameProfiles.map(({ name }, i) => `<option value="${i}">${esc(name)}</option>`).join('')}</select></label>
+      <div class="group" style="min-width:0"><input type="text" style="flex:1;width:0" id="profileName" aria-label="Game name" maxlength="40" placeholder="Game name" value="${esc(profileName)}">${soft('Save profile', 'saveProfile')}${btn('trash-2', 'deleteProfile', 'Delete profile')}</div>
+    </div>`;
+  }
   function mouseSettings() {
     const inputMode = hasRawMouseSetting
       ? field('rawMouse', 'Raw mouse input', 'checkbox')
@@ -559,15 +586,18 @@ export function gameUI(host, env) {
       'Sensitivity scale',
       profiles.map((p) => p[0]),
     )}${field('sens', 'Sensitivity', 'number', 'step="any" required')}${field('dpi', 'Mouse DPI', 'number', 'min="50" max="64000" required')}<label class="field"><span>cm / 360°</span><input type="number" data-key="distance" min="0.000001" step="any" required></label>${field('hiveDpi', 'Hive DPI', 'number', 'min="50" max="64000" placeholder="Same"')}
- ${range('fov', 'Horizontal FOV', 65, 132, 1, '°')}<output id="sense" class="small gold"></output>${inputMode}${range('cursorSpeed', 'Cursor speed', 0.25, 3)}${field('invert', 'Invert vertical axis', 'checkbox')}</div>
- <p>For camera turns, enter your mouse DPI. Raise sensitivity or lower cm / 360° if flicks fall short. Distances assume raw input. Direct cursor uses Cursor speed instead. Test for 10 seconds without saving or scoring. Esc returns here.</p>`;
+ ${select('fovAxis', 'FOV convention', ['Horizontal', 'Vertical', 'Horizontal 4:3', 'Horizontal 16:9'])}${field('fov', 'FOV (°)', 'number', 'min="30" max="150" step="any" required')}<output id="sense" class="small gold"></output>${inputMode}${range('cursorSpeed', 'Cursor speed', 0.25, 3)}${field('invert', 'Invert vertical axis', 'checkbox')}</div>
+ <p>Match your game’s DPI, cm / 360° and FOV convention. Use raw camera input for distance matching. Direct cursor uses Cursor speed and fits the field to the screen. Test aim runs for 10 seconds without saving a score.</p>
+ <div class="group">${soft('Calibrate 10 cm', 'calibrate')}<p>Move the mouse horizontally 10 cm in one direction, then press P. The camera may stop at the edge. Keep moving to the mark.</p></div>
+ ${measuredDpi ? `<div class="group">${soft('Use ' + measuredDpi + ' Hive DPI', 'useDpi')}<p>Measured from the last 10 cm swipe. This keeps your target cm / 360°.</p></div>` : ''}
+ ${field('indicators', 'Off-screen target arrows', 'checkbox')}`;
   }
   function settings(initial = save.settings) {
     draft = { ...initial };
     dialog(
       'settings',
       'Settings',
-      `<div class="label gold">Mouse & view</div>${mouseSettings()}
+      `${profileControls()}<div class="label gold">Mouse & view</div>${mouseSettings()}
  <div class="rule"></div><div class="label gold">Crosshair & targets</div><div class="opts">${select('cross', 'Crosshair', ['Dot', 'Cross', 'Cross + dot', 'Ring', 'Ring + dot'])}${range('crossSize', 'Crosshair size', 0.4, 3)}${field('ink', 'Crosshair color', 'color')}${field('color', 'Target color', 'color')}${select('skin', 'Finish', ['Core', 'Solid', 'Gloss'])}<div id="sample" style="background:#313f50;border-radius:calc(.35 * var(--unit));text-align:center"></div></div>
  <div class="rule"></div><div class="label gold">Experience</div><div class="opts">${range('brightness', 'Arena light', 0.15, 1.25)}${range('volume', 'Sound', 0, 100, 1, '')}${select(
    'cap',
@@ -837,19 +867,37 @@ export function gameUI(host, env) {
     exit: () => leave(),
     replayEnd: () => endReplay(),
   };
-  function testAim() {
+  function testAim(calibrate = false) {
     if (!validate()) return;
     const trial = config({ ...modeConfig(0), secs: 10, seed: 1, pace: 0 }, draft);
+    if (calibrate && trial.direct)
+      return notice('Use camera input for calibration. Turn off Direct cursor or enable Raw mouse input.');
+    let counts = 0;
+    measuredDpi = 0;
     close();
     live = true;
     function back(reason) {
       engine.stop();
       live = false;
+      if (calibrate && reason === 'KeyP') {
+        const dpi = Math.round((Math.abs(counts) * 2.54) / 10);
+        if (dpi >= 50 && dpi <= 64000) measuredDpi = dpi;
+        else notice('No usable raw movement. Retry with raw input and a measured 10 cm swipe.');
+      }
       settings(draft);
+      if (measuredDpi) $('[data-do="useDpi"]').focus();
+      if (calibrate && reason === 'finished')
+        notice('Press P immediately after moving 10 cm to finish calibration.');
       if (reason === 'capture') notice('Allow mouse capture to test your aim.');
     }
     try {
-      engine.start(trial, { practice: true, pause: back, exit: back, result: back });
+      engine.start(trial, {
+        practice: true,
+        rawMove: (x) => (counts += x),
+        pause: back,
+        exit: back,
+        result: () => back('finished'),
+      });
     } catch (error) {
       back();
       notice('Could not start. ' + error.message);
@@ -1185,6 +1233,8 @@ export function gameUI(host, env) {
         tune();
         break;
       case 'settings':
+        profileName = '';
+        measuredDpi = 0;
         settings();
         break;
       case 'cell':
@@ -1238,10 +1288,40 @@ export function gameUI(host, env) {
         render();
         tune();
         break;
+      case 'saveProfile':
+      case 'deleteProfile': {
+        const name = profileName.trim();
+        if (!name) return $('#profileName').focus();
+        const index = save.gameProfiles.findIndex((p) => p.name.toLowerCase() === name.toLowerCase());
+        if (act === 'deleteProfile') {
+          if (index < 0) return notice('Choose a saved profile first.');
+          save.gameProfiles.splice(index, 1);
+          profileName = '';
+        } else {
+          if (!validate()) return;
+          const entry = { name, values: aimPreferences(draft) };
+          if (index < 0) save.gameProfiles.push(entry);
+          else save.gameProfiles[index] = entry;
+          profileName = name;
+        }
+        persist();
+        settings(draft);
+        break;
+      }
+      case 'calibrate':
+        testAim(true);
+        break;
+      case 'useDpi':
+        draft.hiveDpi = measuredDpi;
+        measuredDpi = 0;
+        settings(draft);
+        break;
       case 'testAim':
         testAim();
         break;
       case 'resetSettings':
+        profileName = '';
+        measuredDpi = 0;
         settings({ ...system, arena: save.settings.arena });
         break;
       case 'apply':
@@ -1262,6 +1342,14 @@ export function gameUI(host, env) {
   }
   function input(e) {
     const a = e.target;
+    if (a.id === 'profileName') profileName = a.value;
+    if (a.id === 'gameProfile' && a.value !== '') {
+      const entry = save.gameProfiles[Number(a.value)];
+      profileName = entry.name;
+      measuredDpi = 0;
+      settings({ ...draft, ...aimPreferences(entry.values) });
+      return;
+    }
     if (a.id === 'challengeCode') challengePreview();
     if (a.id === 'find') $('#libraryGrid').innerHTML = libraryTiles(a.value);
     if (a.id === 'history') $('#historyList').innerHTML = history(+a.value);

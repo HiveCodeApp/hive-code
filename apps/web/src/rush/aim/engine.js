@@ -251,6 +251,7 @@ export function createEngine(surface, scope, viewport, face) {
     const x = e.movementX,
       y = e.movementY;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(x || y)) return;
+    if (!direct && input === 'Raw mouse input') hooks.rawMove?.(x);
     if (game.down && game.hold && !countdown) advance(performance.now());
     if (!running()) return;
     // Pointer lock freezes clientX/Y. Direct aim moves a virtual cursor instead
@@ -292,7 +293,7 @@ export function createEngine(surface, scope, viewport, face) {
       }
       return;
     }
-    if (code === 'Escape' || code === 'KeyP') pause();
+    if (code === 'Escape' || code === 'KeyP') pause(code);
     if (code === 'KeyR') restart();
   }
   function attach() {

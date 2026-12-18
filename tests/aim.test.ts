@@ -3,7 +3,7 @@ import test from 'node:test';
 
 const source = new URL('../apps/web/src/rush/aim/', import.meta.url);
 const { yawFor, sensitivityFor, cmPerTurn, yawForDistance } = await import(new URL('mouse.js', source).href);
-const { Game, config, RAD } = await import(new URL('simulation.js', source).href);
+const { Game, config, RAD, cameraFocal } = await import(new URL('simulation.js', source).href);
 const close = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} differs from ${expected}`);
 
@@ -11,6 +11,17 @@ test('Aim Relay defaults to Carbon Grid and respects a selected scenic arena', (
   assert.equal(config({}).arena, 4);
   assert.equal(config({ arena: 0 }).arena, 0);
   close(config({}).yaw, 0.028);
+});
+
+test('game FOV conventions keep the reference axis on resize and arrows are opt-in', () => {
+  assert.equal(config({}).indicators, false);
+  assert.equal(config({ indicators: true }).indicators, true);
+  for (const width of [960, 1920, 2560]) {
+    for (const [fovAxis, span] of [width, 1080, 1440, 1920].entries()) {
+      const c = config({ fovAxis, fov: 59.75 });
+      close(cameraFocal(c, width, 1080), span / (2 * Math.tan((59.75 * RAD) / 2)));
+    }
+  }
 });
 
 test('hip-fire conversions preserve rotation across sensitivity scales and hardware DPI', () => {

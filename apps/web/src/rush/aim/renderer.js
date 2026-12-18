@@ -1,4 +1,4 @@
-import { aimBounds, TAU, RAD, carbonGrid, clamp, lerp, rgb, color, view, dot } from './simulation.js';
+import { cameraFocal, aimBounds, TAU, carbonGrid, clamp, lerp, rgb, color, view, dot } from './simulation.js';
 // Skybox plates retain their independent resolutions. The front face can be a
 // full 4096² texture even when the less visible sides use a smaller budget.
 const vertexSource = `#version 300 es
@@ -415,7 +415,7 @@ export function createRenderer(surface, scope, face, pause) {
       return { compact, H, panelTop: (compact ? 10 : 23) * H };
     }
     focal(c, free) {
-      const base = (this.w * 0.5) / Math.tan(c.fov * RAD * 0.5);
+      const base = cameraFocal(c, this.w, this.h);
       if (!free) return base;
       // Fixed-camera play needs to keep the complete spawn field within reach.
       const { x, y } = aimBounds(c);
@@ -516,7 +516,7 @@ export function createRenderer(surface, scope, face, pause) {
         const p = project(a.x, a.y, a.z),
           inactive = m === 13 && i !== active;
         const tint = a.danger ? 0x263243 : inactive ? 0x718296 : c.color;
-        if (!inactive && !a.danger) {
+        if (c.indicators && !inactive && !a.danger) {
           const q = 1 - dot(v.front, a.x, a.y, a.z) / Math.hypot(a.x, a.y, a.z);
           if (q < nearest) {
             arrow = Math.atan2(-dot(v.up, a.x, a.y, a.z), dot(v.right, a.x, a.y, a.z));
