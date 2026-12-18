@@ -36,7 +36,7 @@ async function exercise(page: Page, origin: string, secret: string) {
       return samples;
     });
     assert.ok(frames.some(([a]) => a > 0 && a < 1));
-    assert.ok(new Set(frames.map((f) => f[1])).size > 2);
+    assert.equal(new Set(frames.map((f) => f[1])).size, 1);
     assert.equal(await panel.isVisible(), open);
   }
   await transition(true);
@@ -47,8 +47,25 @@ async function exercise(page: Page, origin: string, secret: string) {
     () => getComputedStyle(document.querySelector('#thread-panel')!).display === 'none',
   );
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await toggle.click();
+  await page.keyboard.press('Control+Shift+B');
+  await panel.waitFor();
   assert.equal(await panel.evaluate((el) => el.getAnimations().length), 0);
+  const handle = page.getByRole('separator', { name: 'Resize thread details' });
+  const bounds = (await panel.boundingBox())!;
+  assert.ok(bounds.y > (await toggle.boundingBox())!.y);
+  await handle.hover();
+  await page.mouse.down();
+  await page.mouse.move(bounds.x - 80, bounds.y + 100);
+  await page.mouse.up();
+  assert.ok((await panel.boundingBox())!.width > bounds.width + 70);
+  await handle.press('Home');
+  assert.equal((await panel.boundingBox())!.width, 324);
+  await handle.press('ArrowLeft');
+  assert.equal((await panel.boundingBox())!.width, 334);
+  await handle.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await toggle.click();
+  assert.equal((await panel.boundingBox())!.width, 334);
   const recap = button('Summarize thread');
   const request = page.waitForRequest((r) => r.url().endsWith('/api/command') && r.method() === 'POST');
   await recap.click();

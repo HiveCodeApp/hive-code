@@ -1,18 +1,27 @@
 import { recapPrompt } from './Stages';
-import { startTransition, ViewTransition, useEffect, useState, type ReactNode } from 'react';
+import { startTransition, ViewTransition, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpenText, PanelRight, X, RefreshCw, MousePointer2, MapPin, GitBranch } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index';
 import { apiPath } from './api';
+import { usePanelWidth } from './Sidebar';
+import { useShortcuts, ariaShortcut, formatShortcut } from './shortcuts';
 import './thread-panel.css';
 
 export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => void }) {
+  const { details } = useShortcuts();
   return (
     <button
       aria-label="Thread details"
-      data-tip="Thread details"
+      aria-keyshortcuts={ariaShortcut(details)}
+      data-tip={
+        details.length ? 'Toggle thread details (' + formatShortcut(details) + ')' : 'Toggle thread details'
+      }
       aria-expanded={open}
       aria-controls="thread-panel"
       onClick={toggle}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') toggle();
+      }}
     >
       <PanelRight size={17} />
     </button>
@@ -205,6 +214,18 @@ export function ThreadPanel({
   recapBlock?: string;
   children: ReactNode;
 }) {
+  const card = useRef<HTMLElement>(null);
+  const [limit, setLimit] = useState(620);
+  useEffect(() => {
+    const parent = card.current?.parentElement;
+    if (!parent || !open) return;
+    const observer = new ResizeObserver(() =>
+      setLimit(Math.max(324, Math.min(620, parent.clientWidth - 24))),
+    );
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, [open]);
+  const { width, divider } = usePanelWidth('hive.details.width', 364, 324, limit, -1);
   const lastRecap = thread.messages.findLastIndex((m) => m.role === 'user' && m.text === recapPrompt);
   let answer;
   if (lastRecap >= 0) {
@@ -239,6 +260,8 @@ export function ThreadPanel({
   }, [open, workspace, revision, thread.status, thread.retired]);
   return (
     <section
+      ref={card}
+      style={{ width }}
       id="thread-panel"
       aria-label="Thread details"
       hidden={!open}
@@ -247,6 +270,7 @@ export function ThreadPanel({
         if (e.key === 'Escape' && !e.defaultPrevented) close();
       }}
     >
+      {divider('thread-panel', 'Resize thread details')}
       <div className="inspect-row inspect-title">
         <strong>Thread details</strong>
         <button aria-label="Close thread details" onClick={close}>

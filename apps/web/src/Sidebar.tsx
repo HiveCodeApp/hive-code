@@ -60,6 +60,69 @@ export function useSidebarLayout() {
   };
 }
 
+export function usePanelWidth(
+  key: string,
+  initial: number,
+  minimum: number,
+  limit: number,
+  direction: 1 | -1,
+) {
+  const [preferred, resize] = useState(() => Math.max(minimum, Number(preference(key)) || initial));
+  const width = Math.min(preferred, limit);
+  const drag = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!dragging) save(key, preferred);
+  }, [key, preferred, dragging]);
+  const adjust = (value: number) => resize(Math.max(minimum, Math.min(limit, Math.round(value))));
+  const divider = (controls: string, label: string, inert = false) => (
+    <div
+      className="sidebar-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-controls={controls}
+      aria-label={label}
+      inert={inert}
+      aria-valuemin={minimum}
+      aria-valuemax={limit}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = direction * event.clientX - width;
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          adjust(direction * event.clientX - drag.current);
+      }}
+      onLostPointerCapture={() => setDragging(false)}
+      onDoubleClick={() => adjust(initial)}
+      onKeyDown={(event) => {
+        switch (event.key) {
+          case 'ArrowLeft':
+            adjust(width - direction * 10);
+            break;
+          case 'ArrowRight':
+            adjust(width + direction * 10);
+            break;
+          case 'Home':
+            adjust(minimum);
+            break;
+          case 'End':
+            adjust(limit);
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+      }}
+    />
+  );
+  return { width, divider };
+}
+
 export function Sidebar({
   children,
   collapsed,
@@ -71,22 +134,13 @@ export function Sidebar({
   menu: boolean;
   inert: boolean | undefined;
 }) {
-  const [preferred, resize] = useState(() =>
-    Math.max(minimum, Number(preference('hive.sidebar.width')) || initial),
-  );
   const [limit, setLimit] = useState(maximum);
-  const width = Math.min(preferred, limit);
-  const drag = useRef(0);
-  const [dragging, setDragging] = useState(false);
   useEffect(() => {
     const update = () => setLimit(maximum());
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
-  useEffect(() => {
-    if (!dragging) save('hive.sidebar.width', preferred);
-  }, [preferred, dragging]);
-  const adjust = (value: number) => resize(Math.max(minimum, Math.min(limit, Math.round(value))));
+  const { width, divider } = usePanelWidth('hive.sidebar.width', initial, minimum, limit, 1);
   return (
     <>
       <aside
@@ -97,48 +151,7 @@ export function Sidebar({
       >
         {children}
       </aside>
-      <div
-        className="sidebar-resize"
-        role="separator"
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        aria-controls="thread-sidebar"
-        aria-valuemin={minimum}
-        aria-valuemax={limit}
-        aria-valuenow={width}
-        tabIndex={0}
-        inert={inert || collapsed}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || !event.isPrimary) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = event.clientX - width;
-          setDragging(true);
-        }}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) adjust(event.clientX - drag.current);
-        }}
-        onLostPointerCapture={() => setDragging(false)}
-        onDoubleClick={() => adjust(initial)}
-        onKeyDown={(event) => {
-          switch (event.key) {
-            case 'ArrowLeft':
-              adjust(width - 10);
-              break;
-            case 'ArrowRight':
-              adjust(width + 10);
-              break;
-            case 'Home':
-              adjust(minimum);
-              break;
-            case 'End':
-              adjust(limit);
-              break;
-            default:
-              return;
-          }
-          event.preventDefault();
-        }}
-      />
+      {divider('thread-sidebar', 'Resize sidebar', inert || collapsed)}
     </>
   );
 }

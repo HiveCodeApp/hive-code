@@ -1,20 +1,30 @@
 ﻿.workspace {
   position: relative;
-  --inspect-width: clamp(342px, 32vw, 620px);
   overflow: clip;
-}
-.workspace:has(> #thread-panel:not([hidden])) {
-  padding-right: var(--inspect-width);
 }
 #thread-panel {
   position: absolute;
-  inset: 0 0 0 auto;
-  width: var(--inspect-width);
-  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  top: calc(var(--controls-height, 62px) + 10px);
+  right: 12px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - var(--controls-height, 62px) - clamp(24px, 18vh, 156px));
   background: var(--paper);
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px #0002, 0 2px 6px #0001;
   z-index: 5;
   font-size: 13px;
+}
+#thread-panel .sidebar-resize {
+  position: absolute;
+  inset: 14px auto 14px 0;
+}
+@media (max-width: 800px) {
+  #thread-panel {
+    z-index: 2;
+  }
 }
 #thread-panel [hidden],
 #thread-panel[hidden] {
@@ -27,7 +37,7 @@
   gap: 8px;
 }
 .inspect-title {
-  height: 62px;
+  flex: 0 0 48px;
   border-bottom: 1px solid var(--line);
   padding: 0 16px 0 20px;
   font-size: 14px;
@@ -40,9 +50,13 @@
   gap: 10px;
 }
 .inspect-body {
-  height: calc(100% - 62px);
   overflow: auto;
-  padding: 18px 20px 24px;
+  overscroll-behavior: contain;
+  border-radius: 0 0 16px 16px;
+  padding: 14px 16px 18px;
+}
+.inspect-body > * {
+  flex-shrink: 0;
 }
 .inspect-body small {
   color: var(--muted);
@@ -123,18 +137,7 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
   resize: vertical;
   min-height: 68px;
 }
-@media (max-width: 1050px) {
-  .workspace:has(> #thread-panel:not([hidden])) {
-    padding-right: 0;
-  }
-  #thread-panel {
-    box-shadow: -8px 0 32px #0001;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
-  .workspace {
-    transition: padding-right 180ms ease-out;
-  }
   #thread-panel,
   .pin-feedback,
   .site-frame button,
@@ -145,7 +148,7 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
       display 180ms allow-discrete;
   }
   #thread-panel[hidden] {
-    translate: 100% 0;
+    translate: 0 -8px;
     opacity: 0;
   }
   .pin-feedback[hidden],
@@ -159,7 +162,7 @@ header button[aria-controls='thread-panel'][aria-expanded='true'] {
   }
   @starting-style {
     #thread-panel:not([hidden]) {
-      translate: 100% 0;
+      translate: 0 -8px;
       opacity: 0;
     }
     .pin-feedback:not([hidden]),

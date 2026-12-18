@@ -1299,7 +1299,9 @@ function App() {
     void openComputer(placed.computer, placed.project, placed.thread).catch(explain);
   }, [placed, computers, dirty, online, editorThread, copyRow]);
   const pickerReady = workspaceReady && canSwitch && !dictating;
+  const toggleDetails = () => setPanelThread(panel ? '' : selected);
   useShortcutActions(shortcuts, {
+    ...(workspaceReady && t && !copyRow && { details: toggleDetails }),
     ...(window.hiveDesktop?.terminal && { terminal: () => window.hiveDesktop?.terminal?.() }),
     ...(pickerReady && { openProject: () => showProjects('open') }),
     ...(workspaceReady && {
@@ -3017,7 +3019,7 @@ function App() {
               </button>
             </ViewTransition>
           )}
-          {t && <PanelToggle open={panel} toggle={() => setPanelThread(panel ? '' : t.id)} />}
+          {t && <PanelToggle open={panel} toggle={toggleDetails} />}
           <TerminalButton />
           <Arcade
             ref={arcade}
