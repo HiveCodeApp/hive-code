@@ -1,3 +1,4 @@
+import { linkMenu } from './link-menu.ts';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
@@ -62,40 +63,22 @@ async function init() {
   terminal.loadAddon(fit);
   // Only linkify visible text. Ignore OSC hyperlinks and clipboard commands.
   for (const osc of [8, 52]) terminal.parser.registerOscHandler(osc, () => true);
-  const menu = element('link-menu');
-  const inside = element('inside');
-  const outside = element('outside');
+  const showLinks = linkMenu();
   terminal.loadAddon(
     new WebLinksAddon((event, text) => {
       const url = chatLink(text);
       if (!url || event.button !== 0 || !event.isTrusted || terminal.hasSelection()) return;
       const target = linkShortcut(event);
       if (target) return bridge.link(url, target);
-      const choose = (target: LinkTarget) => {
-        menu.hidePopover();
-        focus();
-        bridge.link(url, target);
-      };
-      inside.onclick = () => choose('hive');
-      outside.onclick = () => choose('external');
-      element('destination').textContent = new URL(url).host;
-      // xterm activates on mouseup. Let the following click finish its native
-      // popover dismissal before showing the chooser.
-      requestAnimationFrame(() => {
-        menu.showPopover();
-        menu.style.left = Math.max(6, Math.min(event.clientX, innerWidth - menu.offsetWidth - 6)) + 'px';
-        const top = event.clientY + 10;
-        menu.style.top =
-          Math.max(
-            6,
-            top + menu.offsetHeight + 6 <= innerHeight ? top : event.clientY - menu.offsetHeight - 10,
-          ) + 'px';
-        inside.focus();
-      });
+      // Wait for the native click after xterm's mouseup before showing a popover.
+      requestAnimationFrame(() =>
+        showLinks(url, event.clientX, event.clientY, (target) => {
+          focus();
+          bridge.link(url, target);
+        }),
+      );
     }),
   );
-  window.addEventListener('blur', () => menu.hidePopover());
-  window.addEventListener('resize', () => menu.hidePopover());
   terminal.open(host);
   fit.fit();
   terminal.onResize(({ cols, rows }) => bridge.resize(cols, rows));

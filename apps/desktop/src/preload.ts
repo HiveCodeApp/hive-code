@@ -1,4 +1,7 @@
 import { arcadeMouse } from './arcade-mouse-preload.ts';
+import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
+import { linkMenu } from './link-menu.ts';
+import { linkShortcut, type LinkTarget } from './terminal-link.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
 import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
@@ -6,13 +9,27 @@ import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'ele
 
 // Only forward a real click, keyboard activation or middle click. Keep the
 // renderer without a general-purpose browser launcher and deny all popups.
+let showLinks: ReturnType<typeof linkMenu> | undefined;
 function openChatLink(event: MouseEvent) {
   if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof Element)) return;
   if (event.button !== (event.type === 'auxclick' ? 1 : 0)) return;
   const link = event.target.closest('a.chat-link[href]');
   if (!link) return;
   event.preventDefault();
-  ipcRenderer.send('hive:chat-link', link.getAttribute('href'));
+  const url = chatLink(link.getAttribute('href'));
+  if (!url) return;
+  const open = (target: LinkTarget) => ipcRenderer.send('hive:chat-link', url, target);
+  if (!windows || event.button === 1 || !link.closest('.workspace')) return open('external');
+  const target = linkShortcut(event);
+  if (target) return open(target);
+  const bounds = link.getBoundingClientRect();
+  showLinks ??= linkMenu();
+  showLinks(
+    url,
+    event.detail ? event.clientX : bounds.left,
+    event.detail ? event.clientY : bounds.bottom,
+    open,
+  );
 }
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);

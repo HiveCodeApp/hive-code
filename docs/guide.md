@@ -79,7 +79,7 @@ The context stays out of the visible chat. It becomes part of the lead providerâ
 
 In Hive desktop, right-click selected chat text for **Copy** and **Select All**. Right-click in the message box for **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Delete** and **Select All**. The web app uses your browserâ€™s menu.
 
-Click a web link or focus it and press Enter. Hive desktop opens your default browser on this computer. In the browser, links open in a new tab. Hover over a link or focus it with Tab to check the destination first.
+Click a chat link or focus it and press Enter. On Windows x64, choose **Open in Hive** for a side panel or **Default browser** for your system browser. As in the terminal, **Ctrl+click** opens in Hive and **Ctrl+Shift+click** opens in your default browser. Middle-click also uses the default browser. In the web app, links open in a new tab. Hover over a link or focus it with Tab to check the destination first.
 
 Chat recognizes plain web addresses, Markdown links and reference links, including in agent replies. It also renders tables, task lists and strikethrough. Code samples stay literal. Only HTTP and HTTPS links open.
 

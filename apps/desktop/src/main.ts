@@ -1298,9 +1298,10 @@ async function start() {
   ipcMain.on('hive:arcade-close', (event) => {
     if (trusted(event)) arcade?.close();
   });
-  ipcMain.on('hive:chat-link', (event, href) => {
+  ipcMain.on('hive:chat-link', (event, href, target) => {
     if (!trusted(event) || switching) return;
-    openExternalLink(href);
+    if (dock) dock.openLink(href, target);
+    else if (target === 'external') openExternalLink(href);
   });
   if (process.platform === 'win32' && process.arch === 'x64') {
     dock = terminalDock(win, folder, app.getPath('userData'), isDark, active, () => (pages?.server ? 1 : 0));

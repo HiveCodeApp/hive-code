@@ -136,8 +136,25 @@ export function terminalDock(
     panel.view.webContents.focus();
     send(panel, { kind: 'focus' });
   }
+  function openLink(href: unknown, target: unknown) {
+    const link = terminalLink(href, target);
+    if (!link) return;
+    if (link.target === 'external') return openExternalLink(link.url);
+    const preview = (browser ??= linkPanel(win, folder, dark, closeBrowser, layer()));
+    layout();
+    preview.open(link.url);
+    // Slide the local controls and page in together, even on a cold start.
+    void preview.ready.then(
+      () => {
+        if (browser === preview) right.animate(true);
+      },
+      () => {
+        if (browser === preview) closeBrowser();
+      },
+    );
+  }
   function hide() {
-    if (!visible) return;
+    if (!visible) return closeBrowser();
     visible = false;
     closeBrowser();
     bottom.animate(false);
@@ -202,24 +219,7 @@ export function terminalDock(
         return;
       }
       if (kind === 'ack' || (visible && front === panel)) {
-        if (kind === 'link') {
-          const link = terminalLink(a, b);
-          if (!link) return;
-          if (link.target === 'external') return openExternalLink(link.url);
-          const preview = (browser ??= linkPanel(win, folder, dark, closeBrowser, layer()));
-          layout();
-          preview.open(link.url);
-          // Slide the local controls and page in together, even on a cold start.
-          void preview.ready.then(
-            () => {
-              if (browser === preview) right.animate(true);
-            },
-            () => {
-              if (browser === preview) closeBrowser();
-            },
-          );
-          return;
-        }
+        if (kind === 'link') return openLink(a, b);
         if (kind === 'hide') return hide();
         if (kind === 'end') {
           panel.ended = true;
@@ -247,6 +247,7 @@ export function terminalDock(
   win.webContents.on('did-finish-load', layout);
   return {
     busy,
+    openLink,
     layout,
     hide,
     shortcut(keys: string[]) {
