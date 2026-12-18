@@ -41,6 +41,29 @@ const check: ArcadeCheck = async ({ page }) => {
   await button('Resume').click();
   await page.waitForFunction(() => !!document.pointerLockElement);
   assert.ok(await locked());
+  // Sweep the first sphere up through the timer and back during countdown.
+  const fades = await dialog.locator('#gameHud').evaluate(async (canvas) => {
+    const ctx = (canvas as HTMLCanvasElement).getContext('2d')!;
+    const draw = ctx.fillText;
+    const samples: number[] = [];
+    ctx.fillText = function (label, ...args) {
+      if (label === 'TIME') samples.push(this.globalAlpha);
+      draw.call(this, label, ...args);
+    };
+    try {
+      for (const direction of [1, -1]) {
+        for (let i = 0; i < 36; i++) {
+          window.dispatchEvent(new MouseEvent('mousemove', { movementY: 20 * direction }));
+          await new Promise(requestAnimationFrame);
+        }
+      }
+    } finally {
+      ctx.fillText = draw;
+    }
+    return samples;
+  });
+  assert.ok(fades.includes(0) && fades.some((alpha) => alpha > 0 && alpha < 1));
+  assert.equal(fades.at(-1), 1);
   await page.mouse.move(1, 1);
   await page.mouse.move(1279, 799);
   assert.ok(await locked());
@@ -53,7 +76,7 @@ const check: ArcadeCheck = async ({ page }) => {
   await button('Leave run').click();
 
   await page.setViewportSize({ width: 960, height: 560 });
-  await action('settings').click();
+  await button('Aim settings').click();
   const settings = dialog.locator('#layer .settings');
   const apply = action('apply');
   const dpi = settings.getByLabel('Mouse DPI');
@@ -82,6 +105,17 @@ const check: ArcadeCheck = async ({ page }) => {
   assert.equal(await sens.inputValue(), '40');
   assert.equal(await settings.locator('#sense').innerText(), '0.04° / count');
   await dialog.getByLabel('Direct cursor').check();
+  await settings.locator('select[data-key="cross"]').selectOption({ label: 'Ring' });
+  const speed = settings.locator('[data-key="cursorSpeed"]');
+  await speed.press('End');
+  assert.equal(await speed.inputValue(), '3');
+  await action('testAim').click();
+  await page.waitForFunction(() => !!document.pointerLockElement);
+  await page.keyboard.press('p');
+  await settings.waitFor();
+  assert.equal(await sens.inputValue(), '40');
+  assert.equal(await settings.locator('select[data-key="cross"]').inputValue(), '3');
+  assert.equal(await dialog.locator('#results').count(), 0);
   const footerTop = () =>
     settings.locator('.settings-actions').evaluate((el) => el.getBoundingClientRect().top);
   const top = await footerTop();
@@ -128,11 +162,13 @@ const check: ArcadeCheck = async ({ page }) => {
   const f = area.width / 2 / Math.tan((103 * Math.PI) / 360);
   await flick(100000, 100000);
   assert.ok(await locked());
-  await flick(-area.width / 2 - 0.16 * f + 8, -area.height / 2 - 0.128 * f + 8);
+  // The saved 300% cursor speed must apply once, including after docking.
+  await flick((-area.width / 2 - 0.16 * f + 8) / 3, (-area.height / 2 - 0.128 * f + 8) / 3);
   await page.mouse.down();
   await page.mouse.up();
   await dialog.locator('#results').waitFor({ timeout: 18000 });
   assert.ok(Number(await dialog.locator('.loud').innerText()) > 0);
+  await page.mouse.click(2, 2);
   await action('replay').click();
   await canvas.waitFor();
   await page.keyboard.press('ArrowRight');

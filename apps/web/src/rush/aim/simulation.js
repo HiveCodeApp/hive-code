@@ -40,6 +40,7 @@ function config(input) {
   val('spread', 1, 0.45, 1.5);
   val('yaw', defaultYaw, minYaw, maxYaw);
   val('fov', 103, 65, 132);
+  val('cursorSpeed', 1, 0.25, 3);
   val('crossSize', 1, 0.4, 3);
   val('brightness', 1, 0.15, 1.25);
   val('life', 1, 0.4, 3);

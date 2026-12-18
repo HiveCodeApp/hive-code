@@ -172,7 +172,7 @@ export function createEngine(surface, scope, viewport, face) {
       const summary = game.summary();
       summary.fps = Math.round(fps);
       summary.input = input;
-      last = { game, direct, hooks };
+      if (!hooks.practice) last = { game, direct, hooks };
       synth.play(11);
       stop();
       hooks.result?.(summary);
@@ -255,8 +255,10 @@ export function createEngine(surface, scope, viewport, face) {
     if (!running()) return;
     // Pointer lock freezes clientX/Y. Direct aim moves a virtual cursor instead
     // of letting the desktop pointer escape to another window or monitor.
-    if (direct) aimAt({ x: lastPointer.x + x * renderer.ratio, y: lastPointer.y + y * renderer.ratio });
-    else game.turn(x, y);
+    if (direct) {
+      const scale = renderer.ratio * game.c.cursorSpeed;
+      aimAt({ x: lastPointer.x + x * scale, y: lastPointer.y + y * scale });
+    } else game.turn(x, y);
   }
   function key(e) {
     if (!running() || e.metaKey || e.ctrlKey || e.altKey) return;
