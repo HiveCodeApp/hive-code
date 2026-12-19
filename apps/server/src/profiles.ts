@@ -169,6 +169,9 @@ export class Profiles {
       await this.accounts.refresh(id);
       return this.accounts.env(id, provider);
     } catch {
+      // This turn still fails closed. A check that only timed out would otherwise leave the
+      // account disconnected until the owner looked, so keep checking for a while.
+      this.watchSignIn(id);
       throw Error('Could not confirm the saved account. Check your sign-in in Settings → Providers.');
     } finally {
       this.notify();

@@ -169,7 +169,14 @@ import { Changes } from './Changes';
 import { Arcade, type ArcadeHandle } from './rush/Arcade';
 import { useRhythmImports } from './rush/rhythm/useRhythmImports';
 import { useDictation } from './Dictation';
-import { ariaShortcut, formatShortcut, useShortcutActions, useShortcuts } from './shortcuts';
+import {
+  ariaShortcut,
+  formatShortcut,
+  reloadShortcuts,
+  shortcutStorageKey,
+  useShortcutActions,
+  useShortcuts,
+} from './shortcuts';
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
 import './style.css';
@@ -1459,9 +1466,12 @@ function App() {
         'hive.runsOn',
         'hive.readAloudVoice',
         'hive.voice.pause',
+        shortcutStorageKey,
       ]) {
-        if (typeof look[key] !== 'string' || readPreference(key) === look[key]) continue;
+        // An empty voice means read aloud was turned off, which an untouched page already is.
+        if (typeof look[key] !== 'string' || (readPreference(key) ?? '') === look[key]) continue;
         savePreference(key, look[key]);
+        if (key === shortcutStorageKey) reloadShortcuts();
         if (key === 'hive.theme') changeTheme(look[key] !== 'light');
         if (key === 'hive.chatText') setChatText(readChatText());
         if (key === 'hive.runsOn') window.dispatchEvent(new Event('hive-preferences'));
@@ -2340,6 +2350,23 @@ function App() {
     sidebar.projects.find((p) => p.current)?.name ??
     (projectDesktop && projectName === 'scratch' ? undefined : projectName);
   const projectLabel = projectName === 'scratch' ? 'Scratch' : projectName || 'Project';
+  const projectChip = canSwitch ? (
+    <button
+      className="composer-project"
+      aria-label={'Project · ' + projectLabel}
+      disabled={dictating}
+      data-tip={dictating ? 'Finish dictation before switching projects' : 'Working in ' + state.project}
+      onClick={() => showProjects('open')}
+    >
+      <Folder size={15} />
+      <span>{projectLabel}</span>
+    </button>
+  ) : (
+    <span className="composer-project" data-tip={'Working in ' + state.project}>
+      <Folder size={15} />
+      <span>{projectLabel}</span>
+    </span>
+  );
   const agents = threadAgents(state.threads);
   // Show an interrupted turn once, with its controls on the resume notice.
   const resume = t?.status === 'queued' && !t.retired && t.queue[0]?.continuation ? t.queue[0] : undefined;
@@ -3709,27 +3736,6 @@ function App() {
                               conflict={contextConflict}
                             />
                           )}
-                        <WorkspaceChoice
-                          available={supportsWorktrees}
-                          isolated={isolated}
-                          change={(value) => {
-                            setWorktreeChoice(value);
-                            if (!value) setSeparateDraft(false);
-                          }}
-                        />
-                        <button
-                          data-tip="Schedule"
-                          aria-label="Schedule"
-                          className={schedule ? 'lit' : ''}
-                          aria-haspopup="dialog"
-                          onClick={() => {
-                            fail('');
-                            showTime(true);
-                          }}
-                        >
-                          <Clock3 size={16} />
-                          {schedule && time(schedule.at)}
-                        </button>
                       </>
                     )}
                     {t && (
@@ -3831,31 +3837,10 @@ function App() {
                         </div>
                       </ViewTransition>
                     )}
-                    {/* Where the message will run, beside the button that sends it. The slot takes the
-                        row's spare room, so the name shortens before anything wraps. */}
-                    <div className="composer-project-slot">
-                      {canSwitch ? (
-                        <button
-                          className="composer-project"
-                          aria-label={'Project · ' + projectLabel}
-                          disabled={dictating}
-                          data-tip={
-                            dictating
-                              ? 'Finish dictation before switching projects'
-                              : 'Working in ' + state.project
-                          }
-                          onClick={() => showProjects('open')}
-                        >
-                          <Folder size={15} />
-                          <span>{projectLabel}</span>
-                        </button>
-                      ) : (
-                        <span className="composer-project" data-tip={'Working in ' + state.project}>
-                          <Folder size={15} />
-                          <span>{projectLabel}</span>
-                        </span>
-                      )}
-                    </div>
+                    {/* A thread shows where its messages run beside the button that sends them. The slot
+                        takes the row's spare room, so the name shortens before anything wraps. A new
+                        chat picks its project in the row under the composer instead. */}
+                    {t && <div className="composer-project-slot">{projectChip}</div>}
                     <div className="end">
                       <ContextMeter thread={t} hidden={dictatingHere} />
                       {t && activeThread && mode === 'persistent' && hasDraft && (
@@ -3919,7 +3904,21 @@ function App() {
                   </div>
                 </div>
                 <div className="new-thread-options" hidden={!!selected} inert={!!selected}>
-                  {placement?.picker(pending)}
+                  {/* Where a new chat works: its project, its checkout and its computer. */}
+                  <div className="thread-location">
+                    {!t && projectChip}
+                    {!state.scratchWorkspace && (
+                      <WorkspaceChoice
+                        available={supportsWorktrees}
+                        isolated={isolated}
+                        change={(value) => {
+                          setWorktreeChoice(value);
+                          if (!value) setSeparateDraft(false);
+                        }}
+                      />
+                    )}
+                    {placement?.picker(pending)}
+                  </div>
                   <PermissionPicker
                     label="New thread mode"
                     showLabel
@@ -3929,6 +3928,19 @@ function App() {
                     restricted={restricted}
                     readOnly={restriction === 'read-only'}
                   />
+                  <button
+                    data-tip="Schedule"
+                    aria-label="Schedule"
+                    className={'schedule-choice' + (schedule ? ' lit' : '')}
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                      fail('');
+                      showTime(true);
+                    }}
+                  >
+                    <Clock3 size={15} />
+                    {schedule && time(schedule.at)}
+                  </button>
                 </div>
               </ViewTransition>
             )}

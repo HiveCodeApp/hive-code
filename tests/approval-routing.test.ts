@@ -129,6 +129,38 @@ function processStub(handle: (message: Record<string, any>, reply: Reply) => voi
   };
 }
 
+test('only untouched Claude quota rejections omit the diagnostic from chat output', async () => {
+  for (const scenario of ['rate_limit', 'billing_error', 'partial', 'tokens']) {
+    const error = scenario === 'billing_error' ? scenario : 'rate_limit';
+    const { input } = fixture();
+    const events: ProviderEvent[] = [];
+    const start = processStub(({ type, request_id }, reply) => {
+      if (type === 'control_request')
+        return reply({
+          type: 'control_response',
+          response: { request_id, subtype: 'success', response: { current_permission_mode: 'manual' } },
+        });
+      if (type !== 'user') return;
+      reply({ type: 'system', subtype: 'init', session_id: randomUUID() });
+      reply({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } });
+      const message = { content: [{ type: 'text', text: 'Usage limit reached' }] };
+      // Identical wording in a real reply must still prevent an automatic retry.
+      if (scenario === 'partial') reply({ type: 'assistant', message });
+      const usage = { input_tokens: scenario === 'tokens' ? 1 : 0, output_tokens: 0 };
+      reply({ type: 'assistant', error, message: { ...message, usage } });
+      reply({ type: 'result', is_error: true });
+    });
+    await assert.rejects(
+      runClaude({ ...input, provider: 'claude', emit: (e) => events.push(e) }, workspace, start, false),
+      { kind: 'quota', message: 'Claude: Usage limit reached' },
+    );
+    assert.deepEqual(
+      events.filter((e) => e.type !== 'usage').map((e) => e.type),
+      scenario === 'partial' || scenario === 'tokens' ? ['session', 'text'] : ['session'],
+    );
+  }
+});
+
 test('both CLI adapters preserve text and image order on the wire', { timeout: 4000 }, async () => {
   const { input } = fixture();
   const before = { type: 'text' as const, text: 'Start [Image 1]' };
@@ -303,7 +335,7 @@ test(
 );
 
 test(
-  'Claude reads the live mode and rechecks a pending edit before applying Auto',
+  'Claude rechecks pending edits and PowerShell commands when the live mode changes',
   { timeout: 4000 },
   async (ctx) => {
     const results = new Map<string, string>();
@@ -367,6 +399,25 @@ test(
     edit('last');
     assert.match(t.approval!.text, /last/);
     notify({ type: 'control_cancel_request', request_id: 'last' });
+    const powershell = (key: string) =>
+      notify({
+        type: 'control_request',
+        request_id: key,
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: 'PowerShell',
+          tool_use_id: key,
+          input: { command: 'Get-Location' },
+        },
+      });
+    powershell('before');
+    assert.equal(t.approval?.canAllowCommands, true);
+    await engine.setTurnPermission(id, turn, 'full');
+    powershell('after');
+    await nextTick();
+    assert.equal(results.get('before'), 'allow');
+    assert.equal(results.get('after'), 'allow');
+    assert.equal(t.approval, undefined);
     notify({ type: 'result', subtype: 'success' });
     await nextTick();
     assert.equal(t.status, 'idle');

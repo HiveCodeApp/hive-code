@@ -59,7 +59,7 @@ function processStub(
   };
 }
 
-async function claude(permission: Permission) {
+async function claude(permission: Permission, sandboxAvailable = true) {
   const { input, asked, commands } = fixture(permission);
   const results = new Map<string, string>();
   let settings: Record<string, any> = {};
@@ -67,6 +67,8 @@ async function claude(permission: Permission) {
     ['edit', { tool: 'Edit', file_path: 'notes.md' }],
     ['outside', { tool: 'Write', file_path: 'outside' }],
     ['command', { tool: 'Bash', command: 'ls' }],
+    ['powershell', { tool: 'PowerShell', command: 'Get-ChildItem' }],
+    ['powershell-outside', { tool: 'PowerShell', command: 'Get-Item .', path: 'outside' }],
     ['unsandboxed', { tool: 'Bash', command: 'ls', dangerouslyDisableSandbox: true }],
   ];
   const start = processStub(
@@ -94,13 +96,22 @@ async function claude(permission: Permission) {
     },
     (args) => (settings = JSON.parse(args[args.indexOf('--settings') + 1]!)),
   );
-  await runClaude({ ...input, provider: 'claude' }, workspace, start, true);
+  await runClaude({ ...input, provider: 'claude' }, workspace, start, sandboxAvailable);
   return { results, asked, settings, commands };
 }
 
 test('Claude offers a turn grant for shell commands but not edits', async () => {
-  const { commands } = await claude('ask');
-  assert.deepEqual(commands, [false, true]);
+  const { commands, asked } = await claude('ask');
+  assert.deepEqual(commands, [false, true, true]);
+  assert.match(asked[2], /PowerShell.*\nGet-ChildItem/);
+});
+
+test('Claude Auto handles native Windows PowerShell commands like Bash', async () => {
+  const { results, asked, settings } = await claude('auto', false);
+  assert.ok(settings.permissions.ask.includes('PowerShell'));
+  assert.equal(results.get('powershell'), 'allow');
+  assert.equal(results.get('powershell-outside'), 'deny');
+  assert.deepEqual(asked, []);
 });
 
 test(
@@ -112,7 +123,8 @@ test(
     assert.equal(results.get('outside'), 'deny');
     assert.equal(results.get('command'), 'deny');
     assert.equal(results.get('unsandboxed'), 'deny');
-    assert.equal(asked.length, 1);
+    assert.equal(results.get('powershell'), 'deny');
+    assert.equal(asked.length, 2);
     assert.equal(settings.sandbox?.enabled, true);
   },
 );
@@ -122,6 +134,8 @@ test(
   { timeout: 4000 },
   async () => {
     const { results, asked, settings } = await claude('full');
+    assert.equal(results.get('powershell'), 'allow');
+    assert.equal(results.get('powershell-outside'), 'deny');
     assert.equal(results.get('edit'), 'allow');
     assert.equal(results.get('command'), 'allow');
     assert.equal(results.get('unsandboxed'), 'allow');
@@ -289,8 +303,10 @@ test(
     assert.equal(run.results.get('shell'), 'accept');
     assert.equal(run.t.approval, undefined);
     const turn = run.t.active!.id;
-    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /could not switch|Full access/);
+    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /starts with the next turn/);
     assert.equal(run.t.active?.permission, 'full');
+    // The turn keeps its access, and the owner's stricter choice waits for the next one.
+    assert.equal(run.t.permission, 'ask');
     await run.finish();
   },
 );

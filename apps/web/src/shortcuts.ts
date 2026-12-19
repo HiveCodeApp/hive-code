@@ -57,6 +57,7 @@ export function validateShortcut(action: Action, keys: string[], bindings: Bindi
 }
 
 const storageKey = 'hive.shortcuts.v1';
+export const shortcutStorageKey = storageKey;
 function readBindings(): Bindings {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
@@ -76,6 +77,10 @@ const listeners = new Set<() => void>();
 function notify(next: Bindings) {
   current = next;
   for (const listener of listeners) listener();
+}
+/** Another page of this app saved new bindings into this page's storage. */
+export function reloadShortcuts() {
+  notify(readBindings());
 }
 function storageChanged(e: StorageEvent) {
   if (e.key === storageKey || e.key === null) notify(readBindings());
@@ -106,7 +111,14 @@ export function saveShortcut(action: Action, keys: string[]) {
 type Handlers = Partial<Record<Action, (event: KeyboardEvent) => void>>;
 export function useShortcutActions(bindings: Bindings, handlers: Handlers) {
   const latest = useEffectEvent(() => handlers);
-  useEffect(() => window.hiveDesktop?.terminalShortcut?.(bindings.terminal), [bindings.terminal]);
+  useEffect(() => {
+    // The desktop keeps one terminal binding, from the page in front. Send it again when this
+    // page returns to the front, in case another computer's page replaced it.
+    const send = () => window.hiveDesktop?.terminalShortcut?.(bindings.terminal);
+    send();
+    window.addEventListener('focus', send);
+    return () => window.removeEventListener('focus', send);
+  }, [bindings.terminal]);
   useEffect(() => {
     const matcher = createShortcutMatcher<Action>();
     const keydown = (event: KeyboardEvent) => {

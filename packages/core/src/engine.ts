@@ -55,7 +55,7 @@ import {
   type Board,
   type FactsByWorkspace,
 } from '../../contracts/src/coordination.ts';
-import { maxTurns, snoozeLimit, threadTitle } from '../../contracts/src/index.ts';
+import { maxTurns, permissionModes, snoozeLimit, threadTitle } from '../../contracts/src/index.ts';
 import type { AgentProgress } from '../../contracts/src/remote-agents.ts';
 import type { HistoryThread } from '../../contracts/src/thread-history.ts';
 import { initialTitle, titleInstruction, titlePrompt, titleReply, titleStream } from './thread-title.ts';
@@ -708,8 +708,6 @@ export class Engine {
       }
       // Only a successful final turn starts the clock. A manual move or new
       // work cancels it, while metadata updates leave the deadline alone.
-      const eligible = canAutoSettle(t);
-      if (!eligible) delete t.autoSettleFrom;
       // Completing one turn can leave follow-ups or a Swarm review in progress.
       const finished =
         t.status === 'idle' && ['completed', 'review', 'review-failed', 'deleteQueued'].includes(kind);
@@ -718,6 +716,9 @@ export class Engine {
         // An explicit return gets a request slot until its next activity.
         if (kind !== 'settle' && kind !== 'resume' && t.settled === false) delete t.settled;
       }
+      // Judge this after the explicit return is spent, so the turn that spends it can settle.
+      const eligible = canAutoSettle(t);
+      if (!eligible) delete t.autoSettleFrom;
       if (eligible && (kind === 'completed' || kind === 'review')) {
         const setting = this.config.autoSettle?.();
         if (setting?.since != null) {
@@ -1410,7 +1411,8 @@ export class Engine {
       !job.drainOrder ||
       !from ||
       t.provider === 'demo' ||
-      t.session ||
+      // A rejected first turn can leave the id of a session that did no work.
+      (t.session && !rejected) ||
       t.resetItem ||
       t.approval ||
       t.secretRequest ||
@@ -1471,6 +1473,12 @@ export class Engine {
     if (target === from) return;
     t.accountId = target;
     if (rejected) {
+      // The first account's session never leaves it. The next account starts its own.
+      delete t.session;
+      delete t.reportedModel;
+      delete t.reportedEffort;
+      delete t.contextUsage;
+      delete t.compactedAt;
       const name = (id: string) => drainage.label?.(id) || 'the selected account';
       this.note(
         t,
@@ -2291,6 +2299,20 @@ export class Engine {
       // in Hive for every tool request, including during provider startup.
       if (l.setPermission) await l.setPermission(mode);
     } catch {
+      // A provider can refuse to tighten a running turn, as Codex does once a turn has full
+      // access. The owner still asked for less, so later turns on this thread start with it.
+      // A refused loosening changes nothing.
+      if (
+        !this.closed &&
+        t.active === job &&
+        permissionModes.indexOf(mode) < permissionModes.indexOf((job.permission ?? this.modeOf(t))!)
+      ) {
+        t.permission = mode;
+        this.save('permissions', [t]);
+        throw new Conflict(
+          'The provider keeps the current mode for this turn. The new mode starts with the next turn.',
+        );
+      }
       throw new Conflict('The provider could not switch permissions on this turn. Check the current mode.');
     } finally {
       l.changingPermission = false;
@@ -3140,6 +3162,7 @@ export class Engine {
     const decision = nonce ? delegationTurn(t.reviewers!, nonce, t.separateWorkers) : undefined;
     const recordUsage = trackTurn(t);
     const turnStart = t.messages.length;
+    const resumedSession = !!t.session;
     const agentReplies = new Map<string, Message>();
     const seenAgents = new Set<string>();
     let spawnedSinceBlock = false;
@@ -3467,16 +3490,19 @@ export class Engine {
         },
         emit: (e) => {
           if (!current()) return;
-          // A session, tool call, partial output or consumed tokens mean work
-          // may have happened. Repeating it needs a new owner decision.
+          // A tool call, partial output or consumed tokens mean work may have
+          // happened. Repeating it needs a new owner decision. Both CLIs name their
+          // session before they accept the turn, so a new session's id alone is not work.
           if (
-            e.type !== 'usage' ||
-            e.context ||
-            e.input ||
-            e.output ||
-            e.cached ||
-            e.cacheWrite ||
-            e.cacheWrite1h
+            e.type === 'session'
+              ? resumedSession
+              : e.type !== 'usage' ||
+                e.context ||
+                e.input ||
+                e.output ||
+                e.cached ||
+                e.cacheWrite ||
+                e.cacheWrite1h
           )
             delete job.drainOrder;
           if (e.type === 'usage') {

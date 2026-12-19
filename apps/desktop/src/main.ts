@@ -4,6 +4,8 @@ import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
+import { clearedLookKeys, lookKeys } from './look.ts';
+import { openLook } from './look-store.ts';
 import { desktopLeave } from './leave.ts';
 import { contextMenu } from './text-menu.ts';
 import { arcadeWindow } from './arcade.ts';
@@ -762,28 +764,16 @@ async function remoteSignIn(id: string, account: string): Promise<ComputerReply>
   });
   return { ok: true };
 }
-// Each computer's page has an address of its own, and with it its own storage. What the
-// owner chose for the look of Hive goes along. Nothing about a chat or project does.
-const lookKeys = ['hive.theme', 'hive.chatText', 'hive.runsOn', 'hive.readAloudVoice', 'hive.voice.pause'];
-const lookFile = () => join(home!.root, 'look.json');
-const lookOf = z.record(z.string(), z.string().max(2000));
-function readLook() {
-  try {
-    const look = lookOf.parse(JSON.parse(readFileSync(lookFile(), 'utf8')));
-    return Object.fromEntries(Object.entries(look).filter(([key]) => lookKeys.includes(key)));
-  } catch {
-    return {};
-  }
-}
+let appearance: ReturnType<typeof openLook>;
 async function saveLook(page: Electron.WebContents) {
   if (smoke || !allowed(page.getURL())) return;
   const read = page.executeJavaScript(
-    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)]).filter(e=>e[1]!==null))`,
+    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)??(${JSON.stringify(clearedLookKeys)}.includes(k)?'':null)]).filter(e=>e[1]!==null))`,
   );
-  const look = lookOf.safeParse(await Promise.race([read.catch(() => undefined), delay(500)]));
-  if (look.success && JSON.stringify(look.data) !== JSON.stringify(readLook()))
-    writeFileSync(lookFile(), JSON.stringify(look.data), { mode: 0o600 });
-  return look.data;
+  return appearance.write(
+    await Promise.race([read.catch(() => undefined), delay(500)]),
+    isLocal(page.getURL()),
+  );
 }
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
@@ -938,6 +928,7 @@ async function start() {
   await app.whenReady();
   process.umask(0o077);
   home = openHome(undefined, 'full');
+  appearance = openLook(join(home.root, 'look.json'));
   const saved = join(home.root, 'last-project');
   let project = home.project();
   if (process.env.HIVE_PROJECT) project = home.project(process.env.HIVE_PROJECT);
@@ -1241,7 +1232,12 @@ async function start() {
   const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
     trusted(event) && isLocal(event.senderFrame!.url);
   ipcMain.on('hive:look', (event) => {
-    event.returnValue = workspace(event) && !smoke ? readLook() : {};
+    event.returnValue = workspace(event) && !smoke ? appearance.read(isLocal(event.senderFrame!.url)) : {};
+  });
+  // The page reports a changed theme, text size, voice or shortcut as it happens. Saving only
+  // when the window moved between projects let a restart bring back an older choice.
+  ipcMain.on('hive:look-changed', (event, look) => {
+    if (!smoke && trusted(event)) appearance.write(look, isLocal(event.senderFrame!.url));
   });
   ipcMain.on('hive:computer', (event) => {
     event.returnValue = workspace(event) ?? thisComputer;

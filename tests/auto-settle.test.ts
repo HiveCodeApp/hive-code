@@ -239,3 +239,21 @@ test('auto-settle is an authenticated, validated machine preference that default
     await invalid.close();
   }
 });
+
+test('a chat returned to Working during its turn settles when that turn finishes', async (ctx) => {
+  const p = project(ctx);
+  p.settings.since = minute;
+  p.settings.minutes = 0;
+  const id = p.create('approval');
+  await p.tick();
+  const approval = p.thread(id).approval!.id;
+  p.send({ kind: 'settle', id, settled: true });
+  p.send({ kind: 'settle', id, settled: false });
+  assert.equal(p.thread(id).settled, false);
+  p.send({ kind: 'decide', id, approval, accept: true });
+  await p.tick();
+  await p.tick();
+  assert.equal(p.thread(id).status, 'idle');
+  // The explicit return lasts until the next activity, which is this finished turn.
+  assert.equal(p.thread(id).settled, true);
+});
