@@ -318,14 +318,32 @@ export async function runClaude(
     if (!allowed && keys && claudeKeyTool(tool)) allowed = true;
     if (!allowed) {
       try {
-        allowed = (await input.approve(describeTool(tool, toolInput), cancelled, eligibleForAuto)) === true;
+        const commandEligible =
+          tool === 'Bash' &&
+          typeof toolInput.command === 'string' &&
+          toolInput.command.trim() &&
+          !toolInput.dangerouslyDisableSandbox &&
+          !blocked
+            ? () =>
+                !settled &&
+                !cancelled.aborted &&
+                !input.signal.aborted &&
+                targets.every((path) => workspace.contains(path))
+            : undefined;
+        allowed =
+          (await input.approve(
+            describeTool(tool, toolInput),
+            cancelled,
+            eligibleForAuto,
+            commandEligible,
+          )) === true;
       } catch {
         allowed = false;
       }
     }
     if (!allowed) return { behavior: 'deny', message: 'Declined by the operator.' };
     if (toolUseId !== undefined) approvedToolUses.add(toolUseId);
-    // No updatedPermissions: a decision covers this one call and never becomes a standing rule.
+    // Hive handles turn-scoped grants locally. Never install a standing CLI rule.
     return { behavior: 'allow', updatedInput: toolInput };
   };
 

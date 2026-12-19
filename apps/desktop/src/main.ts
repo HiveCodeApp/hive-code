@@ -937,7 +937,7 @@ async function verify(window: BrowserWindow) {
 async function start() {
   await app.whenReady();
   process.umask(0o077);
-  home = openHome();
+  home = openHome(undefined, 'full');
   const saved = join(home.root, 'last-project');
   let project = home.project();
   if (process.env.HIVE_PROJECT) project = home.project(process.env.HIVE_PROJECT);
