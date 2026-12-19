@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '../apps/server/src/server.ts';
+import { openHome } from '../apps/server/src/runtime.ts';
 
 async function desktop(root: string) {
   const app = await serve({
@@ -68,6 +69,34 @@ test('a detected CLI and a pending profile cannot authorize a live turn', async 
   } finally {
     await app.close();
   }
+});
+
+test('only a fresh desktop home starts with Full access', async (ctx) => {
+  const root = mkdtempSync(join(tmpdir(), 'hive-first-mode-'));
+  ctx.after(() => rmSync(root, { recursive: true, force: true }));
+  async function start(folder: string, expected: string, change?: string) {
+    const home = openHome(folder, 'full');
+    try {
+      const app = await desktop(home.root);
+      try {
+        assert.equal((await app.state()).permission, expected);
+        if (change) assert.equal((await app.post('permission', change)).status, 200);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      home.close();
+    }
+  }
+  const fresh = join(root, 'fresh');
+  await start(fresh, 'full');
+  await start(fresh, 'full', 'ask');
+  await start(fresh, 'ask');
+  const existing = join(root, 'existing');
+  openHome(existing).close();
+  await start(existing, 'auto');
+  writeFileSync(join(existing, 'permission'), 'invalid');
+  await start(existing, 'ask');
 });
 
 test('permission and title preferences require a session and survive a desktop restart', async (ctx) => {

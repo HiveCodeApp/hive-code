@@ -45,7 +45,7 @@ Hive is an independent project. It is not affiliated with, endorsed by or sponso
 
 ## Before you let it loose
 
-Agents run commands on your computer with your permissions. In **Auto**, the default, they edit files and run ordinary commands without asking. Choose **Supervised** or **Auto-accept edits** in **Settings → Threads**, or for one chat below the message box, to approve them yourself. Use projects you trust, keep secrets out of prompts, and read [how far Hive can protect you](docs/guide.md#trust-boundary).
+New desktop profiles start in **Full access**. Agents can edit files and run commands with your account permissions without asking or using a command sandbox. Existing profiles keep their settings. Choose **Supervised** or **Auto-accept edits** in **Settings → Threads**, or for one chat below the message box, to approve them yourself. Use projects you trust, keep secrets out of prompts, and read [how far Hive can protect you](docs/guide.md#trust-boundary).
 
 ## Join in
 
