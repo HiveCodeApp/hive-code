@@ -3905,18 +3905,20 @@ function App() {
                 </div>
                 <div className="new-thread-options" hidden={!!selected} inert={!!selected}>
                   {/* Where a new chat works: its project, its checkout and its computer. */}
-                  {!t && projectChip}
-                  {!state.scratchWorkspace && (
-                    <WorkspaceChoice
-                      available={supportsWorktrees}
-                      isolated={isolated}
-                      change={(value) => {
-                        setWorktreeChoice(value);
-                        if (!value) setSeparateDraft(false);
-                      }}
-                    />
-                  )}
-                  {placement?.picker(pending)}
+                  <div className="thread-location">
+                    {!t && projectChip}
+                    {!state.scratchWorkspace && (
+                      <WorkspaceChoice
+                        available={supportsWorktrees}
+                        isolated={isolated}
+                        change={(value) => {
+                          setWorktreeChoice(value);
+                          if (!value) setSeparateDraft(false);
+                        }}
+                      />
+                    )}
+                    {placement?.picker(pending)}
+                  </div>
                   <PermissionPicker
                     label="New thread mode"
                     showLabel

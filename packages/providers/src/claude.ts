@@ -182,6 +182,8 @@ export async function runClaude(
   let emittedText = false;
   let quotaHint = false;
   let assistantError: string | undefined;
+  let quotaDetail: string | undefined;
+  const quotaError = () => assistantError === 'rate_limit' || assistantError === 'billing_error';
   let idleTimer: NodeJS.Timeout | undefined;
   let resultSeen = false;
   let initResolve: (value: Dict) => void = () => undefined;
@@ -373,11 +375,7 @@ export async function runClaude(
   const failure = (text: string, fallbackKind: 'failed' | 'quota' = 'failed'): ProviderError => {
     const clean = redact(text);
     const kind =
-      fallbackKind === 'quota' ||
-      quotaHint ||
-      QUOTA_TEXT.test(clean) ||
-      assistantError === 'rate_limit' ||
-      assistantError === 'billing_error'
+      fallbackKind === 'quota' || quotaHint || QUOTA_TEXT.test(clean) || quotaError()
         ? 'quota'
         : AUTH_TEXT.test(clean) || assistantError === 'authentication_failed'
           ? 'auth'
@@ -410,6 +408,7 @@ export async function runClaude(
     const top = message['parent_tool_use_id'] === null || message['parent_tool_use_id'] === undefined;
     if (top) {
       assistantError = str(message['error']) ?? str(body?.['error']);
+      quotaDetail = undefined;
       // A session alias can resolve to a versioned model in the lead reply.
       if (!assistantError) {
         usageModel = str(body?.model) || usageModel;
@@ -419,6 +418,12 @@ export async function runClaude(
     }
     const id = str(body?.['id']);
     const alreadyStreamed = id !== undefined && streamedMessages.has(id);
+    const usage = dict(body?.usage);
+    const usedTokens =
+      usage?.input_tokens ||
+      usage?.output_tokens ||
+      usage?.cache_creation_input_tokens ||
+      usage?.cache_read_input_tokens;
     for (const raw of list(body?.['content'])) {
       const block = dict(raw);
       if (!block) continue;
@@ -426,6 +431,12 @@ export async function runClaude(
         agentReply(str(message.parent_tool_use_id)!, str(block.text) ?? '', str(body?.model));
       } else if (block['type'] === 'text' && top && !alreadyStreamed) {
         const text = str(block['text']);
+        // Claude can wrap a rejection in an assistant message. Keep the diagnostic for the
+        // error without counting it as a reply. Real output and tool events still stop retries.
+        if (text && quotaError()) {
+          quotaDetail ??= text;
+          if (!usedTokens) continue;
+        }
         if (text) {
           publish({
             type: 'text',
@@ -539,11 +550,13 @@ export async function runClaude(
     const errors = list(message['errors']).map(String).join('; ');
     const text = str(message['result']) ?? '';
     if (message['is_error'] === true || (str(message['subtype']) ?? 'success') !== 'success') {
-      settle(failure(errors || text || `run ended with ${str(message['subtype']) ?? 'an error'}`));
+      settle(
+        failure(errors || text || quotaDetail || `run ended with ${str(message['subtype']) ?? 'an error'}`),
+      );
       return;
     }
     if (assistantError !== undefined) {
-      settle(failure(text || `request failed (${assistantError})`));
+      settle(failure(text || quotaDetail || `request failed (${assistantError})`));
       return;
     }
     input.onFinalText?.(text);
