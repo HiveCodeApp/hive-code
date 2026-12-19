@@ -1,3 +1,9 @@
+@font-face {
+  font-family: 'Lilita One';
+  src: url('@fontsource/lilita-one/files/lilita-one-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
 .honey-stage {
   container-type: size;
 }

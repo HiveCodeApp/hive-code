@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CirclePause, RotateCcw, Shield, Trophy } from 'lucide-react';
-import '@fontsource/lilita-one/latin-400.css';
 import type { GameProps } from '../games/player';
 import { Volume } from '../Volume';
 import { advance, createRun, HOP, move } from './simulation';
