@@ -1,0 +1,127 @@
+.tilt-stage {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, #23385d, #070e20);
+}
+.tilt-machine {
+  width: min(95cqw, 133cqh);
+  container-type: inline-size;
+  color: #eaf6ff;
+  font: 600 14px system-ui;
+}
+.tilt-machine header,
+.tilt-machine footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  height: 6.8cqw;
+  font-size: 2cqw;
+  font-variant-numeric: tabular-nums;
+}
+.tilt-machine strong {
+  font: italic 1000 3.3cqw system-ui;
+  letter-spacing: -0.12cqw;
+  text-shadow: 0 0.3cqw #ad5426;
+  color: #ffe79f;
+}
+.tilt-machine header span + span {
+  color: #80fff2;
+}
+.tilt-machine b {
+  color: #ffdf88;
+}
+.tilt-machine footer {
+  font-size: 1.85cqw;
+  justify-content: flex-start;
+}
+.tilt-machine footer b {
+  margin-left: auto;
+}
+.tilt-machine footer > div {
+  width: 24%;
+  height: 1cqw;
+  position: relative;
+  border-radius: 1cqw;
+  background: linear-gradient(90deg, #265162 63.5%, #773746 63.5%);
+}
+.tilt-machine footer > div:after {
+  content: '';
+  position: absolute;
+  left: 63.5%;
+  height: 180%;
+  width: 2px;
+  top: -40%;
+  background: white;
+}
+.tilt-machine footer div div {
+  height: 100%;
+  transform-origin: left;
+  transition: background 0.14s;
+}
+.tilt-machine .tilt-board {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  touch-action: none;
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: grab;
+  color: white;
+  font: inherit;
+}
+.tilt-board:active {
+  cursor: grabbing;
+}
+.tilt-board canvas {
+  display: block;
+  width: 100%;
+  border-radius: 1.5cqw;
+  box-shadow:
+    0 0 0 0.35cqw #fff1ad,
+    0 0 0 0.8cqw #ad672c,
+    0 0.55cqw 0 1cqw #482332,
+    0 1cqw 3cqw #0008;
+  transition: transform 0.12s ease-out;
+}
+.tilt-board span {
+  position: absolute;
+  pointer-events: none;
+  transition:
+    opacity 0.18s,
+    scale 0.18s;
+  display: grid;
+  gap: 1cqw;
+  padding: 2.5cqw;
+  background: #08142bf5;
+  border: 1px solid #efbd6c;
+  border-radius: 2cqw;
+  font-size: 2.2cqw;
+  box-shadow: 0 1cqw 3cqw #0007;
+}
+.tilt-board span[aria-hidden='true'] {
+  opacity: 0;
+  scale: 0.93;
+}
+.tilt-board .tilt-banner {
+  bottom: 3%;
+  padding: 1cqw 2cqw;
+  font-size: 2cqw;
+}
+.tilt-card b {
+  font-size: 4cqw;
+}
+.tilt-card em {
+  font-style: normal;
+  color: #72fff0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tilt-board span,
+  .tilt-board canvas,
+  .tilt-machine footer div div {
+    transition: none;
+  }
+}

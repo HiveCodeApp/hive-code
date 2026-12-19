@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Orbit, center, charts } from '../apps/web/src/rush/tilt/orbit.ts';
+
+test('every chart has safe routes to its stars and cup', () => {
+  const run = new Orbit();
+  for (const chart of charts) {
+    run.advance();
+    assert.equal(run.chart, chart);
+    const paths = new Map([[chart.start, [] as number[]]]);
+    const seen = new Set([chart.start]);
+    for (const cell of seen) {
+      const { x, y } = center(cell);
+      for (const next of [cell - 1, cell + 1, cell - 10, cell + 10]) {
+        const p = center(next);
+        if (next < 0 || next >= 60 || Math.abs(p.x - x) > 80 || chart.pits.includes(next)) continue;
+        const a = (x + p.x) / 160,
+          b = (y + p.y) / 160;
+        if (!seen.has(next) && !chart.rails.some(([l, t, r, d]) => a >= l && a <= r && b >= t && b <= d)) {
+          seen.add(next);
+          paths.set(next, [...paths.get(cell)!, next]);
+        }
+      }
+    }
+    for (const cell of [...chart.stars, chart.goal]) assert.ok(seen.has(cell), chart.name + ' ' + cell);
+    // Steer through the route with ordinary analog tilt, including braking before each turn.
+    for (const cell of paths.get(chart.goal)!) {
+      const target = center(cell);
+      for (let frame = 0; frame < 130; frame++) {
+        run.tick(
+          (target.x - run.ball.x) * 0.04 - run.vx * 0.011,
+          (target.y - run.ball.y) * 0.04 - run.vy * 0.011,
+        );
+      }
+    }
+    assert.equal(run.phase, 'won', chart.name);
+    run.advance();
+  }
+});
+test('a hard shot rebounds, a gentle shot banks the bonus once', () => {
+  const run = new Orbit();
+  run.advance();
+  run.ball = center(3);
+  assert.equal(run.tick(0, 0), 'pickup');
+  run.ball = { x: 735, y: 440 };
+  run.vx = 340;
+  assert.equal(run.tick(0, 0), 'reject');
+  assert.ok(run.vx < 0);
+  run.ball.x = 737;
+  run.vx = 110;
+  assert.equal(run.tick(0, 0), 'finish');
+  assert.equal(run.bank, 1350);
+  run.tick(1, 1);
+  run.advance();
+  assert.equal(run.bank, 1350);
+  assert.equal(run.level, 1);
+});
+test('slow rolls fall near the rim, fast ones escape. Three misses end a run', () => {
+  const run = new Orbit();
+  run.advance();
+  run.ball = { x: 170, y: 95 };
+  run.vx = 360;
+  for (let i = 0; i < 30; i++) run.tick(1, 0);
+  assert.equal(run.phase, 'play');
+  for (let i = 2; i >= 0; i--) {
+    run.ball = { x: 200, y: 95 };
+    run.vx = run.vy = 0;
+    for (let j = 0; j < 100; j++) run.tick(0, 0);
+    assert.equal(run.balls, i);
+    run.advance();
+    run.advance();
+  }
+  assert.equal(run.balls, 3);
+});

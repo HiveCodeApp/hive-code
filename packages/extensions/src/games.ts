@@ -4,6 +4,13 @@
 // new games only meet in this file. See "Add a bundled game" in docs/extensions.md.
 export const arcadeGames = [
   {
+    game: 'tilt',
+    id: 'star-tilt',
+    name: 'Star Tilt',
+    summary: 'Tilt six celestial mazes. Dodge gravity wells and roll gently into the gold cup.',
+    keywords: 'marble ball labyrinth balance',
+  },
+  {
     game: 'rhythm',
     id: 'rooftop-rhythm',
     name: 'Rooftop Rhythm',
