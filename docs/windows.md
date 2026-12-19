@@ -11,7 +11,14 @@ Quit Hive before running a newer setup file over an older one. Remove it under *
 
 **Without the installer:** download [Hive-Windows-x64.zip](https://github.com/HiveCodeApp/hive-code/releases/latest/download/Hive-Windows-x64.zip), extract all of it into a new folder you can write to and run **Hive.exe**. The smaller patch ZIP is for the updater only.
 
-The desktop app contains its own runtime. It needs no Node installation or access key. Choose **Open project** or press Ctrl+O. Use **Open folder** for an existing checkout, or paste a GitHub repository URL or `owner/repo` and choose **Save & open**. Select the parent folder for the new checkout. Hive uses Git over HTTPS and your local Git credentials. For a private repo, make sure Git can clone it without a prompt. Hive never overwrites an existing folder.
+The desktop app includes its own runtime. Press Ctrl+O to open the project picker. Already have the files? Choose **File Explorer** or **Open folder** and select the project folder.
+
+To download a project from GitHub for the first time, follow these steps.
+
+1. If Git isn't installed, install [Git for Windows](https://git-scm.com/download/win) with Git Credential Manager and restart Hive.
+2. On the repository page, choose **Code** then **HTTPS** and copy the link. Paste it into Hive and choose **Clone & open**.
+3. Choose a location such as Documents and select **Clone here**. Hive creates a folder named after the repository and never overwrites an existing folder.
+4. If Git asks you to sign in, use a GitHub account that can open the repository. For a private project, accept the owner's invitation first. Never paste a password or token into Hive.
 
 **Repos from recent chats** suggests GitHub repositories from up to 20 eligible chats in the current project over the last 30 days. Select a connected account to see its suggestions. Turning off **Settings → Project context → Use in new threads** disables suggestions. Selecting a suggestion asks where to clone it. Nothing is cloned while browsing.
 

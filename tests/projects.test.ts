@@ -6,9 +6,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Projects } from '../apps/desktop/src/projects.ts';
+import { cloneFailure } from '../apps/server/src/saved-projects.ts';
 import { openHome } from '../apps/server/src/runtime.ts';
 import { githubRepository } from '../packages/contracts/src/projects.ts';
 import { Store } from '../packages/core/src/store.ts';
+
+test('clone failures explain recovery without exposing Git output', () => {
+  assert.match(cloneFailure({ code: 'ENOENT' }, true), /Install Git/);
+  assert.match(cloneFailure({ stderr: 'Could not resolve host' }, true), /internet/);
+  const error = { stderr: 'fatal: Authentication failed for sensitive-url' };
+  assert.match(cloneFailure(error, true), /sign in/);
+  assert.doesNotMatch(cloneFailure(error, true), /sensitive-url/);
+  assert.match(cloneFailure(error, false), /host/);
+});
 
 test('GitHub links normalize to safe repository roots', () => {
   for (const text of [

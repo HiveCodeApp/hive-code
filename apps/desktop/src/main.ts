@@ -823,8 +823,12 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
     const interrupted = 'The draft changed. Review it before switching projects.';
     const project = await projects.resolve(request, async (repo, create) => {
       const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
-        title: repo || create ? 'Choose a parent folder for ' + (repo || create) : 'Choose a trusted project',
-        buttonLabel: repo ? 'Clone ' + repo : create ? 'Create ' + create : 'Open folder',
+        title: repo
+          ? 'Where should Hive create the ' + repo.split('/')[1] + ' folder?'
+          : create
+            ? 'Choose a parent folder for ' + create
+            : 'Choose a trusted project',
+        buttonLabel: repo ? 'Clone here' : create ? 'Create ' + create : 'Open folder',
         properties: ['openDirectory', 'createDirectory'],
       });
       if (!canceled && !quitting) return filePaths[0];

@@ -56,7 +56,8 @@ export function ProjectPicker({
   const [account, setAccount] = useState(selected ?? available[0]?.id ?? '');
   const [choices, setChoices] = useState<ProjectChoices>();
   const [query, search] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState<'project' | 'clone'>();
+  const busy = !!opening;
   const [error, fail] = useState('');
   const [revision, refresh] = useState(0);
   const [results, setResults] = useState<{ term: string; rows: LocalFolder[] }>();
@@ -155,7 +156,12 @@ export function ProjectPicker({
     )
       return modal.dismiss(startHere);
     if (!confirmSwitch()) return;
-    setBusy(true);
+    setOpening(
+      request.kind === 'repository' &&
+        !choices?.saved.some((p) => p.repo?.toLowerCase() === request.repo.toLowerCase())
+        ? 'clone'
+        : 'project',
+    );
     fail('');
     try {
       const message = await desktop.openProject(request, moveChat);
@@ -165,7 +171,7 @@ export function ProjectPicker({
     } catch {
       fail('Could not open this project. Try again.');
     } finally {
-      setBusy(false);
+      setOpening(undefined);
     }
   }
   const existing = repo
@@ -182,14 +188,14 @@ export function ProjectPicker({
   const here = new Set(saved.flatMap((p) => repoKey(p.repo) ?? []));
   async function openElsewhere(list: ComputerProjectList, project: { id: string }) {
     if (busy || finding || !confirmSwitch()) return;
-    setBusy(true);
+    setOpening('project');
     fail('');
     try {
       await openComputer(list.id, project.id);
     } catch (error) {
       fail((error as Error).message);
     } finally {
-      setBusy(false);
+      setOpening(undefined);
     }
   }
   const title = creating ? 'Create project' : startHere ? 'Choose a project' : 'Open project';
@@ -210,8 +216,16 @@ export function ProjectPicker({
   }, [creating]);
   function hint() {
     if (error) return error;
+    if (opening === 'clone')
+      return 'Choose a location and sign in if prompted. Large projects may take a few minutes to download.';
     if (busy) return 'Opening project…';
     if (finding) return 'Looking for a match or a name for a new folder…';
+    if (repo)
+      return existing
+        ? 'This project is already saved on this computer.'
+        : 'Choose a location. Hive creates a new folder there, downloads the files and opens the project. Sign in to GitHub if prompted.';
+    if (query.toLowerCase().includes('github.com/'))
+      return 'On GitHub, open the repository, select Code then HTTPS and copy the link here.';
     if (creating) {
       if (chat && !repo && (!term || folderName(term)) && !suggestion)
         return (
@@ -219,10 +233,6 @@ export function ProjectPicker({
           'Create & open starts fresh. Create & move chat brings the conversation and leaves files in Scratch.'
         );
       if (suggestion) return 'Choose the suggestion below to open it or create the new folder.';
-      if (repo)
-        return existing
-          ? 'This repository is already saved.'
-          : 'Choose where to clone this GitHub repository.';
       if (term && !folderName(term))
         return 'Use letters, numbers, spaces, dots, underscores or hyphens. Start with a letter or number.';
       return 'Choose where to create the folder. Hive saves the project and opens a new thread.';
@@ -300,7 +310,7 @@ export function ProjectPicker({
             <input
               ref={field}
               aria-label={creating ? 'Project name or GitHub URL' : 'Search or link a GitHub repository'}
-              placeholder={creating ? 'Project name or GitHub URL' : 'Search folders or paste owner/repo'}
+              placeholder={creating ? 'Project name or GitHub URL' : 'Search folders or paste a GitHub link'}
               maxLength={256}
               value={query}
               disabled={busy || finding}
@@ -320,7 +330,7 @@ export function ProjectPicker({
                   !creating || busy || finding || (!repo && !create) || (!!existing?.current && !startHere)
                 }
               >
-                {existing ? 'Open' : 'Create & open'}
+                {existing ? 'Open' : repo ? 'Clone & open' : 'Create & open'}
               </button>
             </div>
           </div>
@@ -375,12 +385,12 @@ export function ProjectPicker({
             <div>
               <button
                 className="gold"
-                aria-label="Save & open"
+                aria-label="Clone & open"
                 disabled={busy || finding || !repo || !!existing}
                 onClick={() => repo && open({ kind: 'repository', repo })}
               >
                 <GitFork size={16} />
-                <b>{repo}</b>Save &amp; open
+                <b>{repo}</b>Clone &amp; open
               </button>
             </div>
           </div>

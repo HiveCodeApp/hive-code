@@ -153,14 +153,18 @@ export class Projects {
     checkProject(target, this.home.root, homedir());
     try {
       mkdirSync(target);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw new ProjectError(
+          'A folder named “' +
+            basename(target) +
+            '” already exists. Open the existing folder with the folder button above or choose a different location.',
+        );
       throw new ProjectError(
-        'Choose a writable folder without an existing ' +
-          basename(target) +
-          ' subfolder, or open the existing folder directly.',
+        'Hive couldn’t create the project folder. Choose a location where you can save files, such as Documents.',
       );
     }
-    await clone(repo, target);
+    await clone(repo, target, { desktopSignIn: true });
     return this.home.project(target);
   }
 }
