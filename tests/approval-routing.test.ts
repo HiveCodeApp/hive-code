@@ -303,7 +303,7 @@ test(
 );
 
 test(
-  'Claude reads the live mode and rechecks a pending edit before applying Auto',
+  'Claude rechecks pending edits and PowerShell commands when the live mode changes',
   { timeout: 4000 },
   async (ctx) => {
     const results = new Map<string, string>();
@@ -367,6 +367,25 @@ test(
     edit('last');
     assert.match(t.approval!.text, /last/);
     notify({ type: 'control_cancel_request', request_id: 'last' });
+    const powershell = (key: string) =>
+      notify({
+        type: 'control_request',
+        request_id: key,
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: 'PowerShell',
+          tool_use_id: key,
+          input: { command: 'Get-Location' },
+        },
+      });
+    powershell('before');
+    assert.equal(t.approval?.canAllowCommands, true);
+    await engine.setTurnPermission(id, turn, 'full');
+    powershell('after');
+    await nextTick();
+    assert.equal(results.get('before'), 'allow');
+    assert.equal(results.get('after'), 'allow');
+    assert.equal(t.approval, undefined);
     notify({ type: 'result', subtype: 'success' });
     await nextTick();
     assert.equal(t.status, 'idle');

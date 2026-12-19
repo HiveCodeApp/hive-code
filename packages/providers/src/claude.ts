@@ -28,8 +28,11 @@ const EXIT_GRACE_MS = 5000;
 /** How long to wait after a result for a steer message the CLI has not yet acknowledged. */
 const STEER_IDLE_MS = 20_000;
 
-/** Tools the CLI must never run without a decision from `approve`. */
-const GATED_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'];
+// Claude Code can use either shell on Windows. Both must go through Hive's
+// permission checks, including when the owner changes mode during a turn.
+const SHELL_TOOLS = ['Bash', 'PowerShell'];
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+const GATED_TOOLS = [...SHELL_TOOLS, ...EDIT_TOOLS, 'WebFetch', 'WebSearch'];
 /** Read-only tools answered without a prompt when their target stays inside the workspace. */
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
@@ -52,8 +55,8 @@ function onPath(name: string): boolean {
 }
 
 function describeTool(tool: string, toolInput: Dict): string {
-  if (tool === 'Bash') {
-    const lines = ['Claude wants to run a command:', str(toolInput['command']) ?? '(no command)'];
+  if (SHELL_TOOLS.includes(tool)) {
+    const lines = [`Claude wants to run a ${tool} command:`, str(toolInput['command']) ?? '(no command)'];
     const why = str(toolInput['description']);
     if (why) lines.push(`stated purpose: ${clip(why, 300)}`);
     if (toolInput['run_in_background'] === true) lines.push('runs in the background');
@@ -71,8 +74,6 @@ function describeTool(tool: string, toolInput: Dict): string {
  */
 export type ClaudeSandbox = 'active' | 'missing' | 'unconfirmed';
 
-const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
-
 /**
  * Whether a mode approves this call without asking. Called only after the workspace boundary
  * and read-only checks, which hold in every mode. Full access allows every gated tool,
@@ -87,7 +88,7 @@ export function approvedInMode(mode: Permission, tool: string, input: Dict, sand
 
 // Called only after the workspace boundary and read-only checks above.
 export function automaticClaudeTool(tool: string, input: Dict, sandbox: ClaudeSandbox) {
-  if (tool === 'Bash') {
+  if (SHELL_TOOLS.includes(tool)) {
     if (typeof input.command !== 'string' || input.run_in_background) return false;
     // Auto means commands run without asking. Where a sandbox exists the command must stay inside
     // it. Where the computer has none, the owner's choice of Auto still stands and the command
@@ -284,7 +285,7 @@ export async function runClaude(
       return { behavior: 'deny', message: 'Paths outside the approved workspace are not available.' };
     }
     if (
-      tool === 'Bash' &&
+      SHELL_TOOLS.includes(tool) &&
       toolInput['dangerouslyDisableSandbox'] === true &&
       sandboxAvailable &&
       modeNow(input) !== 'full'
@@ -319,7 +320,7 @@ export async function runClaude(
     if (!allowed) {
       try {
         const commandEligible =
-          tool === 'Bash' &&
+          SHELL_TOOLS.includes(tool) &&
           typeof toolInput.command === 'string' &&
           toolInput.command.trim() &&
           !toolInput.dangerouslyDisableSandbox &&
