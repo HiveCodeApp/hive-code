@@ -166,7 +166,13 @@ export const command = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('steerQueued'), id, item: id, turn: id }),
   z.strictObject({ kind: z.literal('steerWaiting'), id, item: id, waitFor: id }),
-  z.object({ kind: z.literal('decide'), id, approval: id, accept: z.boolean() }),
+  z.object({
+    kind: z.literal('decide'),
+    id,
+    approval: id,
+    accept: z.boolean(),
+    allowCommands: z.literal(true).optional(),
+  }),
   z.strictObject({ kind: z.literal('sleepUntilReset'), id, item: id, at: time }),
   z.object({ kind: z.literal('sleep'), id, at: time.optional() }),
   z.object({
@@ -367,7 +373,7 @@ export type Thread = {
   active?: Work & { compacting?: true; startedAt: number; permission?: PermissionMode };
   /** How this thread runs, chosen when it started. Older threads follow the default. */
   permission?: PermissionMode;
-  approval?: { id: string; text: string };
+  approval?: { id: string; text: string; canAllowCommands?: true };
   // Keys an agent asked for, while `status` is `approval`. Names and reasons only.
   secretRequest?: SecretRequest;
   canSteer?: boolean;

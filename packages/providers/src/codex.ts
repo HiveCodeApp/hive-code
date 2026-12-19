@@ -220,12 +220,17 @@ export async function runCodex(
     if (!settled) proc.send({ id, error: { code: -32601, message } });
   };
 
-  const ask = async (id: RpcId, description: string, eligibleForAuto?: () => boolean): Promise<boolean> => {
+  const ask = async (
+    id: RpcId,
+    description: string,
+    eligibleForAuto?: () => boolean,
+    commandEligible?: () => boolean,
+  ): Promise<boolean> => {
     if (input.readOnly || settled || input.signal.aborted || resolvedRequests.has(id)) return false;
     const decision = new AbortController();
     decisions.set(id, decision);
     try {
-      return (await input.approve(description, decision.signal, eligibleForAuto)) === true;
+      return (await input.approve(description, decision.signal, eligibleForAuto, commandEligible)) === true;
     } catch {
       return false;
     } finally {
@@ -233,7 +238,7 @@ export async function runCodex(
     }
   };
 
-  const describeCommand = (params: Dict): { text: string; cwd: string | undefined } => {
+  const describeCommand = (params: Dict) => {
     const item = items.get(str(params['itemId']) ?? '');
     const rawCommand = params['command'] ?? item?.['command'];
     const command = Array.isArray(rawCommand) ? rawCommand.map(String).join(' ') : str(rawCommand);
@@ -247,7 +252,32 @@ export async function runCodex(
     if (network) lines.push(`network: ${clip(JSON.stringify(network), 300)}`);
     const reason = str(params['reason']);
     if (reason) lines.push(`reason: ${clip(reason, 500)}`);
-    return { text: lines.join('\n'), cwd };
+    return { text: lines.join('\n'), cwd, command };
+  };
+
+  const handleCommand = async (id: RpcId, params: Dict) => {
+    const { text, cwd, command } = describeCommand(params);
+    if (cwd && !workspace.contains(cwd)) {
+      emit('status', `Declined a command outside the workspace (cwd ${cwd})`);
+      return false;
+    }
+    // A shell decision cannot authorize terminal input, a network rule or
+    // additional sandbox permissions. Use provider fields, never display text.
+    const eligible = () =>
+      !!command?.trim() &&
+      !!threadId &&
+      (params.threadId ?? params.conversationId) === threadId &&
+      (params.turnId == null || params.turnId === turnId) &&
+      (params.kind == null || params.kind === 'command') &&
+      params.networkApprovalContext == null &&
+      params.additionalPermissions == null &&
+      !input.readOnly &&
+      !settled &&
+      !input.signal.aborted &&
+      !resolvedRequests.has(id) &&
+      (!cwd || workspace.contains(cwd));
+    const fullCommand = () => modeNow(input) === 'full' && eligible();
+    return fullCommand() || ask(id, text, fullCommand, eligible);
   };
 
   const fileChangeTargets = (params: Dict, legacy: boolean): string[] => {
@@ -314,21 +344,14 @@ export async function runCodex(
     }
     switch (method) {
       case 'item/commandExecution/requestApproval': {
-        const { text, cwd } = describeCommand(params);
-        if (cwd && !workspace.contains(cwd)) {
-          emit('status', `Declined a command outside the workspace (cwd ${cwd})`);
-          respond(id, { decision: 'decline' });
-          return;
-        }
-        respond(id, { decision: (await ask(id, text)) ? 'accept' : 'decline' });
+        respond(id, { decision: (await handleCommand(id, params)) ? 'accept' : 'decline' });
         return;
       }
       case 'item/fileChange/requestApproval':
         respond(id, { decision: (await handleFileChange(id, params, false)) ? 'accept' : 'decline' });
         return;
       case 'execCommandApproval': {
-        const { text, cwd } = describeCommand(params);
-        const ok = (!cwd || workspace.contains(cwd)) && (await ask(id, text));
+        const ok = await handleCommand(id, params);
         respond(id, { decision: ok ? 'approved' : { denied: { rejection: 'Declined by the operator' } } });
         return;
       }
@@ -801,7 +824,7 @@ export async function runCodex(
     const ready = setup();
     ready.catch(() => undefined);
     // The running turn has its own reviewer. Updating the thread alone only
-    // changes later turns. Already-issued shell approvals stay with the user.
+    // changes later turns. Hive rechecks pending commands after confirmation.
     if (switchable)
       input.onPermissionChange?.(async (next) => {
         await ready;
