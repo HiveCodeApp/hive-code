@@ -47,7 +47,8 @@ test('GitHub links normalize to safe repository roots', () => {
 });
 
 test('a newly cloned desktop folder is discoverable and opens without a second clone', async (ctx) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'hive-local-')));
+  // Windows may supply an 8.3 temp path while folder discovery returns the long name.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-local-')));
   const desktop = join(root, 'Desktop');
   mkdirSync(desktop);
   const home = openHome(join(root, 'state'));
