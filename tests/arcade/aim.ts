@@ -178,8 +178,12 @@ const check: ArcadeCheck = async ({ page }) => {
   assert.equal(await sens.inputValue(), '40');
   assert.equal(await settings.locator('select[data-key="cross"]').inputValue(), '3');
   assert.equal(await dialog.locator('#results').count(), 0);
+  // The dialog can still be sliding into place. Measure stickiness within it.
   const footerTop = () =>
-    settings.locator('.settings-actions').evaluate((el) => el.getBoundingClientRect().top);
+    settings.evaluate(
+      (el) =>
+        el.querySelector('.settings-actions')!.getBoundingClientRect().top - el.getBoundingClientRect().top,
+    );
   const top = await footerTop();
   await settings.evaluate((el) => (el.scrollTop = el.scrollHeight));
   assert.ok(Math.abs((await footerTop()) - top) < 1);
