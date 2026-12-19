@@ -132,13 +132,15 @@ export function HostPicker({
   const hint =
     error ||
     busy ||
-    (also
-      ? 'Clone ' + repo + ' into ' + host.folder + ' on ' + name + '. ' + also + '.'
-      : 'Enter a folder path on ' +
-        name +
-        ', owner/repo to clone, or a new name to create in ' +
-        host.folder +
-        '.');
+    (startHere && !query.trim()
+      ? ''
+      : also
+        ? 'Clone ' + repo + ' into ' + host.folder + ' on ' + name + '. ' + also + '.'
+        : 'Enter a folder path on ' +
+          name +
+          ', owner/repo to clone, or a new name to create in ' +
+          host.folder +
+          '.');
   async function chooseElsewhere(list: (typeof others)[number], p: { id: string; repo?: string }) {
     if (!live) {
       // Only a copy: open the same repository here, or clone it.
@@ -158,13 +160,32 @@ export function HostPicker({
       setBusy('');
     }
   }
+  const chatButton = scratch && (
+    <button
+      className="project-scratch"
+      data-start={!!startHere}
+      hidden={scratch.current && !startHere}
+      disabled={!!busy || (scratch.current && !startHere)}
+      onClick={() => run({ kind: 'open', id: scratchProject })}
+    >
+      <MessageSquare size={15} />
+      {startHere ? 'Start a chat without a project' : 'Return to scratch'}
+      {(scratch.working > 0 || scratch.waiting > 0) && (
+        <small data-waiting={!!scratch.waiting}>
+          {scratch.working} working · {scratch.waiting} waiting
+        </small>
+      )}
+      <ArrowRight size={15} />
+    </button>
+  );
   return (
-    <Modal title={startHere ? 'Projects' : 'Open project'} modal={modal}>
+    <Modal title={startHere ? 'Choose a project' : 'Open project'} modal={modal}>
       <div className="projects host-picker">
         <div className="host-name">
           <Monitor size={16} />
           {name}
         </div>
+        {startHere && chatButton}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -192,7 +213,7 @@ export function HostPicker({
             {action?.kind === 'clone' ? 'Clone' : action?.kind === 'create' ? 'Create' : 'Open'}
           </button>
         </form>
-        <small className="project-hint" role={error ? 'alert' : 'status'}>
+        <small className="project-hint" data-blank={!hint} role={error ? 'alert' : 'status'}>
           {hint}
         </small>
         <div className="project-results">
@@ -238,23 +259,7 @@ export function HostPicker({
             choose={(list, p) => void chooseElsewhere(list, p)}
           />
         </div>
-        {scratch && (
-          <button
-            className="project-scratch"
-            hidden={scratch.current && !startHere}
-            disabled={!!busy || (scratch.current && !startHere)}
-            onClick={() => run({ kind: 'open', id: scratchProject })}
-          >
-            <MessageSquare size={15} />
-            {startHere ? 'General chat (no project)' : 'Return to scratch'}
-            {(scratch.working > 0 || scratch.waiting > 0) && (
-              <small data-waiting={!!scratch.waiting}>
-                {scratch.working} working · {scratch.waiting} waiting
-              </small>
-            )}
-            <ArrowRight size={15} />
-          </button>
-        )}
+        {!startHere && chatButton}
       </div>
     </Modal>
   );

@@ -29,7 +29,7 @@ await ownerBrowser(async (page, origin, unlock) => {
   const id = await page.locator('nav [data-thread-id]').first().getAttribute('data-thread-id');
   assert.ok(id);
   await page.keyboard.press('ControlOrMeta+n');
-  await button('General chat (no project)').click();
+  await button('Start a chat without a project').click();
   await heading.waitFor();
   assert.deepEqual(requests, []);
   await page.locator('nav').getByText('Plan a garden').click();

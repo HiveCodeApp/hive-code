@@ -71,7 +71,7 @@ try {
   await button('Try the local demo').waitFor();
   await page.evaluate('window.showPicker()');
   await button('Try the local demo').click();
-  const projects = page.getByRole('dialog', { name: 'Projects' });
+  const projects = page.getByRole('dialog', { name: 'Choose a project' });
   const creation = page.getByRole('dialog', { name: 'Create project' });
   const toolbar = page.locator('.thread-tools');
   const screenshot = async (name: string) => {
@@ -94,8 +94,22 @@ try {
   await screenshot('hive-compact-thread-tools.png');
   await page.evaluate('window.emptyProjects=true');
   await button('Projects').click();
+  const chat = button('Start a chat without a project');
+  await chat.waitFor();
+  const chatBox = await chat.boundingBox();
+  const searchBox = await projects.getByRole('textbox').boundingBox();
+  assert.ok(chatBox && searchBox && chatBox.y + chatBox.height <= searchBox.y);
   await projects.getByRole('button', { name: 'Create project' }).click();
   await creation.waitFor();
+  const opacity = await creation.locator('.project-scratch[data-start="true"]').evaluate((el) => {
+    const fade = el
+      .getAnimations()
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === 'opacity');
+    if (!fade) return -1;
+    fade.currentTime = 70;
+    return Number(getComputedStyle(el).opacity);
+  });
+  assert.ok(opacity > 0 && opacity < 1, 'Chat fades while the create action expands');
   const partial = await creation.locator('.project-submit').evaluate((el) => {
     const transition = el
       .getAnimations()
@@ -219,7 +233,7 @@ try {
   await page.locator('nav .chosen').getByText('First conversation').waitFor();
   await message.fill('Keep this reply');
   await button('New thread').click();
-  await button('General chat (no project)').click();
+  await button('Start a chat without a project').click();
   assert.deepEqual(await request(), { kind: 'scratch' });
   await page.keyboard.press('Escape');
   await projects.waitFor({ state: 'detached' });

@@ -192,7 +192,7 @@ export function ProjectPicker({
       setBusy(false);
     }
   }
-  const title = creating ? 'Create project' : startHere ? 'Projects' : 'Open project';
+  const title = creating ? 'Create project' : startHere ? 'Choose a project' : 'Open project';
   function toggleCreate() {
     if (busy || finding) return;
     const change = () => {
@@ -227,10 +227,7 @@ export function ProjectPicker({
         return 'Use letters, numbers, spaces, dots, underscores or hyphens. Start with a letter or number.';
       return 'Choose where to create the folder. Hive saves the project and opens a new thread.';
     }
-    if (!term)
-      return startHere
-        ? 'Choose a project, or use General chat to ask questions and plan without a project.'
-        : 'Search this computer or paste a GitHub URL to clone a repository.';
+    if (!term) return startHere ? '' : 'Search this computer or paste a GitHub URL to clone a repository.';
     if (!selectedAccount)
       return chooseAccount
         ? 'Choose an account below to ask an agent.'
@@ -248,6 +245,20 @@ export function ProjectPicker({
     else if (creating && create) void open({ kind: 'create', name: term });
     else if (!repo && term && folders.length === 1) void open({ kind: 'local', id: folders[0].id });
   }
+  const message = hint();
+  const chatButton = choices && (!choices.scratch || startHere) && (
+    <button
+      hidden={creating}
+      className="project-scratch"
+      data-start={!!startHere}
+      disabled={busy || finding}
+      onClick={() => open({ kind: 'scratch' })}
+    >
+      <MessageSquare size={15} />
+      {startHere ? 'Start a chat without a project' : 'Return to scratch'}
+      <ArrowRight size={15} />
+    </button>
+  );
   return (
     <Modal
       title={title}
@@ -277,6 +288,7 @@ export function ProjectPicker({
       }
     >
       <div className="projects" data-creating={creating}>
+        {startHere && chatButton}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -334,9 +346,9 @@ export function ProjectPicker({
             {finding ? 'Cancel' : 'Ask agent'}
           </button>
         </div>
-        <small role={error ? 'alert' : 'status'} className="project-hint">
+        <small role={error ? 'alert' : 'status'} className="project-hint" data-blank={!message}>
           <ViewTransition name="project-hint">
-            <span key={hint()}>{hint()}</span>
+            <span key={message}>{message}</span>
           </ViewTransition>
         </small>
         <div
@@ -489,18 +501,7 @@ export function ProjectPicker({
             <ArrowRight size={15} />
           </button>
         )}
-        {choices && (!choices.scratch || startHere) && (
-          <button
-            hidden={creating}
-            className="project-scratch"
-            disabled={busy || finding}
-            onClick={() => open({ kind: 'scratch' })}
-          >
-            <MessageSquare size={15} />
-            {startHere ? 'General chat (no project)' : 'Return to scratch'}
-            <ArrowRight size={15} />
-          </button>
-        )}
+        {!startHere && chatButton}
       </div>
     </Modal>
   );
