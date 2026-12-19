@@ -67,7 +67,7 @@ import {
   shell,
 } from 'electron';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { hostname, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -806,10 +806,14 @@ async function openPage(page: Electron.WebContents, url: string) {
   });
 }
 async function openProject(request: ProjectRequest, hidden = false, moveChat?: string) {
-  if (!win || !home || !projects || switching || quitting) return;
+  if (switching) return 'Another project is still opening. Wait for it to finish and try again.';
+  if (!win || !home || !projects || quitting) return;
   if (updater?.busy) return 'Wait for the update to finish before switching projects.';
   navigation++;
   switching = true;
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  let retired = false;
+  const previous = current;
   try {
     const revision = draftRevision;
     if (
@@ -827,13 +831,15 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
           ? 'Where should Hive create the ' + repo.split('/')[1] + ' folder?'
           : create
             ? 'Choose a parent folder for ' + create
-            : 'Choose a trusted project',
+            : 'Select the project folder that contains your files',
         buttonLabel: repo ? 'Clone here' : create ? 'Create ' + create : 'Open folder',
         properties: ['openDirectory', 'createDirectory'],
       });
       if (!canceled && !quitting) return filePaths[0];
     });
     if (!project || quitting) return;
+    if (!hidden && (request.kind === 'folder' || request.kind === 'local'))
+      win.webContents.send('hive:folder-ready', basename(project.cwd));
     if (draftRevision !== revision) return interrupted;
     if (project.cwd !== current && !confirmLeave(request.kind === 'local' ? project.cwd : undefined, 'local'))
       return;
@@ -843,7 +849,10 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
     if (draftRevision !== revision) return interrupted;
     const change = async () => {
       arcade?.close();
-      await dock?.close(thisComputer);
+      if (dock) {
+        const closed = await Promise.race([dock.close(thisComputer).then(() => true), delay(10000, false)]);
+        if (!closed) return 'The terminal is still closing. Wait a moment and try opening the folder again.';
+      }
       if (draftRevision !== revision) return interrupted;
       if (moveChat) {
         const reason = await service!.moveThread(moveChat, project);
@@ -852,36 +861,64 @@ async function openProject(request: ProjectRequest, hidden = false, moveChat?: s
       alert?.close();
       // Retire the document before the same address points to another workspace.
       await win!.webContents.loadURL('about:blank');
+      retired = true;
       // Legacy repository imports write both databases. Reopen them only when
       // the entire service is idle. Otherwise defer the import until a safe open.
-      if (
-        service &&
-        projects!.repository(project) &&
-        service.projectOpen(home!.project().db) &&
-        !service.hasWork()
-      ) {
+      const repo = projects!.repository(project);
+      if (repo && service && !service.hasWork() && service.scratchMentions(repo)) {
         await service.close();
         service = undefined;
       }
       localLeave.replacedProject();
       const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
       await launch(project, undefined, moveChat ?? thread, hidden);
-      writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+      try {
+        writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+      } catch {
+        dialog.showErrorBox(
+          'Project opened',
+          'Hive could not save your startup folder. You may need to select it again next time.',
+        );
+      }
     };
+    if (!hidden)
+      slow = setTimeout(() => {
+        if (!win || win.isDestroyed() || quitting) return;
+        void dialog.showMessageBox(win, {
+          type: 'info',
+          message: 'Still opening ' + basename(project.cwd),
+          detail:
+            'Hive is switching workspaces. You don’t need to clone the folder again. If this continues, close and reopen Hive, then select the folder again.',
+          buttons: ['OK'],
+        });
+      }, 20000);
     const reason = await (hidden ? change() : covered(change));
     if (reason) return reason;
   } catch (error) {
-    if (error instanceof ProjectError) return error.message;
+    clearTimeout(slow);
+    if (!retired && error instanceof ProjectError) return error.message;
     const message =
       'Choose an accessible project folder outside Hive storage. Check that the local service port is free.';
-    if (service && win.webContents.getURL() === 'about:blank') {
-      await launch(home.project(current), undefined, undefined, hidden);
+    if (retired || win.webContents.getURL() === 'about:blank') {
+      // The original IPC caller no longer exists to display an error.
+      try {
+        if (win.webContents.getURL() !== 'about:blank') await win.webContents.loadURL('about:blank');
+        await launch(home.project(previous), undefined, undefined, hidden);
+        dialog.showErrorBox(
+          'Could not open project',
+          'Hive reopened your previous workspace. Check that the selected folder is available locally and try again.',
+        );
+      } catch {
+        dialog.showErrorBox('Could not reopen workspace', 'Restart Hive and choose a folder you can access.');
+        await quit(1);
+      }
     } else if (!service) {
       dialog.showErrorBox('Could not open project', message);
       await quit(1);
     }
     return message;
   } finally {
+    clearTimeout(slow);
     switching = false;
   }
 }
@@ -1399,6 +1436,7 @@ async function start() {
   });
   ipcMain.handle('hive:projects', (event, accountId) => {
     if (!trustedHere(event) || !service) return;
+    projects?.search.refresh();
     return projects?.list(current, service.recentRepositories(accountId));
   });
   ipcMain.handle('hive:project-threads', (event) => {

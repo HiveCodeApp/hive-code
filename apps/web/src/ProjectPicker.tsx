@@ -56,7 +56,9 @@ export function ProjectPicker({
   const [account, setAccount] = useState(selected ?? available[0]?.id ?? '');
   const [choices, setChoices] = useState<ProjectChoices>();
   const [query, search] = useState('');
-  const [opening, setOpening] = useState<'project' | 'clone'>();
+  const [opening, setOpening] = useState<'project' | 'clone' | 'folder'>();
+  const [readyFolder, setReadyFolder] = useState('');
+  useEffect(() => desktop.onFolderReady?.(setReadyFolder), [desktop]);
   const busy = !!opening;
   const [error, fail] = useState('');
   const [revision, refresh] = useState(0);
@@ -156,11 +158,14 @@ export function ProjectPicker({
     )
       return modal.dismiss(startHere);
     if (!confirmSwitch()) return;
+    setReadyFolder('');
     setOpening(
       request.kind === 'repository' &&
         !choices?.saved.some((p) => p.repo?.toLowerCase() === request.repo.toLowerCase())
         ? 'clone'
-        : 'project',
+        : request.kind === 'folder' || request.kind === 'local'
+          ? 'folder'
+          : 'project',
     );
     fail('');
     try {
@@ -216,6 +221,10 @@ export function ProjectPicker({
   }, [creating]);
   function hint() {
     if (error) return error;
+    if (opening === 'folder')
+      return readyFolder
+        ? 'Found “' + readyFolder + '”. Opening your workspace…'
+        : 'Checking folder access… If the folder picker is open, select the folder that contains your project files.';
     if (opening === 'clone')
       return 'Choose a location and sign in if prompted. Large projects may take a few minutes to download.';
     if (busy) return 'Opening project…';
@@ -338,7 +347,7 @@ export function ProjectPicker({
         <div className="project-options">
           <button type="button" disabled={busy || finding} onClick={() => open({ kind: 'folder' })}>
             <Folder size={15} />
-            {desktop.customTitle ? 'File Explorer' : 'Open folder'}
+            Open folder
           </button>
           <button
             type="button"

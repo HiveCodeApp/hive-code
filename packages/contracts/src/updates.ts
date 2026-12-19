@@ -70,6 +70,7 @@ export interface DesktopBridge {
   searchFolders(query: string): Promise<import('./projects').LocalFolder[]>;
   suggestProject(query: string, account: string): Promise<import('./projects').ProjectSuggestion | undefined>;
   cancelSuggestion(): void;
+  onFolderReady?(listener: (name: string) => void): () => void;
   openProject(
     request: import('./projects').ProjectRequest,
     moveChat?: string,

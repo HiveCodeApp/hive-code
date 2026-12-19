@@ -166,12 +166,15 @@ test('desktop keeps a run live across Scratch visits and retires the previous se
   const first = await send(cookie, 'First');
   await until(() => app.threads()[0]?.status === 'approval');
   await app.selectDesktopProject(f.scratch);
+  assert.equal(app.scratchMentions('team/Atlas'), false);
   assert.equal((await fetch(app.origin + '/api/state', { headers: { cookie } })).status, 401);
   assert.equal(app.threads().length, 0);
   assert.equal(app.desktopRows()[0].project, f.ids[0] + '.sqlite');
   assert.equal(app.desktopRows()[0].waiting, true);
-  const second = await send('hive=' + app.createSession(), 'Second');
+  const second = await send('hive=' + app.createSession(), 'Second project team/Atlas');
   await until(() => app.threads()[0]?.status === 'approval');
+  assert.equal(app.scratchMentions('Team/atlas'), true);
+  assert.equal(app.scratchMentions('other/Atlas'), false);
   await app.selectDesktopProject(original);
   assert.equal(app.threads()[0].id, first);
   assert.equal(app.desktopRows()[0].project, 'scratch');

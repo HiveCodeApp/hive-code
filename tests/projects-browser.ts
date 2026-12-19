@@ -52,9 +52,13 @@ try {
       }
       return choices;
     },
+    onFolderReady:listener=>{window.folderReady=listener;return ()=>{delete window.folderReady}},
     openProject:async request => {
       window.lastRequest=request;
       window.opens=(window.opens||0)+1;
+        if(request.kind==='folder' && window.slowFolder) {
+          return new Promise(resolve=>{window.finishFolder=resolve});
+        }
       if(window.rejectOpen) {
         window.rejectOpen=false;
         throw Error('Desktop request failed');
@@ -240,8 +244,16 @@ try {
   await field.fill('New Folder');
   await dialog.getByText('Create folder “New Folder”').click();
   assert.deepEqual(await request(), { kind: 'create', name: 'New Folder' });
-  await button('File Explorer').click();
+  await page.evaluate('window.slowFolder=true');
+  await button('Open folder').click();
   assert.deepEqual(await request(), { kind: 'folder' });
+  await dialog.getByText(/Checking folder access/).waitFor();
+  await page.evaluate("window.folderReady('Atlas')");
+  await dialog.getByText(/Atlas.*Opening your workspace/).waitFor();
+  assert.ok(await button('Open folder').isDisabled());
+  await page.evaluate("window.finishFolder('That folder moved or was deleted.')");
+  await dialog.getByText(/That folder moved/).waitFor();
+  assert.ok(await button('Open folder').isEnabled());
   await button('Return to scratch').click();
   assert.deepEqual(await request(), { kind: 'scratch' });
   await page.keyboard.press('Escape');
