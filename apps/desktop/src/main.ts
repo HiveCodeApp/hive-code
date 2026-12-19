@@ -5,7 +5,7 @@ import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contra
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
 import { desktopLeave } from './leave.ts';
-import { textMenu } from './text-menu.ts';
+import { contextMenu } from './text-menu.ts';
 import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
@@ -60,6 +60,7 @@ import {
   Tray,
   Notification,
   ipcMain,
+  clipboard,
   Menu,
   net,
   session,
@@ -1072,7 +1073,7 @@ async function start() {
         !allowed(params.pageURL)
       )
         return;
-      const items = textMenu(params);
+      const items = contextMenu(params, (url) => clipboard.writeText(url));
       if (items.length)
         Menu.buildFromTemplate(items).popup({
           window: win,
