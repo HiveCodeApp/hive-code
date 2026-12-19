@@ -10,6 +10,14 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - Aim Relay captures the mouse during drills. Press **P** or **Esc** to pause and release it. Switching windows or finishing a drill also releases it.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
+## Honey Hop
+
+Guide the wind-up bee through an endless orchard. Tap, click or press **Space** to hop forward. Swipe or use **WASD** or the **arrow keys** to move one square in any direction. Press **P** to pause or resume.
+
+Wait for gaps between fruit carts, ride lily pads across streams and watch for the sprinklers’ orange warning. Collect three nectar drops to block one cart or spray. The shield won’t save you from the water or a pad drifting past the edge.
+
+Your score is the farthest row you’ve reached. You can backtrack up to three rows. As you go, carts and pads move faster, crossings get wider and the sprinklers fire more often. Tap or press **Space** after a loss to try a fresh course. The main window saves your best score locally.
+
 ## Emberwing
 
 Tap, click or press **Space** to lift the phoenix. Coast down between flaps. Each gate you clear earns a point and speeds up the canyon. The gaps narrow and gates start drifting at gate five. Hit a crystal or either edge of the canyon and the flight ends. Press **P** to pause or resume. Your best score lasts for the arcade session.

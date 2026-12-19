@@ -29,6 +29,7 @@ pnpm exec tsx tests/thread-settle-browser.ts
 pnpm exec tsx tests/thread-menu-browser.ts
 pnpm exec tsx tests/rush-browser.ts
 pnpm exec tsx tests/rush-browser.ts --gallery
+pnpm exec tsx tests/rush-browser.ts --honey
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
 pnpm exec tsx tests/rush-browser.ts --vault
@@ -290,7 +291,7 @@ Run from the checkout using the local demo and Playwright Chromium. Execute one 
 
 ```sh
 pnpm typecheck
-pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/rush.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts
+pnpm exec tsx --test --test-concurrency=2 tests/extension-*.test.ts tests/arcade-bridge.test.ts tests/arcade-registry.test.ts tests/honey-hop.test.ts tests/rush.test.ts tests/aim.test.ts tests/vault-tanks.test.ts tests/floe-fox.test.ts tests/rooftop-rhythm.test.ts tests/rhythm-import.test.ts
 pnpm exec tsx scripts/extensions.ts check examples/extensions/constellations.json
 pnpm exec tsx scripts/extensions.ts check examples/extensions/local-builds.json
 pnpm desktop:build
@@ -299,6 +300,7 @@ pnpm exec tsx tests/extension-revision-browser.ts
 pnpm exec tsx tests/arcade-window-browser.ts
 pnpm exec tsx tests/rush-browser.ts
 pnpm exec tsx tests/rush-browser.ts --gallery
+pnpm exec tsx tests/rush-browser.ts --honey
 pnpm exec tsx tests/rush-browser.ts --aim
 pnpm exec tsx tests/rush-browser.ts --pointer
 pnpm exec tsx tests/rush-browser.ts --vault
