@@ -4,6 +4,7 @@ import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
+import { clearedLookKeys, lookKeys, lookMark } from './look.ts';
 import { desktopLeave } from './leave.ts';
 import { contextMenu } from './text-menu.ts';
 import { arcadeWindow } from './arcade.ts';
@@ -762,28 +763,36 @@ async function remoteSignIn(id: string, account: string): Promise<ComputerReply>
   });
   return { ok: true };
 }
-// Each computer's page has an address of its own, and with it its own storage. What the
-// owner chose for the look of Hive goes along. Nothing about a chat or project does.
-const lookKeys = ['hive.theme', 'hive.chatText', 'hive.runsOn', 'hive.readAloudVoice', 'hive.voice.pause'];
 const lookFile = () => join(home!.root, 'look.json');
-const lookOf = z.record(z.string(), z.string().max(2000));
-function readLook() {
+const lookOf = z.record(z.string(), z.string().max(8000));
+function storedLook() {
   try {
-    const look = lookOf.parse(JSON.parse(readFileSync(lookFile(), 'utf8')));
-    return Object.fromEntries(Object.entries(look).filter(([key]) => lookKeys.includes(key)));
+    const stored = lookOf.parse(JSON.parse(readFileSync(lookFile(), 'utf8')));
+    const look = Object.fromEntries(Object.entries(stored).filter(([key]) => lookKeys.includes(key)));
+    return { look, current: lookMark in stored };
   } catch {
-    return {};
+    return { look: {}, current: false };
   }
+}
+const readLook = () => storedLook().look;
+/** Keeps the saved look in step with the page the owner is using. `current` says these values
+    are known to be the owner's latest, which only This PC's page can vouch for after an update. */
+function writeLook(values: unknown, current: boolean) {
+  const parsed = lookOf.safeParse(values);
+  if (!parsed.success) return;
+  const look = Object.fromEntries(Object.entries(parsed.data).filter(([key]) => lookKeys.includes(key)));
+  const stored = storedLook();
+  const mark = current || stored.current;
+  if (mark !== stored.current || JSON.stringify(look) !== JSON.stringify(stored.look))
+    writeFileSync(lookFile(), JSON.stringify(mark ? { ...look, [lookMark]: '1' } : look), { mode: 0o600 });
+  return look;
 }
 async function saveLook(page: Electron.WebContents) {
   if (smoke || !allowed(page.getURL())) return;
   const read = page.executeJavaScript(
-    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)]).filter(e=>e[1]!==null))`,
+    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)??(${JSON.stringify(clearedLookKeys)}.includes(k)?'':null)]).filter(e=>e[1]!==null))`,
   );
-  const look = lookOf.safeParse(await Promise.race([read.catch(() => undefined), delay(500)]));
-  if (look.success && JSON.stringify(look.data) !== JSON.stringify(readLook()))
-    writeFileSync(lookFile(), JSON.stringify(look.data), { mode: 0o600 });
-  return look.data;
+  return writeLook(await Promise.race([read.catch(() => undefined), delay(500)]), isLocal(page.getURL()));
 }
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
@@ -1241,7 +1250,15 @@ async function start() {
   const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
     trusted(event) && isLocal(event.senderFrame!.url);
   ipcMain.on('hive:look', (event) => {
-    event.returnValue = workspace(event) && !smoke ? readLook() : {};
+    const stored = workspace(event) && !smoke ? storedLook() : undefined;
+    // This PC's page keeps its own storage between runs. A file from before the look followed
+    // each change may be older than that storage, so it never replaces it.
+    event.returnValue = !stored || (!stored.current && isLocal(event.senderFrame!.url)) ? {} : stored.look;
+  });
+  // The page reports a changed theme, text size, voice or shortcut as it happens. Saving only
+  // when the window moved between projects let a restart bring back an older choice.
+  ipcMain.on('hive:look-changed', (event, look) => {
+    if (!smoke && trusted(event)) writeLook(look, isLocal(event.senderFrame!.url));
   });
   ipcMain.on('hive:computer', (event) => {
     event.returnValue = workspace(event) ?? thisComputer;

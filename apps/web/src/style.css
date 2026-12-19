@@ -779,6 +779,22 @@ h1 {
 .bottom > * {
   pointer-events: auto;
 }
+/* A new chat gathers its heading and composer in the middle of the window. The first message
+   returns the composer to the foot of the conversation. */
+.conversation:has(> .log > .intro) > .log {
+  flex: 0 1 auto;
+  margin-top: auto;
+  padding-bottom: 0;
+}
+.conversation:has(> .log > .intro) > .bottom {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin-bottom: auto;
+}
+.conversation:has(> .log > .intro) .intro {
+  padding: 24px 0 26px;
+}
 .scroll-to-end {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -1209,7 +1225,7 @@ pre {
   min-width: 0;
   margin-left: calc(-1 * var(--tool-gap));
 }
-.tools .composer-project {
+.composer-project {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1238,18 +1254,50 @@ pre {
 .new-thread-options:not([hidden]) {
   display: flex;
 }
+/* Where and how a new chat runs sits under the composer, so the composer itself only holds what
+   shapes the message. */
 .new-thread-options {
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   height: 40px;
-  padding-top: 6px;
+  padding: 6px 6px 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .new-thread-options .dropdown {
   min-height: 30px;
   padding: 5px 8px;
   font-size: 12px;
   gap: 5px;
-  background: var(--paper);
+  background: none;
+}
+.new-thread-options > * {
+  flex: none;
+}
+.new-thread-options > .composer-project {
+  flex: 0 1 auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  color: inherit;
+}
+.new-thread-options .workspace-choice button {
+  height: 30px;
+  color: inherit;
+}
+.new-thread-options :is(.composer-project, .workspace-choice button, .schedule-choice):is(button):hover {
+  color: light-dark(#25251e, #e7e7ea);
+}
+.new-thread-options .schedule-choice {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  gap: 5px;
+  font-size: 12px;
+  color: inherit;
+}
+.new-thread-options :is(.schedule-choice, .workspace-choice button).lit {
+  background: light-dark(#fff1bf, #392f1e);
+  color: light-dark(#785414, #ffda87);
 }
 .mode-label {
   color: var(--muted);

@@ -635,7 +635,10 @@ export async function runClaude(
         if (windows.length) publish({ type: 'usage', windows });
         const status = str(dict(message['rate_limit_info'])?.['status']);
         quotaHint = status === 'rejected';
-        if (status && status !== 'allowed') emit('status', `Claude usage limit status: ${status}`);
+        // A rejected turn ends with the limit as its error. A status row as well would count as
+        // work and keep the request from moving to the next subscription.
+        if (status && status !== 'allowed' && !quotaHint)
+          emit('status', `Claude usage limit status: ${status}`);
         return;
       }
       case 'stream_event':

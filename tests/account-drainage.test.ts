@@ -331,13 +331,34 @@ test('a revoked account order holds accepted work before first dispatch and befo
   }
 });
 
-test('quota after a decision, output, session or ambiguous failure never resubmits a request', async (t) => {
-  for (const scenario of ['approval', 'output', 'session', 'tool', 'usage', 'ambiguous']) {
+test('a limit reported after the session opens still moves the untouched request', async (t) => {
+  // Both CLIs name their session before the provider accepts or rejects the turn.
+  const sessions: string[] = [];
+  const { automatic, calls, thread, run } = fixture(t, {
+    script: async ({ accountId, emit }) => {
+      const session = randomUUID();
+      sessions.push(session);
+      emit({ type: 'session', text: session, model: 'first-model' });
+      if (accountId === first) throw new ProviderError('quota', 'Usage limit reached', 'claude');
+      emit({ type: 'text', text: 'Done' });
+    },
+  });
+  const id = automatic();
+  await run();
+  assert.deepEqual(calls, [first, second]);
+  assert.equal(thread(id).accountId, second);
+  assert.equal(thread(id).status, 'idle');
+  // The first account's session is never offered to the second.
+  assert.equal(thread(id).session, sessions[1]);
+  assert.equal(thread(id).messages.filter((m) => m.role === 'user').length, 1);
+});
+
+test('quota after a decision, output or ambiguous failure never resubmits a request', async (t) => {
+  for (const scenario of ['approval', 'output', 'tool', 'usage', 'ambiguous']) {
     const { automatic, calls, thread, run } = fixture(t, {
       script: async ({ emit, approve }) => {
         if (scenario === 'approval') void approve('Check this');
         if (scenario === 'output') emit({ type: 'text', text: 'Partial reply' });
-        if (scenario === 'session') emit({ type: 'session', text: randomUUID() });
         if (scenario === 'tool') emit({ type: 'status', text: 'Working' });
         if (scenario === 'usage') emit({ type: 'usage', output: 14 });
         if (scenario === 'ambiguous') throw Error('Rate limit');

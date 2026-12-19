@@ -279,7 +279,8 @@ export async function openComputers(opts: ComputersOptions) {
           show(link, 'outdated', 'Hive on this computer is newer. Update this app to open it.');
           return 'wait';
         }
-        if (link.managed && !link.updated) {
+        // The owner can keep servers on their version. Then this one waits for Update Hive.
+        if (link.managed && !link.updated && autoUpdate) {
           link.updated = true;
           end();
           tunnel.close();

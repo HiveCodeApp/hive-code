@@ -6,6 +6,7 @@ import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/sr
 import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
+import { pageLook } from './look.ts';
 
 // Only forward a real click, keyboard activation or middle click. Keep the
 // renderer without a general-purpose browser launcher and deny all popups.
@@ -41,6 +42,24 @@ try {
 } catch {
   // A page without storage keeps the defaults.
 }
+// Storage gives no event for a change made by its own page, and several settings write to it.
+// Compare the few carried values instead, so a choice survives a restart however it was saved.
+let sentLook = '';
+function reportLook() {
+  try {
+    const look = pageLook(localStorage);
+    const text = JSON.stringify(look);
+    if (text === sentLook) return;
+    sentLook = text;
+    ipcRenderer.send('hive:look-changed', look);
+  } catch {
+    // Nothing to carry from a page without storage.
+  }
+}
+window.addEventListener('DOMContentLoaded', reportLook);
+window.addEventListener('pagehide', reportLook);
+window.addEventListener('blur', reportLook);
+setInterval(reportLook, 1000);
 
 // Child view bounds are in DIPs while the workspace can zoom independently.
 if (process.platform === 'win32') {

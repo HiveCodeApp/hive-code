@@ -303,8 +303,10 @@ test(
     assert.equal(run.results.get('shell'), 'accept');
     assert.equal(run.t.approval, undefined);
     const turn = run.t.active!.id;
-    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /could not switch|Full access/);
+    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /starts with the next turn/);
     assert.equal(run.t.active?.permission, 'full');
+    // The turn keeps its access, and the owner's stricter choice waits for the next one.
+    assert.equal(run.t.permission, 'ask');
     await run.finish();
   },
 );
