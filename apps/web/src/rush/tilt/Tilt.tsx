@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { CirclePause, RotateCcw } from 'lucide-react';
 import type { GameProps } from '../games/player';
 import { Volume } from '../Volume';
-import { charts, limit, step, type Orbit } from './orbit';
+import { charts, meterMax, step, type Orbit } from './orbit';
 import { paint, backdrop } from './paint';
 import './tilt.css';
 
@@ -16,7 +16,7 @@ const directions: Record<string, number[]> = {
   KeyA: [-1, 0],
   KeyD: [1, 0],
 };
-const record = 'arcade.star-tilt.best';
+const record = 'arcade.star-tilt.pinball.best';
 function bestScore() {
   try {
     return Number(localStorage.getItem(record)) || 0;
@@ -124,8 +124,8 @@ export default function Tilt({ run, held, sound }: GameProps & { run: Orbit }) {
       el.style.transform = motion.matches
         ? 'none'
         : 'perspective(1300px) rotateX(' + -run.ty * 4 + 'deg) rotateY(' + run.tx * 4 + 'deg)';
-      meter.current!.style.transform = 'scaleX(' + Math.min(1, run.speed / 370) + ')';
-      meter.current!.style.background = run.speed > limit ? '#ff776b' : '#56fbe1';
+      meter.current!.style.transform = 'scaleX(' + Math.min(1, run.speed / meterMax) + ')';
+      meter.current!.style.background = run.speed > run.limit ? '#ff776b' : '#56fbe1';
       setWarn(run.warning > 0);
       setStars(run.collected.size);
       if ((!held && phase === 'play') || (ended ? fade > 0 : fade < 1)) frame = requestAnimationFrame(draw);
@@ -200,10 +200,10 @@ export default function Tilt({ run, held, sound }: GameProps & { run: Orbit }) {
           >
             <canvas width="1600" height="960" ref={canvas} />
             <span className="tilt-banner" aria-hidden={phase !== 'ready'}>
-              Drag or use arrows to tilt · Land softly in gold
+              Get all 3 stars &middot; Avoid pink pits and lime bumpers
             </span>
             <span className="tilt-banner" aria-hidden={!warn || phase !== 'play'}>
-              Too fast! Release before the cup
+              {run.unlocked ? 'Too fast! Brake before the cup' : 'Cup locked - Collect all 3 stars'}
             </span>
             <span className="tilt-card" aria-hidden={phase !== 'paused'}>
               <b>Paused</b>Press P or tap to resume
@@ -223,16 +223,19 @@ export default function Tilt({ run, held, sound }: GameProps & { run: Orbit }) {
           </button>
           <footer>
             Speed{' '}
-            <div>
+            <div style={{ '--limit': (run.limit / meterMax) * 100 + '%' } as React.CSSProperties}>
               <div ref={meter} />
             </div>{' '}
-            <span>Stay in teal at the cup</span>
+            <span className="tilt-objective">
+              <span aria-hidden={run.unlocked}>Collect 3 stars to unlock</span>
+              <span aria-hidden={!run.unlocked}>Cup open &middot; Land in teal</span>
+            </span>
             <b>BEST {best}</b>
           </footer>
         </section>
       </div>
       <div className="rush-keys">
-        <span>Drag or WASD · Release to slow</span>
+        <span>Drag, arrows or WASD · Release to slow</span>
         <Volume sound={sound} quiet={phase === 'play'} />
         <button
           aria-label="Pause Star Tilt"

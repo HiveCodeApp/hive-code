@@ -7,7 +7,7 @@ export const arcadeGames = [
     game: 'tilt',
     id: 'star-tilt',
     name: 'Star Tilt',
-    summary: 'Tilt six celestial mazes. Dodge gravity wells and roll gently into the gold cup.',
+    summary: 'Dodge bumpers and gravity wells in six neon mazes. Collect three stars to unlock each cup.',
     keywords: 'marble ball labyrinth balance',
   },
   {

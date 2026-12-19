@@ -2,7 +2,7 @@
   container-type: size;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at center, #23385d, #070e20);
+  background: radial-gradient(ellipse at center, #3b164f, #090921);
 }
 .tilt-machine {
   width: min(95cqw, 133cqh);
@@ -23,8 +23,8 @@
 .tilt-machine strong {
   font: italic 1000 3.3cqw system-ui;
   letter-spacing: -0.12cqw;
-  text-shadow: 0 0.3cqw #ad5426;
-  color: #ffe79f;
+  text-shadow: 0 0.3cqw #ed277c;
+  color: #fff;
 }
 .tilt-machine header span + span {
   color: #80fff2;
@@ -44,12 +44,12 @@
   height: 1cqw;
   position: relative;
   border-radius: 1cqw;
-  background: linear-gradient(90deg, #265162 63.5%, #773746 63.5%);
+  background: linear-gradient(90deg, #265162 var(--limit), #773746 var(--limit));
 }
 .tilt-machine footer > div:after {
   content: '';
   position: absolute;
-  left: 63.5%;
+  left: var(--limit);
   height: 180%;
   width: 2px;
   top: -40%;
@@ -81,9 +81,9 @@
   width: 100%;
   border-radius: 1.5cqw;
   box-shadow:
-    0 0 0 0.35cqw #fff1ad,
-    0 0 0 0.8cqw #ad672c,
-    0 0.55cqw 0 1cqw #482332,
+    0 0 0 0.35cqw #bdfbff,
+    0 0 0 0.8cqw #5032b4,
+    0 0.55cqw 0 1cqw #ed277c,
     0 1cqw 3cqw #0008;
   transition: transform 0.12s ease-out;
 }
@@ -123,5 +123,20 @@
   .tilt-board canvas,
   .tilt-machine footer div div {
     transition: none;
+  }
+}
+
+.tilt-objective {
+  display: grid;
+}
+.tilt-objective span {
+  grid-area: 1/1;
+}
+.tilt-objective [aria-hidden='true'] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tilt-objective span {
+    transition: opacity 0.18s;
   }
 }

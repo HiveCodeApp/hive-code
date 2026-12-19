@@ -19,7 +19,7 @@ function star(c: C, x: number, y: number, r: number, color: string) {
 }
 function metal(c: C, x: number, y: number, w: number, h: number) {
   const g = c.createLinearGradient(x, y, x + (w < h ? w : 0), y + (w < h ? 0 : h));
-  ['#fff3af', '#ecbb64', '#ad5b28', '#ffe197'].forEach((v, i) => g.addColorStop(i / 3, v));
+  ['#efffff', '#86e9ff', '#4350b3', '#f5dfff'].forEach((v, i) => g.addColorStop(i / 3, v));
   return g;
 }
 export function backdrop(run: Orbit) {
@@ -28,32 +28,84 @@ export function backdrop(run: Orbit) {
   canvas.height = 960;
   const c = canvas.getContext('2d')!;
   c.scale(2, 2);
-  const sky = c.createLinearGradient(0, 0, 800, 480);
-  ['#114965', '#142448', '#372258', '#0c4557'].forEach((v, i) => sky.addColorStop(i / 3, v));
+  const sky = c.createLinearGradient(0, 0, 0, 480);
+  ['#080d32', '#442077', '#251041', '#080f32'].forEach((v, i) => sky.addColorStop(i / 3, v));
   c.fillStyle = sky;
   c.fillRect(0, 0, 800, 480);
-  for (let i = 1; i <= 760; i++) {
+  for (let i = 1; i <= 340; i++) {
     const x = (i * 317.23) % 800,
       y = (i * i * 17.41) % 480;
     disc(c, x, y, i % 11 ? 0.68 : 1.35, '#b6eeff80');
     if (i % 47 === 0) star(c, x, y, 4, '#ffefbcaa');
   }
-  c.strokeStyle = '#c1eeff26';
-  c.lineWidth = 1;
-  for (let i = 0; i < 8; i++) {
-    c.beginPath();
-    c.ellipse(400, 240, 90 + i * 55, 55 + i * 34, -0.42, 0, Math.PI * 2);
-    c.stroke();
+  // Striped setting sun behind a mountain silhouette and perspective grid.
+  c.save();
+  c.beginPath();
+  c.arc(400, 213, 132, 0, Math.PI * 2);
+  c.clip();
+  const sun = c.createLinearGradient(0, 80, 0, 290);
+  sun.addColorStop(0, '#ffbe68');
+  sun.addColorStop(1, '#f02082');
+  c.fillStyle = sun;
+  c.fillRect(260, 80, 280, 80);
+  for (let i = 0; i < 10; i++) c.fillRect(260, 163 + i * 14, 280, 12 - i * 0.9);
+  c.restore();
+  c.fillStyle = '#211348';
+  c.strokeStyle = '#fc659f';
+  c.beginPath();
+  c.moveTo(0, 300);
+  for (const [x, y] of [
+    [0, 214],
+    [65, 180],
+    [160, 250],
+    [226, 206],
+    [365, 275],
+    [450, 243],
+    [508, 257],
+    [640, 176],
+    [690, 211],
+    [734, 188],
+    [800, 215],
+  ])
+    c.lineTo(x, y);
+  c.lineTo(800, 300);
+  c.fill();
+  c.stroke();
+  c.strokeStyle = '#9772ff66';
+  c.beginPath();
+  for (let i = -20; i <= 20; i++) {
+    c.moveTo(400 + i * 22, 300);
+    c.lineTo(400 + i * 85, 480);
+  }
+  for (let i = 0; i < 10; i++) {
+    c.moveTo(0, 300 + i * i * 2.4);
+    c.lineTo(800, 300 + i * i * 2.4);
+  }
+  c.stroke();
+  c.fillStyle = '#09082255';
+  c.fillRect(0, 0, 800, 480);
+  for (const [x, y] of run.chart.bumpers) {
+    c.save();
+    c.translate(x, y);
+    c.shadowColor = '#baff20';
+    c.shadowBlur = 16;
+    disc(c, 0, 0, 20, '#c4ff52');
+    c.shadowBlur = 0;
+    disc(c, 0, 0, 17, '#162333');
+    disc(c, 0, 0, 14, '#365134');
+    c.fillStyle = '#eaff78';
+    c.fill(new Path2D('M 4 -13 L -9 2 L -2 2 L -5 13 L 9 -3 L 2 -3 Z'));
+    c.restore();
   }
   for (const i of run.chart.pits) {
     const { x, y } = center(i);
-    const well = c.createRadialGradient(x, y, 17, x, y, 46);
+    const well = c.createRadialGradient(x, y, 17, x, y, 52);
     well.addColorStop(0, '#ff49759e');
     well.addColorStop(1, '#ed419400');
-    disc(c, x, y, 46, well);
-    disc(c, x, y, 25, '#fd8a92');
-    disc(c, x, y - 1, 24, '#672847');
-    disc(c, x, y + 2, 21, '#040418');
+    disc(c, x, y, 52, well);
+    disc(c, x, y, run.radius + 4, '#ff457e');
+    disc(c, x, y - 1, run.radius + 3, '#672847');
+    disc(c, x, y + 2, run.radius, '#040418');
     c.strokeStyle = '#ffacbe99';
     c.setLineDash([8, 9]);
     c.beginPath();
@@ -69,7 +121,7 @@ export function backdrop(run: Orbit) {
     c.shadowColor = '#000b';
     c.shadowBlur = 14;
     c.shadowOffsetY = 12;
-    c.fillStyle = '#6f381f';
+    c.fillStyle = '#25275a';
     c.beginPath();
     c.roundRect(x, y + 4, w, h, 7);
     c.fill();
@@ -82,22 +134,10 @@ export function backdrop(run: Orbit) {
       [a, b],
       [d, e],
     ]) {
-      disc(c, u * 80, v * 80, 3, '#80472c');
-      disc(c, u * 80, v * 80 - 1, 2, '#fff4b0');
+      disc(c, u * 80, v * 80, 3, '#2c1954');
+      disc(c, u * 80, v * 80 - 1, 2, '#c9fbff');
     }
   }
-  const { x, y } = center(run.chart.goal);
-  c.shadowColor = '#ffc21b';
-  c.shadowBlur = 32;
-  disc(c, x, y, 32, '#ffe16a');
-  c.shadowColor = 'transparent';
-  disc(c, x, y, 29, '#b65513');
-  disc(c, x, y, 25, '#4f270d');
-  star(c, x, y, 20, '#ffdf52');
-  c.font = 'bold 14px system-ui';
-  c.fillStyle = '#fff6b6';
-  c.textAlign = 'center';
-  c.fillText('PRIZE', x, y + (y > 240 ? -39 : 49));
   return canvas;
 }
 export function paint(
@@ -109,6 +149,34 @@ export function paint(
   drag?: number[],
 ) {
   c.drawImage(base, 0, 0, 800, 480);
+  const goal = center(run.chart.goal);
+  c.save();
+  c.translate(goal.x, goal.y);
+  disc(c, 0, 0, 32, '#887ba7');
+  disc(c, 0, 0, 29, '#141329');
+  c.strokeStyle = '#ffdb64';
+  c.lineWidth = 5;
+  stars.forEach((alpha, i) => {
+    c.globalAlpha = 1 - alpha;
+    c.beginPath();
+    c.arc(0, 0, 30, (i * 2 * Math.PI) / 3 + 0.07, ((i + 1) * 2 * Math.PI) / 3 - 0.07);
+    c.stroke();
+  });
+  const locked = Math.max(...stars);
+  c.globalAlpha = locked;
+  c.strokeStyle = '#ddd4ff';
+  c.lineWidth = 4;
+  c.beginPath();
+  c.arc(0, -4, 8, Math.PI, 2 * Math.PI);
+  c.stroke();
+  c.fillStyle = '#ddd4ff';
+  c.fillRect(-12, -4, 24, 17);
+  disc(c, 0, 4, 3, '#1a153c');
+  c.globalAlpha = 1 - locked;
+  c.shadowColor = '#ffc21b';
+  c.shadowBlur = 20;
+  star(c, 0, 0, 20, '#ffdf52');
+  c.restore();
   run.chart.stars.forEach((i, k) => {
     const { x, y } = center(i);
     c.globalAlpha = stars[k];
