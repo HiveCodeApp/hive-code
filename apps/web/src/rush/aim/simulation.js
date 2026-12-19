@@ -1,3 +1,4 @@
+import { Motion } from './movement.js';
 import { defaultYaw, minYaw, maxYaw } from './mouse.js';
 
 export const carbonGrid = 4;
@@ -24,6 +25,8 @@ function config(input) {
     v = clamp(Number.isFinite(+v) ? +v : def, min, max);
     c[key] = int ? Math.trunc(v) : v;
   }
+  val('pattern', 1, 0, 2, true);
+  c.shuffle = !!input.shuffle;
   val('goal', 0, 0, 9999999, true);
   val('mode', 0, 0, 23, true);
   val('arena', carbonGrid, 0, 5, true);
@@ -155,6 +158,10 @@ class Game {
     this.high = bounds.high;
     this.maxAz = Math.atan(bounds.x / 10);
     this.maxEl = Math.atan(bounds.y / 10);
+    this.motionClock = 0;
+    this.paths = [];
+    this.turns = this.turnTime = this.turnOn = this.lastDir = 0;
+    this.afterTurnUntil = -1;
     this.graph = [];
     this.shots = [];
     this.bursts = [];
@@ -217,7 +224,7 @@ class Game {
         cell = -1;
       if (m === 0) {
         cell = c.cells.length >= 2 ? c.cells[this.random() % c.cells.length] : this.random() % 35;
-        if (initial && !c.cells.length && c.count === 3 && !k) cell = [9, 19, 23][i];
+        if (initial && !c.pattern && !c.cells.length && c.count === 3 && !k) cell = [9, 19, 23][i];
         x = (((cell % 7) - 3) * wide) / 3.5;
         y = (2 - Math.floor(cell / 7)) * high * 0.5;
       }
@@ -248,6 +255,9 @@ class Game {
       b.vy = m === 10 ? this.rnd(4, 7.2) : m === 22 ? this.sign() * 3.5 : 0;
       b.next = t + this.rnd(0.19, 0.6) / this.speed;
     }
+    const path = (this.paths[i] ??= new Motion());
+    path.init(m, c.pattern, c.seed, b.uid, wide, high, b.x, b.y, b.z);
+    b.startClock = this.motionClock + (b.born - t) * this.speed;
     this.orbs[i] = b;
   }
   turn(dx, dy) {
@@ -349,11 +359,15 @@ class Game {
       if (this.m === 9 && this.t < this.orbs[0].born) this.orbs[0].born += 0.24;
     }
   }
-  move(a, dt) {
+  move(a, dt, path) {
     const { m, wide, high, speed } = this,
-      u = this.t * speed,
-      t = (this.t - a.born) * speed,
+      u = this.motionClock,
+      t = u - a.startClock,
       p = a.phase;
+    if (path.active) {
+      path.advance(dt * speed, a);
+      return;
+    }
     if (m === 5) {
       a.x = wide * 0.81 * Math.sin(u * 1.33);
       a.y = high * (0.67 * Math.sin(u * 2.08) + 0.32 * Math.sin(u * 3.41));
@@ -398,7 +412,9 @@ class Game {
     }
   }
   step(dt) {
+    const postTurn = clamp(this.afterTurnUntil - this.t, 0, dt);
     this.t = Math.min(this.c.secs, this.t + dt);
+    this.motionClock += dt * this.speed;
     const { m, c, t } = this;
     if (m === 12) {
       const b = Math.floor((t * c.bpm) / 60);
@@ -423,12 +439,23 @@ class Game {
         if (this.done) return;
         continue;
       }
-      this.move(a, dt);
+      const before = a.x;
+      this.move(a, dt, this.paths[i]);
+      if (this.track && this.paths[i].active && Math.abs(a.x - before) > 1e-10) {
+        const dir = Math.sign(a.x - before);
+        if (this.lastDir && dir !== this.lastDir) {
+          this.turns++;
+          this.afterTurnUntil = t + 0.25;
+        }
+        this.lastDir = dir;
+      }
     }
     if (this.hold) {
       const { closest, idx, d, err } = this.target(),
         nearest = this.orbs[closest];
       this.contact = idx >= 0 && this.down;
+      this.turnTime += postTurn;
+      if (this.contact) this.turnOn += postTurn;
       if (this.down) this.held += dt;
       if (this.contact) {
         this.on += dt;
@@ -556,6 +583,10 @@ class Game {
   }
   summary() {
     return {
+      seed: this.c.seed,
+      turns: this.turns,
+      turnTime: this.turnTime,
+      turnOn: this.turnOn,
       hits: this.hits,
       misses: this.misses,
       expired: this.lost,
@@ -575,4 +606,25 @@ class Game {
   }
 }
 
-export { TAU, RAD, clamp, lerp, rgb, color, view, dot, Game, config, rng };
+// Sample one uninterrupted target using the real movement clock. The preview
+// never consumes the live game's seed, records a score, or starts an input loop.
+function sampleRoute(input) {
+  const g = new Game(config({ ...input, adaptive: false }), () => {});
+  const orb = g.orbs[0],
+    points = [];
+  for (let i = 0; i <= 500; i++) {
+    points.push({
+      left: clamp(50 + (42 * orb.x) / 8.4, 3, 97) + '%',
+      top: clamp(50 - (37 * orb.y) / 3.32, 9, 91) + '%',
+      transform: 'translate(-50%,-50%) scale(' + (10 * g.c.size) / orb.z + ')',
+    });
+    for (let step = 0; step < 8; step++) {
+      g.t += 0.0025;
+      g.motionClock += 0.0025 * g.speed;
+      g.move(orb, 0.0025, g.paths[0]);
+    }
+  }
+  return points;
+}
+
+export { TAU, RAD, clamp, lerp, rgb, color, view, dot, Game, config, rng, sampleRoute };

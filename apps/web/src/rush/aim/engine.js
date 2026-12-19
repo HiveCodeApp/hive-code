@@ -1,5 +1,5 @@
 import { releaseAimLock, requestAimLock } from '../pointer';
-import { config, Game, clamp } from './simulation.js';
+import { config, Game, clamp, sampleRoute } from './simulation.js';
 import { createRenderer } from './renderer.js';
 import { Synth } from './sound.js';
 
@@ -362,7 +362,8 @@ export function createEngine(surface, scope, viewport, face) {
       rate = playSpeed;
       return;
     }
-    const c = game.c;
+    const c = { ...game.c };
+    if (c.shuffle) c.seed = 1 + ((c.seed + Math.floor(Math.random() * 2147483645)) % 2147483646);
     if (state === 'paused') {
       start(c, hooks);
       hooks.resume?.();
@@ -413,6 +414,7 @@ export function createEngine(surface, scope, viewport, face) {
     stop,
     replay,
     destroy,
+    sampleRoute,
     get active() {
       return state !== 'idle';
     },

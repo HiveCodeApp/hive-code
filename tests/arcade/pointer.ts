@@ -126,6 +126,10 @@ const check: ArcadeCheck = async ({ page, dialog, button, back }) => {
   await dialog.getByLabel('Hive DPI').fill('800');
   await dialog.getByText(/19.44 cm \/ 360°/).waitFor();
   await action('apply').click();
+  // The DPI check below aims at a known cell. Ordinary openings are shuffled.
+  await action('tune').click();
+  await dialog.getByLabel('Opening').selectOption('0');
+  await action('apply').click();
   await action('duration').click();
   await action('seconds-10').click();
   await probe.evaluate((p) => (p.deny = true));

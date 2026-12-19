@@ -4,6 +4,16 @@ The Arcade catalog lazy-loads Aim Relay. Each entry owns one surface, a shadow r
 
 The simulation advances at input and frame timestamps with small integration steps. Carbon Grid (the default) and Pearl Grid project lines on a cube and reuse cached target sprites on the full-resolution HUD canvas. Only the four scenic arenas initialize WebGL and load local WebP faces. They retain a 2D fallback.
 
+## Movement
+
+In **Playlists**, Match Practice covers six 30-second drills. In a moving drill, open the style next to the category to compare Classic, Match and Evasive on a ten-second sample path. The preview uses the same movement integrator as the game. A fixed seed repeats its underlying choices. Adaptive difficulty and when you clear targets can still change what happens next. With seed zero, restart and Run again roll fresh paths. Same seed repeats the last configuration.
+
+Eleven drills use a per-target random stream and a 5 ms movement clock. Each target changes its timing over several strides. The controller selects turns, carries, short checks and speed changes at decision points. It reserves braking distance at the edges. Airborne steers separately on three axes. Free Fall has variable takeoffs and landing delays. Figure Eight and Orbit keep their smooth paths. Grid Rush now shuffles its standard opening unless Classic is selected.
+
+The tracking report compares contact in the first 250 ms after a lateral reversal with contact during the rest of the run. Overlapping windows count once. Earlier scores count as Classic. Each of the three styles has its own personal best. The simulated pace estimates use the same calibration for each style.
+
+The design draws on [KovaaK’s movement guide](https://wiki.kovaaks.com/home/KovaaK%27s/ScenarioCreation/Movement-Emulation) and [Voltaic’s benchmark notes](https://voltaic.gg/news/announcing-the-voltaic-season-5-aiming-benchmarks-beta-for-kovaaks). The movement rules and timing are original to Aim Relay.
+
 ## Mouse input
 
 By default, the game requests unadjusted mouse movement and applies the sensitivity scale once per count. The camera turn is independent of frame time, display scale and FOV. Camera rotation stops at the drill boundaries. Direct cursor uses adjusted movement to move a reticle inside the fixed view. Both mouse modes require pointer lock. Touch-only devices use screen positions. The settings estimate assumes raw counts and the stated hardware DPI. The [Chromium input notes](https://developer.chrome.com/blog/new-in-chrome-88) explain acceleration and [Riot's raw input notes](https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-3-07/) describe Valorant's input handling.

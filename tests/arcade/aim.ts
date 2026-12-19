@@ -25,7 +25,18 @@ const check: ArcadeCheck = async ({ page }) => {
   await code.fill('001226');
   assert.equal(await dialog.locator('#preview').innerText(), first);
   await action('close').click();
+  await action('select-17').click();
+  await action('tune').click();
+  assert.equal(await action('pattern-1').getAttribute('aria-pressed'), 'true');
+  await action('pattern-2').click();
+  assert.equal(await dialog.locator('.route img').count(), 1);
+  await action('apply').click();
+  assert.match(await dialog.locator('.style-pick').innerText(), /evasive/i);
+  await action('library').click();
   await action('select-0').click();
+  await action('tune').click();
+  await dialog.getByLabel('Opening').selectOption('0');
+  await action('apply').click();
   const canvas = dialog.locator('#game');
   const locked = () => canvas.evaluate((el) => (el.getRootNode() as ShadowRoot).pointerLockElement === el);
   // A rejected request must pause the run instead of silently switching to a free desktop cursor.
@@ -167,8 +178,12 @@ const check: ArcadeCheck = async ({ page }) => {
   assert.equal(await sens.inputValue(), '40');
   assert.equal(await settings.locator('select[data-key="cross"]').inputValue(), '3');
   assert.equal(await dialog.locator('#results').count(), 0);
+  // The dialog can still be sliding into place. Measure stickiness within it.
   const footerTop = () =>
-    settings.locator('.settings-actions').evaluate((el) => el.getBoundingClientRect().top);
+    settings.evaluate(
+      (el) =>
+        el.querySelector('.settings-actions')!.getBoundingClientRect().top - el.getBoundingClientRect().top,
+    );
   const top = await footerTop();
   await settings.evaluate((el) => (el.scrollTop = el.scrollHeight));
   assert.ok(Math.abs((await footerTop()) - top) < 1);
