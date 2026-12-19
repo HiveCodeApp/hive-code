@@ -4,6 +4,13 @@
 // new games only meet in this file. See "Add a bundled game" in docs/extensions.md.
 export const arcadeGames = [
   {
+    game: 'honey',
+    id: 'honey-hop',
+    name: 'Honey Hop',
+    summary: 'Dodge fruit carts and ride lily pads through an endless orchard. Gather nectar for a shield.',
+    keywords: 'bee crossing endless hopper',
+  },
+  {
     game: 'tilt',
     id: 'star-tilt',
     name: 'Star Tilt',

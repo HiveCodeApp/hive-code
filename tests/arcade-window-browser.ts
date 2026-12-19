@@ -116,8 +116,16 @@ try {
     await child.getByRole('button', { name: /Manage extensions|Pop out Arcade|Dock activity/ }).count(),
     0,
   );
+  await button(child, 'Honey Hop').click();
+  await button(child, 'Start Honey Hop').press('ArrowUp');
+  await child.getByLabel('1 of 3 nectar').waitFor();
+  await button(child, 'All games').click();
+  await button(child, 'Honey Hop').click();
+  await button(child, 'Resume Honey Hop').waitFor();
+  assert.equal(await child.locator('.honey-distance b').textContent(), '1');
+  await button(child, 'All games').click();
   await button(child, 'Aim Relay').click();
-  await child.locator('[data-do="settings"]').click();
+  await button(child, 'Aim settings').click();
   assert.equal(await child.getByLabel('Raw mouse input').isChecked(), true);
   await child.getByLabel('Sensitivity', { exact: true }).fill('0.32');
   await child.locator('[data-do="apply"]').click();
