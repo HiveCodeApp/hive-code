@@ -78,7 +78,7 @@ await bundle({
 // inside it, including its worker and native modules, for every patch.
 const terminal = dir + '/terminal';
 mkdirSync(terminal);
-for (const file of ['terminal.css', 'terminal.html', 'link-panel.html'])
+for (const file of ['terminal.css', 'terminal.html', 'link-menu.css', 'link-panel.html'])
   cpSync('apps/desktop/src/' + file, terminal + '/' + file);
 cpSync(
   'node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2',

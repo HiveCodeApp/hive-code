@@ -115,7 +115,8 @@ export function workspaceService(
       !closed &&
       !engine.writeFailed &&
       Math.max(created, inactiveSince(id)) <= now() - rule.days * 86400000 &&
-      members(id).every((t) => t.status === 'idle') &&
+      // A stopped thread is as finished as an idle one, as it is for cleanup by hand.
+      members(id).every((t) => t.status === 'idle' || t.status === 'stopped') &&
       (left(id) || !engine.workspaceBlocker(id))
     );
   }

@@ -13,7 +13,7 @@ Change either shortcut under **Settings → Keyboard shortcuts**. The paired pho
 
 An empty composer shows microphone levels across the draft. If you have already typed, or start from outside the composer, a compact meter appears above it. Rounded bars react to speech. Reduced motion keeps the meter in place. With built-in speech, provisional words appear under the meter. Only final words enter the draft. Whisper returns text after recording stops.
 
-Use **Cancel** or Escape in the composer to discard the recording. Escape in another control, such as Rename, acts on that control. On the desktop you can switch threads, respond to approvals or edit text during dictation. Hive keeps the original destination and appends to its latest draft. Choose **New thread** to return to a pending new conversation. Finish before changing projects or restarting. Locking or closing the workspace ends recording.
+Use **Cancel** or Escape in the composer to discard the recording. Escape in another control, such as Rename, acts on that control. On the desktop you can switch threads, respond to approvals or edit text during dictation. When you switch threads, the recorder floats above the new composer. Choose **Return** to go back to the original thread. The square adds the transcript to that original draft. The recorder's send arrow stays disabled until you return. During recording, **New thread** opens the current project's draft without switching projects. Finish before changing projects or restarting. Locking or closing the workspace ends recording.
 
 Under **Settings → General → Voice** you can make three independent choices.
 

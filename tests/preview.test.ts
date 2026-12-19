@@ -20,7 +20,7 @@ const signed = JSON.stringify({
   signature: sign(null, manifestBytes(manifest), privateKey).toString('base64'),
 });
 const release = (assets: { id: number; name: string }[]) =>
-  JSON.stringify({ draft: false, prerelease: false, assets });
+  JSON.stringify({ tag_name: 'preview-1200', draft: false, prerelease: false, assets });
 const files = [
   { id: 1, name: 'update.json' },
   { id: 2, name: 'Hive-patch-win32-x64-45.7.0.zip' },
@@ -29,7 +29,13 @@ const files = [
 const from =
   (list = release(files)) =>
   async (path: string) =>
-    path === 'latest' ? list : path === 'assets/1' ? signed : assert.fail('Unexpected request ' + path);
+    path === 'latest'
+      ? list
+      : path === '?per_page=30'
+        ? '[' + list + ']'
+        : path === 'assets/1'
+          ? signed
+          : assert.fail('Unexpected request ' + path);
 const failing = (stderr: string) => async () => {
   throw Object.assign(Error('gh failed'), { stderr });
 };
@@ -50,8 +56,49 @@ test('preview builds come from a signed, newer release in the private repository
   assert.notEqual(previewSigner, signer);
 });
 
-test('a missing sign-in is explained, and no access to the private repository is not an error', async () => {
-  assert.equal(await latestPreview(1, '45.7.0', failing('gh: Not Found (HTTP 404)'), key), null);
+test('missing or stale latest pointers and removed manifests recover through published previews', async () => {
+  const current = JSON.parse(release(files));
+  const stale = { ...current, tag_name: 'preview-1199' };
+  const list = JSON.stringify([stale, { ...current, tag_name: 'preview-1201', draft: true }, current]);
+  for (const mode of ['missing', 'stale', 'removed']) {
+    const request = async (path: string) => {
+      if (path === '?per_page=30') return list;
+      if (path === 'assets/1') return signed;
+      if (path === 'latest' && mode === 'stale') return JSON.stringify(stale);
+      if (path === 'latest' && mode === 'removed') return release([{ id: 4, name: 'update.json' }]);
+      return failing('HTTP 404')();
+    };
+    assert.deepEqual(
+      await latestPreview(1199, '45.7.0', request, key),
+      await latestPreview(1199, '45.7.0', from(), key),
+    );
+  }
+  await assert.rejects(
+    latestPreview(1199, '45.7.0', from(release(files).replace('1200', '1201')), key),
+    /disagree/,
+  );
+});
+
+test('missing access, assets or sign-in never report that Hive is current', async () => {
+  for (const status of [403, 404]) {
+    await assert.rejects(
+      newest(Promise.resolve(null), latestPreview(1, '45.7.0', failing('HTTP ' + status), key)),
+      /GitHub CLI access/,
+    );
+  }
+  await assert.rejects(
+    latestPreview(
+      1,
+      '45.7.0',
+      async (path) => (path.startsWith('assets/') ? failing('HTTP 404')() : from()(path)),
+      key,
+    ),
+    PreviewError,
+  );
+  await assert.rejects(
+    latestPreview(1, '45.7.0', async (path) => (path === 'latest' ? failing('HTTP 404')() : '[]'), key),
+    PreviewError,
+  );
   for (const text of ['To get started, please run: gh auth login', 'gh: Bad credentials (HTTP 401)'])
     await assert.rejects(latestPreview(1, '45.7.0', failing(text), key), PreviewError);
   await assert.rejects(

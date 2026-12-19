@@ -117,6 +117,8 @@ function fixture() {
     return { app, call, send, threads, cookie };
   }
   return {
+    accountRoot: home.root,
+    scratch: home.project(),
     ids: entries.map((e) => e.id),
     entries,
     runs,
@@ -128,6 +130,61 @@ function fixture() {
     },
   };
 }
+test('desktop keeps a run live across Scratch visits and retires the previous session', async (t) => {
+  const f = fixture();
+  const original = f.entries[0].project;
+  const app = await serve({
+    ...original,
+    accountRoot: f.accountRoot,
+    port: 0,
+    limit: 2,
+    available: ['demo'],
+    sampleHost: () => syntheticSample(),
+    sampleGpu: async () => [],
+    discover: async () => {
+      throw Error('offline');
+    },
+    simulation: async (input) => {
+      f.runs.push(input);
+      await input.approve('Continue?');
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    f.end();
+  });
+  async function send(cookie: string, prompt: string) {
+    const res = await fetch(app.origin + '/api/command', {
+      method: 'POST',
+      headers: { cookie, origin: app.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ key: randomUUID(), command: { kind: 'create', provider: 'demo', prompt } }),
+    });
+    assert.equal(res.status, 200);
+    return await res.json();
+  }
+  const cookie = 'hive=' + app.createSession();
+  const first = await send(cookie, 'First');
+  await until(() => app.threads()[0]?.status === 'approval');
+  await app.selectDesktopProject(f.scratch);
+  assert.equal(app.scratchMentions('team/Atlas'), false);
+  assert.equal((await fetch(app.origin + '/api/state', { headers: { cookie } })).status, 401);
+  assert.equal(app.threads().length, 0);
+  assert.equal(app.desktopRows()[0].project, f.ids[0] + '.sqlite');
+  assert.equal(app.desktopRows()[0].waiting, true);
+  const second = await send('hive=' + app.createSession(), 'Second project team/Atlas');
+  await until(() => app.threads()[0]?.status === 'approval');
+  assert.equal(app.scratchMentions('Team/atlas'), true);
+  assert.equal(app.scratchMentions('other/Atlas'), false);
+  await app.selectDesktopProject(original);
+  assert.equal(app.threads()[0].id, first);
+  assert.equal(app.desktopRows()[0].project, 'scratch');
+  assert.equal(app.desktopRows()[0].id, second);
+  assert.equal(app.desktopRows()[0].chatMode ?? 'normal', 'normal');
+  assert.equal(app.counts().waiting, 2);
+  assert.equal(f.runs.length, 2);
+  assert.ok(f.runs.every((run) => !run.signal.aborted));
+});
+
 const finish = (run: Run) => (run as Run & { finish: () => void }).finish();
 
 test('a destination with an open engine must close before a desktop move', async (t) => {

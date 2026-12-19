@@ -10,6 +10,18 @@
   color: #45443d;
 }
 .voice-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding-left: 8px;
+}
+.voice-target button {
+  color: var(--accent-text);
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.voice-target span {
   padding: 4px 6px;
   font-size: 13px;
   white-space: nowrap;
@@ -27,6 +39,14 @@
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 18px;
+}
+.bottom > .voice-overlay {
+  position: static;
+  width: min(372px, 100%);
+  margin: 0 0 12px auto;
+  transform: none;
+  padding: 5px;
+  box-shadow: 0 4px 18px #0002;
 }
 .voice-mic:hover {
   background: #f2f0e7;
@@ -154,9 +174,6 @@
   background: transparent;
   box-shadow: none;
 }
-.speech-session:has(.voice-send) {
-  container: recording / inline-size;
-}
 .speech-session:is(.wide, .mini) button.voice-send,
 .speech-session:is(.wide, .mini) button.voice-send:hover {
   color: var(--paper);
@@ -164,22 +181,6 @@
 }
 .speech-session button.voice-send:enabled:hover {
   filter: contrast(0.8);
-}
-.speech-session :is(.voice-accept, .voice-send) span {
-  display: none;
-}
-@container recording (min-width: 410px) {
-  .speech-session button:is(.voice-accept, .voice-send) {
-    border-radius: 20px;
-    width: auto;
-    padding-inline: 12px;
-    gap: 5px;
-    font-size: 12px;
-    font-weight: 560;
-  }
-  .speech-session :is(.voice-accept, .voice-send) span {
-    display: inline;
-  }
 }
 .voice-trace {
   flex: 1 1 0;
@@ -224,7 +225,7 @@
   height: 28px;
 }
 .mini .voice-trace:has([data-empty='false']) svg.voice-wave {
-  height: 13px;
+  height: 16px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .speech-session button {

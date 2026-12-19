@@ -11,15 +11,22 @@ Quit Hive before running a newer setup file over an older one. Remove it under *
 
 **Without the installer:** download [Hive-Windows-x64.zip](https://github.com/HiveCodeApp/hive-code/releases/latest/download/Hive-Windows-x64.zip), extract all of it into a new folder you can write to and run **Hive.exe**. The smaller patch ZIP is for the updater only.
 
-The desktop app contains its own runtime. It needs no Node installation or access key. Choose **Open project** or press Ctrl+O. Use **Open folder** for an existing checkout, or paste a GitHub repository URL or `owner/repo` and choose **Save & open**. Select the parent folder for the new checkout. Hive uses Git over HTTPS and your local Git credentials. For a private repo, make sure Git can clone it without a prompt. Hive never overwrites an existing folder.
+The desktop app includes its own runtime. Press Ctrl+O to open the project picker. Already cloned the project? Choose **Open folder** and select the folder that contains your files, such as **Desktop → MyProject**. You can open it without GitHub sign-in. If the files are in OneDrive, make sure they are available offline.
+
+To download a project from GitHub for the first time, follow these steps.
+
+1. If Git isn't installed, install [Git for Windows](https://git-scm.com/download/win) with Git Credential Manager and restart Hive.
+2. On the repository page, choose **Code** then **HTTPS** and copy the link. Paste it into Hive and choose **Clone & open**.
+3. Choose a location such as Documents and select **Clone here**. Hive creates a folder named after the repository and never overwrites an existing folder.
+4. If Git asks you to sign in, use a GitHub account that can open the repository. For a private project, accept the owner's invitation first. Never paste a password or token into Hive.
 
 **Repos from recent chats** suggests GitHub repositories from up to 20 eligible chats in the current project over the last 30 days. Select a connected account to see its suggestions. Turning off **Settings → Project context → Use in new threads** disables suggestions. Selecting a suggestion asks where to clone it. Nothing is cloned while browsing.
 
-Beside **Find a thread**, the pencil starts a **New thread** and the folder opens **Projects**. Select a saved project to start a thread there. To save a new project, choose **Create project**, enter a folder name or GitHub URL, click **Create & open** and select the parent folder. Use **File Explorer** for a folder that already exists.
+Beside **Find a thread**, the pencil starts a **New thread** and the folder opens **Projects**. Select a saved project to start a thread there. To save a new project, choose **Create project**, enter a folder name, click **Create & open** and select the parent folder. Use **Open folder** for a folder that already exists.
 
 **New thread** opens a chat in the current project with the message box ready for typing. Other conversations keep their drafts. To work somewhere else, select the project name in the welcome question and choose another project or **Return to scratch**. Hive asks before switching if you have unsent drafts or work in progress.
 
-**Open project** searches local folder names as you type. It checks up to three levels of Desktop, Documents and common code folders in your home directory. It skips hidden folders, links, dependency folders and the contents of Git checkouts. Choose **File Explorer** on Windows to browse elsewhere. Type a new name and choose **Create folder** to start an empty project.
+**Open project** searches local folder names as you type. It checks up to three levels of Desktop, Documents and common code folders in your home directory. It skips hidden folders, links, dependency folders and the contents of Git checkouts. Choose **Open folder** on Windows to browse elsewhere. Type a new name and choose **Create folder** to start an empty project.
 
 **Ask agent** sends your search and a shortlist of names to the selected connected agent for a read-only recommendation. This can use subscription quota. The agent can suggest a match or name a new folder. Select the suggestion and choose a parent folder to create it. A new folder stays local and does not create a GitHub repo.
 
@@ -123,9 +130,13 @@ Each thread runs in one of four modes:
 
 Choose the mode new threads start in under **Settings → Threads → Default mode**. A new chat also shows the mode below the message box, next to **Runs on**, so you can pick one for that chat before sending. Once the chat starts it keeps its mode, even if you change the default later. To change a running chat, use the mode beside the model picker. That changes the chat from now on and, where the provider allows, its current turn. Other chats keep their mode. Reviews stay read-only. The demo approval exercise always asks.
 
-Moving to a mode that approves more rechecks pending workspace edits and eligible Claude commands. Codex uses the new reviewer for subsequent steps. A command it already sent to you still needs your decision. Changing modes keeps the turn’s original sandbox. Codex turns started in **Supervised** use a read-only sandbox so writes require review. Turns started in **Auto-accept edits** or **Auto** keep workspace write access if you switch to **Supervised**. A Codex turn started in **Full access** can't get a sandbox back, so a stricter mode starts with the next turn.
+For a shell request, **Approve once** covers just that request. **Allow shell commands this turn** also covers other eligible commands already waiting and any that follow from this agent in the same turn. These commands can run outside the sandbox with your permissions. The choice expires when the turn ends, Hive restarts or you change modes. Separate network grants, private key requests and other agents are excluded.
 
-**Auto** is the default for new threads. It allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Supervised** routes provider approval requests to you.
+Switching to **Auto** leaves pending Codex command requests for you to decide. Switching to **Full access** also approves eligible pending shell commands. Changing modes keeps the turn’s original sandbox. Codex turns started in **Supervised** use a read-only sandbox so writes require review. Turns started in **Auto-accept edits** or **Auto** keep workspace write access if you switch to **Supervised**. A Codex turn started in **Full access** can't get a sandbox back, so a stricter mode starts with the next turn.
+
+**Full access** is the default on a fresh desktop installation. Only use it with projects you trust. Upgrading keeps your previous mode, even if you never changed it.
+
+**Auto** allows project edits and ordinary commands. Claude commands run inside Claude’s command sandbox on a computer that has one. Hive does not request that sandbox on Windows, so in this app an Auto Claude command runs with your Windows account’s full access and without asking first. Codex uses [automatic review](https://developers.openai.com/codex/config-reference/#approvals_reviewer) for eligible escalations. On an unconfigured, unmanaged Windows profile, Hive requests the [unelevated Windows sandbox](https://developers.openai.com/codex/windows/) for the session. This fallback has weaker network isolation than the elevated sandbox. Hive keeps existing sandbox settings. The lead may still ask about actions that require manual review, including Claude commands that run in the background. **Supervised** routes provider approval requests to you.
 
 Replies appear a paragraph at a time. Long passages and code arrive in smaller batches. Scroll up to pause automatic scrolling, then choose **Scroll to end** to follow the reply again.
 
@@ -171,11 +182,11 @@ By default Hive holds the affected turn until you choose **Resume**, set a wake 
 
 **Settings → Providers → Account drainage** is optional. Review the verified subscriptions on this computer, enable the setting and use the arrows to order them within each provider. Only use accounts you have permission to use for that project. A change to the list requires a fresh review. Console accounts with API billing are always excluded.
 
-For a new Normal chat with automatic account selection, the composer shows the subscription order. Choose **Keep selected account** to stay on one account. Hive can start with an available subscription or retry the initial request if a quota rejection arrives before a session, approval or work begins. A retry on another account starts fresh. Earlier messages, approvals and project notes stay with the first account. If all subscriptions are full, the request waits for your decision.
+For a new Normal chat with automatic account selection, the composer shows the subscription order. Choose **Keep selected account** to stay on one account. Hive can start with an available subscription or retry the initial request if a quota rejection arrives before an approval, a reply, a tool call or token use. The CLIs name a session before the provider accepts a turn, so a new session by itself does not stop the retry, and that session is never passed to the next account. A retry on another account starts fresh. Earlier messages, approvals and project notes stay with the first account. If all subscriptions are full, the request waits for your decision.
 
 Choosing an account or a saved model keeps that selection. Existing chats, restored drafts, phone requests, schedules, attachments, specialists and teams keep their assigned accounts. If Hive restarts during an automatic retry, review the queued request before resuming.
 
-If the first request is rejected before a session opens, retrying can include the same project notes only on the same profile with unchanged settings. The retry leaves a single copy of the user prompt in the thread. See the [overnight rehearsal](overnight.md) for the tested scenarios.
+If the first request is rejected before any work begins, retrying can include the same project notes only on the same profile with unchanged settings. The retry leaves a single copy of the user prompt in the thread. See the [overnight rehearsal](overnight.md) for the tested scenarios.
 
 ## Run a Swarm
 

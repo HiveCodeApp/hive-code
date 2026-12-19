@@ -5,7 +5,18 @@ import { redact } from '../../../packages/core/src/redact.ts';
 
 type Row = Omit<ProjectThread, 'project'>;
 const limit = 200;
-const fields = ['title', 'provider', 'status', 'settled', 'pinned', 'snoozedUntil', 'created', 'activityAt'];
+const fields = [
+  'title',
+  'provider',
+  'status',
+  'settled',
+  'pinned',
+  'snoozedUntil',
+  'created',
+  'activityAt',
+  'chatMode',
+  'peer',
+];
 
 // Titles and states only. Message text, accounts and sessions stay in the database.
 function load(file: string): Row[] {
@@ -22,13 +33,13 @@ function load(file: string): Row[] {
       )
       .all();
     return rows.map((row) => {
-      const [title, provider, status, settled, pinned, snoozedUntil, created, activityAt] = JSON.parse(
-        String(row.fields),
-      );
+      const [title, provider, status, settled, pinned, snoozedUntil, created, activityAt, chatMode, peer] =
+        JSON.parse(String(row.fields));
       return {
         id: String(row.id),
         title: redact(String(title)),
         provider,
+        ...(chatMode ? { chatMode } : peer ? { chatMode: 'swarm' } : {}),
         // Nothing runs while a project is closed.
         status: ['running', 'approval'].includes(status) ? 'interrupted' : status,
         created: Number(created),

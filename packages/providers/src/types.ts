@@ -63,6 +63,8 @@ export interface RunProviderInput {
     description: string,
     cancelled?: AbortSignal,
     eligibleForAuto?: () => boolean,
+    // Only ordinary shell requests. Recheck the live request and workspace before reuse.
+    commandEligible?: () => boolean,
   ) => Promise<boolean>;
   onFinalText?: (text: string) => void;
   onSteer: (callback: Steer) => void;

@@ -4,6 +4,13 @@
 // new games only meet in this file. See "Add a bundled game" in docs/extensions.md.
 export const arcadeGames = [
   {
+    game: 'tilt',
+    id: 'star-tilt',
+    name: 'Star Tilt',
+    summary: 'Dodge bumpers and gravity wells in six neon mazes. Collect three stars to unlock each cup.',
+    keywords: 'marble ball labyrinth balance',
+  },
+  {
     game: 'rhythm',
     id: 'rooftop-rhythm',
     name: 'Rooftop Rhythm',
@@ -51,6 +58,13 @@ export const arcadeGames = [
     name: 'Rush League',
     summary: 'Dodge defenders, dunk and score touchdowns in Prime Time.',
     keywords: 'prime time',
+  },
+  {
+    game: 'emberwing',
+    id: 'emberwing',
+    name: 'Emberwing',
+    summary: 'Fly through shifting crystal gates in a volcanic canyon. Each gate makes you faster.',
+    keywords: 'bird phoenix flight hard',
   },
 ] as const satisfies readonly ArcadeEntry[];
 

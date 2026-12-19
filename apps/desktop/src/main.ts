@@ -4,8 +4,10 @@ import { Projects, ProjectError } from './projects.ts';
 import type { ProjectRequest, ProjectSuggestion } from '../../../packages/contracts/src/projects.ts';
 import { extensionExport } from '../../../packages/extensions/src/api.ts';
 import { background } from './background.ts';
+import { clearedLookKeys, lookKeys } from './look.ts';
+import { openLook } from './look-store.ts';
 import { desktopLeave } from './leave.ts';
-import { textMenu } from './text-menu.ts';
+import { contextMenu } from './text-menu.ts';
 import { arcadeWindow } from './arcade.ts';
 import { checkArcade } from './arcade-check.ts';
 import { checkTerminal } from './terminal-check.ts';
@@ -60,13 +62,14 @@ import {
   Tray,
   Notification,
   ipcMain,
+  clipboard,
   Menu,
   net,
   session,
   shell,
 } from 'electron';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { hostname, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -281,7 +284,7 @@ function confirmLeave(folder?: string, scope: 'all' | 'remote' | 'local' | 'relo
   const page =
     scope === 'remote' || (scope === 'all' && !remoteLeave.canInstall(false)) ? remoteLeave : localLeave;
   const question = page.question(
-    (scope === 'local' || scope === 'all') && !!service?.hasWork(),
+    scope === 'all' && !!service?.hasWork(),
     (scope === 'local' || scope === 'all') && !!dock?.busy(),
     folder,
   );
@@ -304,14 +307,25 @@ function keyProtector() {
 async function launch(project: Project, scrollTop?: number, thread?: string, hidden = false) {
   if (!win) throw Error('Window not ready');
   try {
-    projects?.moveChats(project);
+    if (!service?.projectOpen(project.db) && !service?.projectOpen(home!.project().db))
+      projects?.moveChats(project);
   } catch {
     dialog.showErrorBox(
       'Chat move postponed',
       'Hive kept the original chats in scratch. Reopen the project to try again.',
     );
   }
-  const local = await serve({
+  if (service) await service.selectDesktopProject(project);
+  const local = service ?? (await startLocalService(project));
+  service = local;
+  preferences?.reset();
+  preferences?.observe(local.threads(), true);
+  current = project.cwd;
+  reportSoon();
+  await showLocalProject(local, scrollTop, thread, hidden);
+}
+function startLocalService(project: Project) {
+  return serve({
     ...project,
     port: smoke ? 0 : 4318,
     desktopUse: () => ({ onBattery: powerMonitor.isOnBatteryPower() }),
@@ -330,11 +344,14 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
       : undefined,
     webRoot: join(folder, 'web'),
   });
-  service = local;
-  preferences?.reset();
-  preferences?.observe(local.threads(), true);
-  current = project.cwd;
-  reportSoon();
+}
+async function showLocalProject(
+  local: Awaited<ReturnType<typeof serve>>,
+  scrollTop?: number,
+  thread?: string,
+  hidden = false,
+) {
+  if (!win) throw Error('Window not ready');
   // The server issues a session directly to this isolated desktop session. No reusable key in the renderer.
   await win.webContents.session.cookies.set({
     url: local.origin + '/api/',
@@ -350,7 +367,7 @@ async function launch(project: Project, scrollTop?: number, thread?: string, hid
   await openPage(win.webContents, local.origin + (hidden ? '/' : restoreThread(selected, scrollTop)));
   if (!hidden) activate(thisComputer);
 }
-/** This PC's chats. Opening another project starts a new service, so ask for the current one each time. */
+/** This PC's chats. Read the current service each time. */
 const ownLibrary: LibrarySide = {
   request: (...request) =>
     service?.library
@@ -747,28 +764,16 @@ async function remoteSignIn(id: string, account: string): Promise<ComputerReply>
   });
   return { ok: true };
 }
-// Each computer's page has an address of its own, and with it its own storage. What the
-// owner chose for the look of Hive goes along. Nothing about a chat or project does.
-const lookKeys = ['hive.theme', 'hive.chatText', 'hive.runsOn', 'hive.readAloudVoice', 'hive.voice.pause'];
-const lookFile = () => join(home!.root, 'look.json');
-const lookOf = z.record(z.string(), z.string().max(2000));
-function readLook() {
-  try {
-    const look = lookOf.parse(JSON.parse(readFileSync(lookFile(), 'utf8')));
-    return Object.fromEntries(Object.entries(look).filter(([key]) => lookKeys.includes(key)));
-  } catch {
-    return {};
-  }
-}
+let appearance: ReturnType<typeof openLook>;
 async function saveLook(page: Electron.WebContents) {
   if (smoke || !allowed(page.getURL())) return;
   const read = page.executeJavaScript(
-    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)]).filter(e=>e[1]!==null))`,
+    `Object.fromEntries(${JSON.stringify(lookKeys)}.map(k=>[k,localStorage.getItem(k)??(${JSON.stringify(clearedLookKeys)}.includes(k)?'':null)]).filter(e=>e[1]!==null))`,
   );
-  const look = lookOf.safeParse(await Promise.race([read.catch(() => undefined), delay(500)]));
-  if (look.success && JSON.stringify(look.data) !== JSON.stringify(readLook()))
-    writeFileSync(lookFile(), JSON.stringify(look.data), { mode: 0o600 });
-  return look.data;
+  return appearance.write(
+    await Promise.race([read.catch(() => undefined), delay(500)]),
+    isLocal(page.getURL()),
+  );
 }
 // Projects share one address. A URL that differs only by its thread would stay
 // on the previous project's page, so load that page again from the new service.
@@ -790,23 +795,41 @@ async function openPage(page: Electron.WebContents, url: string) {
     page.reload();
   });
 }
-async function openProject(request: ProjectRequest, hidden = false) {
-  if (!win || !home || !projects || switching || quitting) return;
+async function openProject(request: ProjectRequest, hidden = false, moveChat?: string) {
+  if (switching) return 'Another project is still opening. Wait for it to finish and try again.';
+  if (!win || !home || !projects || quitting) return;
   if (updater?.busy) return 'Wait for the update to finish before switching projects.';
   navigation++;
   switching = true;
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  let retired = false;
+  const previous = current;
   try {
     const revision = draftRevision;
+    if (
+      moveChat !== undefined &&
+      (request.kind !== 'create' ||
+        current !== home.scratch ||
+        typeof moveChat !== 'string' ||
+        !service?.threads().some((t) => t.id === moveChat && !t.parent))
+    )
+      return 'Choose a Scratch conversation.';
     const interrupted = 'The draft changed. Review it before switching projects.';
     const project = await projects.resolve(request, async (repo, create) => {
       const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
-        title: repo || create ? 'Choose a parent folder for ' + (repo || create) : 'Choose a trusted project',
-        buttonLabel: repo ? 'Clone ' + repo : create ? 'Create ' + create : 'Open folder',
+        title: repo
+          ? 'Where should Hive create the ' + repo.split('/')[1] + ' folder?'
+          : create
+            ? 'Choose a parent folder for ' + create
+            : 'Select the project folder that contains your files',
+        buttonLabel: repo ? 'Clone here' : create ? 'Create ' + create : 'Open folder',
         properties: ['openDirectory', 'createDirectory'],
       });
       if (!canceled && !quitting) return filePaths[0];
     });
     if (!project || quitting) return;
+    if (!hidden && (request.kind === 'folder' || request.kind === 'local'))
+      win.webContents.send('hive:folder-ready', basename(project.cwd));
     if (draftRevision !== revision) return interrupted;
     if (project.cwd !== current && !confirmLeave(request.kind === 'local' ? project.cwd : undefined, 'local'))
       return;
@@ -816,30 +839,76 @@ async function openProject(request: ProjectRequest, hidden = false) {
     if (draftRevision !== revision) return interrupted;
     const change = async () => {
       arcade?.close();
-      await dock?.close(thisComputer);
+      if (dock) {
+        const closed = await Promise.race([dock.close(thisComputer).then(() => true), delay(10000, false)]);
+        if (!closed) return 'The terminal is still closing. Wait a moment and try opening the folder again.';
+      }
       if (draftRevision !== revision) return interrupted;
+      if (moveChat) {
+        const reason = await service!.moveThread(moveChat, project);
+        if (reason) return 'Project created. ' + reason;
+      }
       alert?.close();
-      // Stop the old local document before its loopback port serves another project.
-      if (away()) await win!.webContents.loadURL('about:blank');
-      await service?.close();
-      service = undefined;
+      // Retire the document before the same address points to another workspace.
+      await win!.webContents.loadURL('about:blank');
+      retired = true;
+      // Legacy repository imports write both databases. Reopen them only when
+      // the entire service is idle. Otherwise defer the import until a safe open.
+      const repo = projects!.repository(project);
+      if (repo && service && !service.hasWork() && service.scratchMentions(repo)) {
+        await service.close();
+        service = undefined;
+      }
       localLeave.replacedProject();
       const thread = request.kind === 'saved' || request.kind === 'scratch' ? request.thread : undefined;
-      await launch(project, undefined, thread, hidden);
-      writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+      await launch(project, undefined, moveChat ?? thread, hidden);
+      try {
+        writeFileSync(join(home!.root, 'last-project'), project.cwd, { mode: 0o600 });
+      } catch {
+        dialog.showErrorBox(
+          'Project opened',
+          'Hive could not save your startup folder. You may need to select it again next time.',
+        );
+      }
     };
+    if (!hidden)
+      slow = setTimeout(() => {
+        if (!win || win.isDestroyed() || quitting) return;
+        void dialog.showMessageBox(win, {
+          type: 'info',
+          message: 'Still opening ' + basename(project.cwd),
+          detail:
+            'Hive is switching workspaces. You don’t need to clone the folder again. If this continues, close and reopen Hive, then select the folder again.',
+          buttons: ['OK'],
+        });
+      }, 20000);
     const reason = await (hidden ? change() : covered(change));
     if (reason) return reason;
   } catch (error) {
-    if (error instanceof ProjectError) return error.message;
+    clearTimeout(slow);
+    if (!retired && error instanceof ProjectError) return error.message;
     const message =
       'Choose an accessible project folder outside Hive storage. Check that the local service port is free.';
-    if (!service) {
+    if (retired || win.webContents.getURL() === 'about:blank') {
+      // The original IPC caller no longer exists to display an error.
+      try {
+        if (win.webContents.getURL() !== 'about:blank') await win.webContents.loadURL('about:blank');
+        await launch(home.project(previous), undefined, undefined, hidden);
+        dialog.showErrorBox(
+          'Could not open project',
+          'Hive reopened your previous workspace. Check that the selected folder is available locally and try again.',
+        );
+      } catch {
+        dialog.showErrorBox('Could not reopen workspace', 'Restart Hive and choose a folder you can access.');
+        await quit(1);
+      }
+    } else if (!service) {
       dialog.showErrorBox('Could not open project', message);
       await quit(1);
     }
     return message;
   } finally {
+    clearTimeout(slow);
     switching = false;
   }
 }
@@ -858,7 +927,8 @@ async function verify(window: BrowserWindow) {
 async function start() {
   await app.whenReady();
   process.umask(0o077);
-  home = openHome();
+  home = openHome(undefined, 'full');
+  appearance = openLook(join(home.root, 'look.json'));
   const saved = join(home.root, 'last-project');
   let project = home.project();
   if (process.env.HIVE_PROJECT) project = home.project(process.env.HIVE_PROJECT);
@@ -1035,7 +1105,7 @@ async function start() {
         !allowed(params.pageURL)
       )
         return;
-      const items = textMenu(params);
+      const items = contextMenu(params, (url) => clipboard.writeText(url));
       if (items.length)
         Menu.buildFromTemplate(items).popup({
           window: win,
@@ -1162,7 +1232,12 @@ async function start() {
   const trustedHere = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) =>
     trusted(event) && isLocal(event.senderFrame!.url);
   ipcMain.on('hive:look', (event) => {
-    event.returnValue = workspace(event) && !smoke ? readLook() : {};
+    event.returnValue = workspace(event) && !smoke ? appearance.read(isLocal(event.senderFrame!.url)) : {};
+  });
+  // The page reports a changed theme, text size, voice or shortcut as it happens. Saving only
+  // when the window moved between projects let a restart bring back an older choice.
+  ipcMain.on('hive:look-changed', (event, look) => {
+    if (!smoke && trusted(event)) appearance.write(look, isLocal(event.senderFrame!.url));
   });
   ipcMain.on('hive:computer', (event) => {
     event.returnValue = workspace(event) ?? thisComputer;
@@ -1261,9 +1336,10 @@ async function start() {
   ipcMain.on('hive:arcade-close', (event) => {
     if (trusted(event)) arcade?.close();
   });
-  ipcMain.on('hive:chat-link', (event, href) => {
+  ipcMain.on('hive:chat-link', (event, href, target) => {
     if (!trusted(event) || switching) return;
-    openExternalLink(href);
+    if (dock) dock.openLink(href, target);
+    else if (target === 'external') openExternalLink(href);
   });
   if (process.platform === 'win32' && process.arch === 'x64') {
     dock = terminalDock(win, folder, app.getPath('userData'), isDark, active, () => (pages?.server ? 1 : 0));
@@ -1282,6 +1358,9 @@ async function start() {
             ),
           );
       }
+    });
+    ipcMain.on('hive:close-browser', (event) => {
+      if (trusted(event)) dock?.closeBrowser();
     });
     ipcMain.on('hive:hide-terminal', (event) => {
       if (trusted(event)) dock?.hide();
@@ -1353,11 +1432,12 @@ async function start() {
   });
   ipcMain.handle('hive:projects', (event, accountId) => {
     if (!trustedHere(event) || !service) return;
+    projects?.search.refresh();
     return projects?.list(current, service.recentRepositories(accountId));
   });
   ipcMain.handle('hive:project-threads', (event) => {
     if (!trustedHere(event) || !projects) return { projects: [], threads: [] };
-    return projects.threads(current, service?.copiedThreads());
+    return projects.threads(current, service?.copiedThreads(), service?.desktopRows());
   });
   ipcMain.handle('hive:move-thread', async (event, thread, destination) => {
     if (!trustedHere(event) || !projects || !service || switching || quitting || updater?.busy)
@@ -1375,10 +1455,10 @@ async function start() {
       switching = false;
     }
   });
-  ipcMain.handle('hive:open-project', (event, request) => {
+  ipcMain.handle('hive:open-project', (event, request, moveChat) => {
     if (!trustedHere(event)) return;
     finding?.abort();
-    return openProject(request);
+    return openProject(request, false, moveChat);
   });
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([

@@ -281,6 +281,22 @@ export class ArcadeSound {
       this.note(bass * [3, 4, 2.5, 3, 5, 4, 6, 3][beat % 8], 0, 0.16, 0.017);
   }
 
+  emberwing(cue: 'flap' | 'pass' | 'crash') {
+    switch (cue) {
+      case 'flap':
+        this.note(310, 0, 0.095, 0.09, 930);
+        this.note(186, 0.02, 0.07, 0.08, 88);
+        break;
+      case 'pass':
+        this.note(740, 0, 0.15, 0.1);
+        this.note(1109, 0.055, 0.23, 0.08);
+        break;
+      case 'crash':
+        this.note(270, 0, 0.48, 0.24, 38);
+        this.note(164, 0.1, 0.6, 0.18, 41);
+    }
+  }
+
   lockAmbience() {
     if (this.loop || !this.ctx || !this.output || !this.volume) return;
     this.ambience ??= arcadeLoop(this.ctx);

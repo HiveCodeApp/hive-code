@@ -415,6 +415,34 @@ await ownerBrowser(async (page, origin, unlock) => {
   await runs.waitFor();
   await settle();
   await shot(page, 'new-thread');
+  // The date must fit alongside the mode even with a computer picker and a narrow chat.
+  await button('Schedule').click();
+  await button('Tomorrow').click();
+  await button('Set schedule').click();
+  await page.locator('dialog[open]').waitFor({ state: 'hidden' });
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator('.new-thread-options').evaluate(async (row) => {
+      await Promise.allSettled(row.getAnimations().map((animation) => animation.finished));
+      const bounds = row.getBoundingClientRect();
+      const schedule = row.querySelector('.schedule-choice.lit')!;
+      const date = schedule.getBoundingClientRect();
+      const mode = row.querySelector('.permission')!.getBoundingClientRect();
+      return (
+        !!schedule.textContent?.trim() &&
+        date.left >= mode.right &&
+        date.right <= bounds.right &&
+        date.bottom <= bounds.bottom &&
+        schedule.scrollWidth <= schedule.clientWidth
+      );
+    });
+    assert.ok(fits, 'Scheduled time fits at ' + width);
+  }
+  await button('Schedule').click();
+  await button('Remove schedule').click();
+  await page.locator('dialog[open]').waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await settle();
   await phase('offline', 'Check the connection.');
   await runs.click();
   await page.getByText(/Hive picks your preferred/).waitFor();

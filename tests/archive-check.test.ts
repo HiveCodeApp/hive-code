@@ -43,6 +43,7 @@ const fixed = [
   'terminal/mono.woff2',
   'terminal/preload.cjs',
   'terminal/terminal.css',
+  'terminal/link-menu.css',
   'terminal/terminal.html',
   'terminal/terminal.js',
   'terminal/xterm.css',

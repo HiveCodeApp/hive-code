@@ -13,6 +13,7 @@ const workspace = { root: process.cwd(), contains: (path: string) => path !== 'o
 
 function fixture(permission: Permission) {
   const asked: string[] = [];
+  const commands: boolean[] = [];
   const input: RunProviderInput = {
     provider: 'codex',
     permission,
@@ -21,12 +22,13 @@ function fixture(permission: Permission) {
     signal: new AbortController().signal,
     onSteer() {},
     emit() {},
-    async approve(text) {
+    async approve(text, _cancelled, _auto, commandEligible) {
       asked.push(text);
+      commands.push(!!commandEligible?.());
       return false;
     },
   };
-  return { asked, input };
+  return { asked, input, commands };
 }
 
 type Reply = (message: unknown) => void;
@@ -57,14 +59,16 @@ function processStub(
   };
 }
 
-async function claude(permission: Permission) {
-  const { input, asked } = fixture(permission);
+async function claude(permission: Permission, sandboxAvailable = true) {
+  const { input, asked, commands } = fixture(permission);
   const results = new Map<string, string>();
   let settings: Record<string, any> = {};
   const calls: [string, Record<string, unknown>][] = [
     ['edit', { tool: 'Edit', file_path: 'notes.md' }],
     ['outside', { tool: 'Write', file_path: 'outside' }],
     ['command', { tool: 'Bash', command: 'ls' }],
+    ['powershell', { tool: 'PowerShell', command: 'Get-ChildItem' }],
+    ['powershell-outside', { tool: 'PowerShell', command: 'Get-Item .', path: 'outside' }],
     ['unsandboxed', { tool: 'Bash', command: 'ls', dangerouslyDisableSandbox: true }],
   ];
   const start = processStub(
@@ -92,9 +96,23 @@ async function claude(permission: Permission) {
     },
     (args) => (settings = JSON.parse(args[args.indexOf('--settings') + 1]!)),
   );
-  await runClaude({ ...input, provider: 'claude' }, workspace, start, true);
-  return { results, asked, settings };
+  await runClaude({ ...input, provider: 'claude' }, workspace, start, sandboxAvailable);
+  return { results, asked, settings, commands };
 }
+
+test('Claude offers a turn grant for shell commands but not edits', async () => {
+  const { commands, asked } = await claude('ask');
+  assert.deepEqual(commands, [false, true, true]);
+  assert.match(asked[2], /PowerShell.*\nGet-ChildItem/);
+});
+
+test('Claude Auto handles native Windows PowerShell commands like Bash', async () => {
+  const { results, asked, settings } = await claude('auto', false);
+  assert.ok(settings.permissions.ask.includes('PowerShell'));
+  assert.equal(results.get('powershell'), 'allow');
+  assert.equal(results.get('powershell-outside'), 'deny');
+  assert.deepEqual(asked, []);
+});
 
 test(
   'Claude Auto-accept edits writes files in the project and asks before commands',
@@ -105,7 +123,8 @@ test(
     assert.equal(results.get('outside'), 'deny');
     assert.equal(results.get('command'), 'deny');
     assert.equal(results.get('unsandboxed'), 'deny');
-    assert.equal(asked.length, 1);
+    assert.equal(results.get('powershell'), 'deny');
+    assert.equal(asked.length, 2);
     assert.equal(settings.sandbox?.enabled, true);
   },
 );
@@ -115,6 +134,8 @@ test(
   { timeout: 4000 },
   async () => {
     const { results, asked, settings } = await claude('full');
+    assert.equal(results.get('powershell'), 'allow');
+    assert.equal(results.get('powershell-outside'), 'deny');
     assert.equal(results.get('edit'), 'allow');
     assert.equal(results.get('command'), 'allow');
     assert.equal(results.get('unsandboxed'), 'allow');
@@ -213,6 +234,57 @@ test(
   },
 );
 
+test('a shell grant covers queued and later commands only until the mode changes', async () => {
+  const run = await codex('auto');
+  try {
+    const shell = (id: string, extra = {}) =>
+      run.notify({
+        id,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'provider', command: id, cwd: workspace.root, ...extra },
+      });
+    shell('first');
+    shell('network', { networkApprovalContext: { host: 'example.invalid' } });
+    shell('queued');
+    await nextTick();
+    const approve = () =>
+      run.engine.command(randomUUID(), {
+        kind: 'decide',
+        id: run.id,
+        approval: run.t.approval!.id,
+        accept: true,
+        allowCommands: true,
+      });
+    assert.equal(run.t.approval?.canAllowCommands, true);
+    approve();
+    shell('later');
+    shell('outside', { cwd: 'outside' });
+    shell('child', { threadId: 'child' });
+    await nextTick();
+    for (const id of ['first', 'queued', 'later']) assert.equal(run.results.get(id), 'accept');
+    for (const id of ['outside', 'child']) assert.equal(run.results.get(id), 'decline');
+    assert.match(run.t.approval!.text, /network/);
+    assert.equal(run.t.approval?.canAllowCommands, undefined);
+    assert.throws(approve, /unavailable/);
+    run.engine.command(randomUUID(), {
+      kind: 'decide',
+      id: run.id,
+      approval: run.t.approval!.id,
+      accept: false,
+    });
+    await run.engine.setTurnPermission(run.id, run.t.active!.id, 'edits');
+    shell('after change');
+    await nextTick();
+    assert.match(run.t.approval!.text, /after change/);
+    await run.engine.setTurnPermission(run.id, run.t.active!.id, 'full');
+    await nextTick();
+    assert.equal(run.results.get('after change'), 'accept');
+    assert.equal(run.results.get('network'), 'decline');
+  } finally {
+    await run.finish();
+  }
+});
+
 test(
   'Codex Full access starts without a sandbox or approvals and keeps it for the turn',
   { timeout: 4000 },
@@ -222,9 +294,19 @@ test(
     assert.equal(run.seen.thread.sandbox, 'danger-full-access');
     assert.equal(run.seen.turn.approvalPolicy, 'never');
     assert.equal(run.seen.turn.sandboxPolicy.type, 'dangerFullAccess');
+    run.notify({
+      id: 'shell',
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'provider', command: 'git status' },
+    });
+    await nextTick();
+    assert.equal(run.results.get('shell'), 'accept');
+    assert.equal(run.t.approval, undefined);
     const turn = run.t.active!.id;
-    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /could not switch|Full access/);
+    await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /starts with the next turn/);
     assert.equal(run.t.active?.permission, 'full');
+    // The turn keeps its access, and the owner's stricter choice waits for the next one.
+    assert.equal(run.t.permission, 'ask');
     await run.finish();
   },
 );

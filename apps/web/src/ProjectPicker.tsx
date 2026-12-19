@@ -35,6 +35,7 @@ export function ProjectPicker({
   accounts,
   selected,
   startHere,
+  chat,
   confirmSwitch,
   close,
 }: {
@@ -43,6 +44,7 @@ export function ProjectPicker({
   accounts: Account[];
   selected?: string;
   startHere?: () => void;
+  chat?: { id: string; blocker?: string };
   confirmSwitch(): boolean;
   close(): void;
 }) {
@@ -54,7 +56,10 @@ export function ProjectPicker({
   const [account, setAccount] = useState(selected ?? available[0]?.id ?? '');
   const [choices, setChoices] = useState<ProjectChoices>();
   const [query, search] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState<'project' | 'clone' | 'folder'>();
+  const [readyFolder, setReadyFolder] = useState('');
+  useEffect(() => desktop.onFolderReady?.(setReadyFolder), [desktop]);
+  const busy = !!opening;
   const [error, fail] = useState('');
   const [revision, refresh] = useState(0);
   const [results, setResults] = useState<{ term: string; rows: LocalFolder[] }>();
@@ -144,7 +149,7 @@ export function ProjectPicker({
       active = false;
     };
   }, [desktop, accountId, revision]);
-  async function open(request: ProjectRequest) {
+  async function open(request: ProjectRequest, moveChat?: string) {
     if (busy || finding) return;
     if (
       startHere &&
@@ -153,17 +158,25 @@ export function ProjectPicker({
     )
       return modal.dismiss(startHere);
     if (!confirmSwitch()) return;
-    setBusy(true);
+    setReadyFolder('');
+    setOpening(
+      request.kind === 'repository' &&
+        !choices?.saved.some((p) => p.repo?.toLowerCase() === request.repo.toLowerCase())
+        ? 'clone'
+        : request.kind === 'folder' || request.kind === 'local'
+          ? 'folder'
+          : 'project',
+    );
     fail('');
     try {
-      const message = await desktop.openProject(request);
+      const message = await desktop.openProject(request, moveChat);
       if (typeof message === 'string') fail(message);
       else if (message?.current) return modal.dismiss(startHere);
       refresh((n) => n + 1);
     } catch {
       fail('Could not open this project. Try again.');
     } finally {
-      setBusy(false);
+      setOpening(undefined);
     }
   }
   const existing = repo
@@ -180,17 +193,17 @@ export function ProjectPicker({
   const here = new Set(saved.flatMap((p) => repoKey(p.repo) ?? []));
   async function openElsewhere(list: ComputerProjectList, project: { id: string }) {
     if (busy || finding || !confirmSwitch()) return;
-    setBusy(true);
+    setOpening('project');
     fail('');
     try {
       await openComputer(list.id, project.id);
     } catch (error) {
       fail((error as Error).message);
     } finally {
-      setBusy(false);
+      setOpening(undefined);
     }
   }
-  const title = creating ? 'Create project' : startHere ? 'Projects' : 'Open project';
+  const title = creating ? 'Create project' : startHere ? 'Choose a project' : 'Open project';
   function toggleCreate() {
     if (busy || finding) return;
     const change = () => {
@@ -208,22 +221,32 @@ export function ProjectPicker({
   }, [creating]);
   function hint() {
     if (error) return error;
+    if (opening === 'folder')
+      return readyFolder
+        ? 'Found “' + readyFolder + '”. Opening your workspace…'
+        : 'Checking folder access… If the folder picker is open, select the folder that contains your project files.';
+    if (opening === 'clone')
+      return 'Choose a location and sign in if prompted. Large projects may take a few minutes to download.';
     if (busy) return 'Opening project…';
     if (finding) return 'Looking for a match or a name for a new folder…';
+    if (repo)
+      return existing
+        ? 'This project is already saved on this computer.'
+        : 'Choose a location. Hive creates a new folder there, downloads the files and opens the project. Sign in to GitHub if prompted.';
+    if (query.toLowerCase().includes('github.com/'))
+      return 'On GitHub, open the repository, select Code then HTTPS and copy the link here.';
     if (creating) {
+      if (chat && !repo && (!term || folderName(term)) && !suggestion)
+        return (
+          chat.blocker ||
+          'Create & open starts fresh. Create & move chat brings the conversation and leaves files in Scratch.'
+        );
       if (suggestion) return 'Choose the suggestion below to open it or create the new folder.';
-      if (repo)
-        return existing
-          ? 'This repository is already saved.'
-          : 'Choose where to clone this GitHub repository.';
       if (term && !folderName(term))
         return 'Use letters, numbers, spaces, dots, underscores or hyphens. Start with a letter or number.';
       return 'Choose where to create the folder. Hive saves the project and opens a new thread.';
     }
-    if (!term)
-      return startHere
-        ? 'Choose a project to start a new thread, or start in scratch.'
-        : 'Search this computer or paste a GitHub URL to clone a repository.';
+    if (!term) return startHere ? '' : 'Search this computer or paste a GitHub URL to clone a repository.';
     if (!selectedAccount)
       return chooseAccount
         ? 'Choose an account below to ask an agent.'
@@ -241,6 +264,20 @@ export function ProjectPicker({
     else if (creating && create) void open({ kind: 'create', name: term });
     else if (!repo && term && folders.length === 1) void open({ kind: 'local', id: folders[0].id });
   }
+  const message = hint();
+  const chatButton = choices && (!choices.scratch || startHere) && (
+    <button
+      hidden={creating}
+      className="project-scratch"
+      data-start={!!startHere}
+      disabled={busy || finding}
+      onClick={() => open({ kind: 'scratch' })}
+    >
+      <MessageSquare size={15} />
+      {startHere ? 'Start a chat without a project' : 'Return to scratch'}
+      <ArrowRight size={15} />
+    </button>
+  );
   return (
     <Modal
       title={title}
@@ -270,6 +307,7 @@ export function ProjectPicker({
       }
     >
       <div className="projects" data-creating={creating}>
+        {startHere && chatButton}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -281,7 +319,7 @@ export function ProjectPicker({
             <input
               ref={field}
               aria-label={creating ? 'Project name or GitHub URL' : 'Search or link a GitHub repository'}
-              placeholder={creating ? 'Project name or GitHub URL' : 'Search folders or paste owner/repo'}
+              placeholder={creating ? 'Project name or GitHub URL' : 'Search folders or paste a GitHub link'}
               maxLength={256}
               value={query}
               disabled={busy || finding}
@@ -301,7 +339,7 @@ export function ProjectPicker({
                   !creating || busy || finding || (!repo && !create) || (!!existing?.current && !startHere)
                 }
               >
-                {existing ? 'Open' : 'Create & open'}
+                {existing ? 'Open' : repo ? 'Clone & open' : 'Create & open'}
               </button>
             </div>
           </div>
@@ -309,7 +347,7 @@ export function ProjectPicker({
         <div className="project-options">
           <button type="button" disabled={busy || finding} onClick={() => open({ kind: 'folder' })}>
             <Folder size={15} />
-            {desktop.customTitle ? 'File Explorer' : 'Open folder'}
+            Open folder
           </button>
           <button
             type="button"
@@ -327,9 +365,9 @@ export function ProjectPicker({
             {finding ? 'Cancel' : 'Ask agent'}
           </button>
         </div>
-        <small role={error ? 'alert' : 'status'} className="project-hint">
+        <small role={error ? 'alert' : 'status'} className="project-hint" data-blank={!message}>
           <ViewTransition name="project-hint">
-            <span key={hint()}>{hint()}</span>
+            <span key={message}>{message}</span>
           </ViewTransition>
         </small>
         <div
@@ -356,12 +394,12 @@ export function ProjectPicker({
             <div>
               <button
                 className="gold"
-                aria-label="Save & open"
+                aria-label="Clone & open"
                 disabled={busy || finding || !repo || !!existing}
                 onClick={() => repo && open({ kind: 'repository', repo })}
               >
                 <GitFork size={16} />
-                <b>{repo}</b>Save &amp; open
+                <b>{repo}</b>Clone &amp; open
               </button>
             </div>
           </div>
@@ -470,18 +508,19 @@ export function ProjectPicker({
             </small>
           )}
         </div>
-        {choices && (!choices.scratch || startHere) && (
+        {chat && (
           <button
-            hidden={creating}
             className="project-scratch"
-            disabled={busy || finding}
-            onClick={() => open({ kind: 'scratch' })}
+            hidden={!creating || !!repo}
+            disabled={busy || finding || !create || !!chat.blocker}
+            onClick={() => open({ kind: 'create', name: term }, chat.id)}
           >
             <MessageSquare size={15} />
-            {startHere ? 'Start in scratch' : 'Return to scratch'}
+            Create &amp; move chat
             <ArrowRight size={15} />
           </button>
         )}
+        {!startHere && chatButton}
       </div>
     </Modal>
   );

@@ -328,6 +328,9 @@ export function ArcadePlayer({
       }
       data-library={!selected}
       {...surface}
+      onClick={(event) => {
+        if (!event.currentTarget.querySelector('[data-aim-results]')) surface.onClick(event);
+      }}
       aria-label="Agent Arcade"
       onKeyDown={(e) => {
         if (e.key !== 'F11' || !document.fullscreenEnabled) return;

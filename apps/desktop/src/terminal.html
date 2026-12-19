@@ -9,6 +9,7 @@
     <title>Hive terminal</title>
     <link rel="stylesheet" href="xterm.css" />
     <link rel="stylesheet" href="terminal.css" />
+    <link rel="stylesheet" href="link-menu.css" />
     <script defer src="terminal.js"></script>
   </head>
   <body>
@@ -42,21 +43,5 @@
       </div>
     </header>
     <main id="terminal" aria-label="Terminal"></main>
-    <div id="link-menu" popover role="group" aria-labelledby="destination">
-      <strong id="destination" dir="ltr"></strong>
-      <button id="inside">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <path d="M13 4v16" />
-        </svg>
-        Open in Hive <kbd>Ctrl + click</kbd>
-      </button>
-      <button id="outside">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5" />
-        </svg>
-        Default browser <kbd>Ctrl + Shift + click</kbd>
-      </button>
-    </div>
   </body>
 </html>

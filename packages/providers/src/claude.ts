@@ -28,8 +28,11 @@ const EXIT_GRACE_MS = 5000;
 /** How long to wait after a result for a steer message the CLI has not yet acknowledged. */
 const STEER_IDLE_MS = 20_000;
 
-/** Tools the CLI must never run without a decision from `approve`. */
-const GATED_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'];
+// Claude Code can use either shell on Windows. Both must go through Hive's
+// permission checks, including when the owner changes mode during a turn.
+const SHELL_TOOLS = ['Bash', 'PowerShell'];
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+const GATED_TOOLS = [...SHELL_TOOLS, ...EDIT_TOOLS, 'WebFetch', 'WebSearch'];
 /** Read-only tools answered without a prompt when their target stays inside the workspace. */
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const PATH_KEYS = ['file_path', 'path', 'notebook_path'];
@@ -52,8 +55,8 @@ function onPath(name: string): boolean {
 }
 
 function describeTool(tool: string, toolInput: Dict): string {
-  if (tool === 'Bash') {
-    const lines = ['Claude wants to run a command:', str(toolInput['command']) ?? '(no command)'];
+  if (SHELL_TOOLS.includes(tool)) {
+    const lines = [`Claude wants to run a ${tool} command:`, str(toolInput['command']) ?? '(no command)'];
     const why = str(toolInput['description']);
     if (why) lines.push(`stated purpose: ${clip(why, 300)}`);
     if (toolInput['run_in_background'] === true) lines.push('runs in the background');
@@ -71,8 +74,6 @@ function describeTool(tool: string, toolInput: Dict): string {
  */
 export type ClaudeSandbox = 'active' | 'missing' | 'unconfirmed';
 
-const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
-
 /**
  * Whether a mode approves this call without asking. Called only after the workspace boundary
  * and read-only checks, which hold in every mode. Full access allows every gated tool,
@@ -87,7 +88,7 @@ export function approvedInMode(mode: Permission, tool: string, input: Dict, sand
 
 // Called only after the workspace boundary and read-only checks above.
 export function automaticClaudeTool(tool: string, input: Dict, sandbox: ClaudeSandbox) {
-  if (tool === 'Bash') {
+  if (SHELL_TOOLS.includes(tool)) {
     if (typeof input.command !== 'string' || input.run_in_background) return false;
     // Auto means commands run without asking. Where a sandbox exists the command must stay inside
     // it. Where the computer has none, the owner's choice of Auto still stands and the command
@@ -181,6 +182,8 @@ export async function runClaude(
   let emittedText = false;
   let quotaHint = false;
   let assistantError: string | undefined;
+  let quotaDetail: string | undefined;
+  const quotaError = () => assistantError === 'rate_limit' || assistantError === 'billing_error';
   let idleTimer: NodeJS.Timeout | undefined;
   let resultSeen = false;
   let initResolve: (value: Dict) => void = () => undefined;
@@ -284,7 +287,7 @@ export async function runClaude(
       return { behavior: 'deny', message: 'Paths outside the approved workspace are not available.' };
     }
     if (
-      tool === 'Bash' &&
+      SHELL_TOOLS.includes(tool) &&
       toolInput['dangerouslyDisableSandbox'] === true &&
       sandboxAvailable &&
       modeNow(input) !== 'full'
@@ -318,14 +321,32 @@ export async function runClaude(
     if (!allowed && keys && claudeKeyTool(tool)) allowed = true;
     if (!allowed) {
       try {
-        allowed = (await input.approve(describeTool(tool, toolInput), cancelled, eligibleForAuto)) === true;
+        const commandEligible =
+          SHELL_TOOLS.includes(tool) &&
+          typeof toolInput.command === 'string' &&
+          toolInput.command.trim() &&
+          !toolInput.dangerouslyDisableSandbox &&
+          !blocked
+            ? () =>
+                !settled &&
+                !cancelled.aborted &&
+                !input.signal.aborted &&
+                targets.every((path) => workspace.contains(path))
+            : undefined;
+        allowed =
+          (await input.approve(
+            describeTool(tool, toolInput),
+            cancelled,
+            eligibleForAuto,
+            commandEligible,
+          )) === true;
       } catch {
         allowed = false;
       }
     }
     if (!allowed) return { behavior: 'deny', message: 'Declined by the operator.' };
     if (toolUseId !== undefined) approvedToolUses.add(toolUseId);
-    // No updatedPermissions: a decision covers this one call and never becomes a standing rule.
+    // Hive handles turn-scoped grants locally. Never install a standing CLI rule.
     return { behavior: 'allow', updatedInput: toolInput };
   };
 
@@ -354,11 +375,7 @@ export async function runClaude(
   const failure = (text: string, fallbackKind: 'failed' | 'quota' = 'failed'): ProviderError => {
     const clean = redact(text);
     const kind =
-      fallbackKind === 'quota' ||
-      quotaHint ||
-      QUOTA_TEXT.test(clean) ||
-      assistantError === 'rate_limit' ||
-      assistantError === 'billing_error'
+      fallbackKind === 'quota' || quotaHint || QUOTA_TEXT.test(clean) || quotaError()
         ? 'quota'
         : AUTH_TEXT.test(clean) || assistantError === 'authentication_failed'
           ? 'auth'
@@ -391,6 +408,7 @@ export async function runClaude(
     const top = message['parent_tool_use_id'] === null || message['parent_tool_use_id'] === undefined;
     if (top) {
       assistantError = str(message['error']) ?? str(body?.['error']);
+      quotaDetail = undefined;
       // A session alias can resolve to a versioned model in the lead reply.
       if (!assistantError) {
         usageModel = str(body?.model) || usageModel;
@@ -400,6 +418,12 @@ export async function runClaude(
     }
     const id = str(body?.['id']);
     const alreadyStreamed = id !== undefined && streamedMessages.has(id);
+    const usage = dict(body?.usage);
+    const usedTokens =
+      usage?.input_tokens ||
+      usage?.output_tokens ||
+      usage?.cache_creation_input_tokens ||
+      usage?.cache_read_input_tokens;
     for (const raw of list(body?.['content'])) {
       const block = dict(raw);
       if (!block) continue;
@@ -407,6 +431,12 @@ export async function runClaude(
         agentReply(str(message.parent_tool_use_id)!, str(block.text) ?? '', str(body?.model));
       } else if (block['type'] === 'text' && top && !alreadyStreamed) {
         const text = str(block['text']);
+        // Claude can wrap a rejection in an assistant message. Keep the diagnostic for the
+        // error without counting it as a reply. Real output and tool events still stop retries.
+        if (text && quotaError()) {
+          quotaDetail ??= text;
+          if (!usedTokens) continue;
+        }
         if (text) {
           publish({
             type: 'text',
@@ -520,11 +550,13 @@ export async function runClaude(
     const errors = list(message['errors']).map(String).join('; ');
     const text = str(message['result']) ?? '';
     if (message['is_error'] === true || (str(message['subtype']) ?? 'success') !== 'success') {
-      settle(failure(errors || text || `run ended with ${str(message['subtype']) ?? 'an error'}`));
+      settle(
+        failure(errors || text || quotaDetail || `run ended with ${str(message['subtype']) ?? 'an error'}`),
+      );
       return;
     }
     if (assistantError !== undefined) {
-      settle(failure(text || `request failed (${assistantError})`));
+      settle(failure(text || quotaDetail || `request failed (${assistantError})`));
       return;
     }
     input.onFinalText?.(text);
@@ -616,7 +648,10 @@ export async function runClaude(
         if (windows.length) publish({ type: 'usage', windows });
         const status = str(dict(message['rate_limit_info'])?.['status']);
         quotaHint = status === 'rejected';
-        if (status && status !== 'allowed') emit('status', `Claude usage limit status: ${status}`);
+        // A rejected turn ends with the limit as its error. A status row as well would count as
+        // work and keep the request from moving to the next subscription.
+        if (status && status !== 'allowed' && !quotaHint)
+          emit('status', `Claude usage limit status: ${status}`);
         return;
       }
       case 'stream_event':

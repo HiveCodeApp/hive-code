@@ -175,7 +175,7 @@ export function useDictation({
   useLayoutEffect(() => {
     const line = preview.current;
     if (line) line.scrollLeft = (line.matches(':dir(rtl)') ? -1 : 1) * line.scrollWidth;
-  }, [detail]);
+  }, [detail, draftId]);
   const destination = useRef(draftId);
   const sendRequested = useRef(false);
   const canSend = !!onSend && !sendDisabled && !disabled && !locked && draftId === destination.current;
@@ -286,7 +286,8 @@ export function useDictation({
         if (
           e.target instanceof Element &&
           e.target !== document.body &&
-          !e.target.closest('.composer, .speech-session, .chat-notice:has(.voice-row)')
+          !e.target.closest('.speech-session, .chat-notice:has(.voice-row)') &&
+          (draftId !== destination.current || !e.target.closest('.composer'))
         )
           return;
         e.preventDefault();
@@ -512,12 +513,9 @@ export function useDictation({
   const dictateKeys = shortcuts ? ariaShortcut(shortcuts.dictate) : 'Control+Shift+D Meta+Shift+D';
   const dictateHint = shortcuts ? formatShortcut(shortcuts.dictate) : 'Ctrl / ⌘ + Shift + D';
   const sendHint = shortcuts ? formatShortcut(shortcuts.sendVoice) : '';
+  const mini = compact.current || draftId !== destination.current;
   const controls = busy ? (
-    <div
-      className={'speech-session ' + (compact.current ? 'mini' : 'wide')}
-      role="group"
-      aria-label="Voice input"
-    >
+    <div className={'speech-session ' + (mini ? 'mini' : 'wide')} role="group" aria-label="Voice input">
       <button type="button" aria-label="Cancel dictation" data-tip="Discard (Esc)" onClick={dismiss}>
         <X size={15} />
       </button>
@@ -529,7 +527,7 @@ export function useDictation({
           <span className="voice-trace">
             <Waveform
               stream={mic.current?.stream ?? meter.current ?? undefined}
-              compact={compact.current}
+              compact={mini}
               onPause={() => void finish()}
             />
             <span className="voice-preview" aria-hidden="true" data-empty={!detail}>
@@ -549,7 +547,6 @@ export function useDictation({
             onClick={() => void finish()}
           >
             <Square size={13} fill="currentColor" strokeWidth={2.5} />
-            {onSend && <span>Review</span>}
           </button>
           {onSend && (
             <button
@@ -568,7 +565,6 @@ export function useDictation({
               onClick={sendDictation}
             >
               <ArrowUp size={17} />
-              <span>Send</span>
             </button>
           )}
         </>

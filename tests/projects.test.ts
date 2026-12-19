@@ -6,9 +6,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Projects } from '../apps/desktop/src/projects.ts';
+import { cloneFailure } from '../apps/server/src/saved-projects.ts';
 import { openHome } from '../apps/server/src/runtime.ts';
 import { githubRepository } from '../packages/contracts/src/projects.ts';
 import { Store } from '../packages/core/src/store.ts';
+
+test('clone failures explain recovery without exposing Git output', () => {
+  assert.match(cloneFailure({ code: 'ENOENT' }, true), /Install Git/);
+  assert.match(cloneFailure({ stderr: 'Could not resolve host' }, true), /internet/);
+  const error = { stderr: 'fatal: Authentication failed for sensitive-url' };
+  assert.match(cloneFailure(error, true), /sign in/);
+  assert.doesNotMatch(cloneFailure(error, true), /sensitive-url/);
+  assert.match(cloneFailure(error, false), /host/);
+});
 
 test('GitHub links normalize to safe repository roots', () => {
   for (const text of [
@@ -34,6 +44,48 @@ test('GitHub links normalize to safe repository roots', () => {
     null,
   ])
     assert.equal(githubRepository(text), undefined);
+});
+
+test('a newly cloned desktop folder is discoverable and opens without a second clone', async (ctx) => {
+  // Windows may supply an 8.3 temp path while folder discovery returns the long name.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'hive-local-')));
+  const desktop = join(root, 'Desktop');
+  mkdirSync(desktop);
+  const home = openHome(join(root, 'state'));
+  const projects = new Projects(home, [desktop]);
+  ctx.after(() => {
+    projects.close();
+    home.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  assert.deepEqual(await projects.search.search('Atlas'), []);
+  const folder = join(desktop, 'Atlas');
+  execFileSync('git', ['init', '-q', folder], { timeout: 10000 });
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/team/Atlas.git'], {
+    cwd: folder,
+    timeout: 10000,
+  });
+  projects.search.refresh();
+  const [found] = await projects.search.search('Atlas');
+  const project = await projects.resolve({ kind: 'folder' }, async () => folder);
+  assert.equal(project?.cwd, folder);
+  await projects.remember(project!);
+  assert.equal(projects.repository(project!), 'team/Atlas');
+  const local = { kind: 'local', id: found.id } as const;
+  assert.equal((await projects.resolve(local, async () => undefined))?.cwd, folder);
+  await assert.rejects(
+    projects.resolve({ kind: 'folder' }, async () => home.root),
+    /outside Hive/,
+  );
+  rmSync(folder, { recursive: true });
+  await assert.rejects(
+    projects.resolve(local, async () => undefined),
+    /moved or was deleted/,
+  );
+  await assert.rejects(
+    projects.resolve({ kind: 'folder' }, async () => folder),
+    /moved or was deleted/,
+  );
 });
 
 test('a native folder selection or a clone can be reopened with its project data after restart', async (ctx) => {

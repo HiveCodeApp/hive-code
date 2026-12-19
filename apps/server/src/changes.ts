@@ -117,7 +117,66 @@ function redactPatch(patch: string) {
   return shown.join('\n');
 }
 
-export async function changes(cwd: string, file?: string, revision?: string) {
+// Compare immutable object IDs. Never refresh a remote as a side effect of opening a chat.
+async function delivery(cwd: string, revision: string | undefined, paths: Set<string>) {
+  const resolve = async (ref: string) =>
+    (await git(cwd, ['rev-parse', '--verify', '--quiet', ref + '^{commit}'])).trim();
+  const head = await resolve('HEAD');
+  const dirty = !!(await git(cwd, [
+    'status',
+    '--porcelain=v1',
+    '-z',
+    '--untracked-files=normal',
+    '--ignore-submodules=all',
+  ]));
+  const commits = revision
+    ? Number(await git(cwd, ['rev-list', '--count', revision + '..' + head]))
+    : undefined;
+  const local = { head: head.slice(0, 9), dirty, commits };
+  const remote = (
+    await git(cwd, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).catch(() => '')
+  ).trim();
+  const targets = [
+    ...new Set([
+      remote,
+      'refs/remotes/origin/main',
+      'refs/remotes/origin/master',
+      'refs/heads/main',
+      'refs/heads/master',
+    ]),
+  ];
+  for (const ref of targets) {
+    if (!(ref.startsWith('refs/remotes/origin/') || ref.startsWith('refs/heads/')) || !safe(ref)) continue;
+    const tip = await resolve(ref).catch(() => undefined);
+    if (!tip) continue;
+    const fork = (await git(cwd, ['merge-base', head, tip]).catch(() => '')).trim();
+    if (!fork) break;
+    const [ahead, behind] = (await git(cwd, ['rev-list', '--left-right', '--count', head + '...' + tip]))
+      .trim()
+      .split('\t')
+      .map(Number);
+    const updated =
+      behind && paths.size
+        ? await git(cwd, [
+            'diff',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--name-only',
+            '--no-renames',
+            '-z',
+            fork,
+            tip,
+            '--',
+          ]).catch(() => undefined)
+        : '';
+    const overlap =
+      updated === undefined ? undefined : updated.split('\0').filter((p) => paths.has(p)).length;
+    return { ...local, comparison: { target: ref.split('/').slice(2).join('/'), ahead, behind, overlap } };
+  }
+  return { ...local, comparison: undefined };
+}
+
+export async function changes(cwd: string, file?: string, revision?: string, summary = false) {
   // Git and Node may spell the same Windows folder differently (e.g. RUNNER~1).
   cwd = await realpath(cwd);
   const location = await git(cwd, ['rev-parse', '--is-inside-work-tree', '--show-prefix']);
@@ -160,6 +219,19 @@ export async function changes(cwd: string, file?: string, revision?: string) {
     0,
     150,
   );
+  if (!file && summary) {
+    const visible = new Set(paths);
+    let added = 0,
+      deleted = 0;
+    const rows = await git(cwd, [...flags, '--numstat', '--no-renames', '-z', ...base, '--']);
+    for (const row of rows.split('\0')) {
+      const match = /^(\d+)\t(\d+)\t(.+)$/.exec(row);
+      if (!match || !visible.has(match[3])) continue;
+      added += Number(match[1]);
+      deleted += Number(match[2]);
+    }
+    return { paths, added, deleted, delivery: await delivery(cwd, revision, visible).catch(() => undefined) };
+  }
   if (!file) return { paths };
   if (!paths.includes(file)) throw Error('Unavailable path');
   // A tracked path can also be replaced with a link, or with the exact

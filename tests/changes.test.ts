@@ -37,7 +37,53 @@ test('review tracked and new files without following symlinks or broad pathspecs
     link = false;
   }
   assert.deepEqual((await changes(cwd)).paths, ['[draft].md', ...(link ? ['link'] : []), 'new.txt']);
+  const stats = await changes(cwd, undefined, undefined, true);
+  assert.equal(stats.added, 1);
+  assert.equal(stats.deleted, 1);
   assert.match((await changes(cwd, '[draft].md')).patch!, /\+new/);
   assert.equal((await changes(cwd, 'new.txt')).patch, '+added');
   for (const path of ['link', '../new.txt', '*', '.env.test']) await assert.rejects(changes(cwd, path));
+});
+
+test('local delivery distinguishes competing commits and inclusion without fetching', async (ctx) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'hive-delivery-'));
+  ctx.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgSign=false',
+        ...args,
+      ],
+      { cwd },
+    )
+      .toString()
+      .trim();
+  git('init', '-q', '-b', 'main');
+  const commit = (text: string) => {
+    writeFileSync(join(cwd, 'sample.txt'), text);
+    git('add', 'sample.txt');
+    git('commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  };
+  const base = commit('base');
+  const newer = commit('newer');
+  git('update-ref', 'refs/remotes/origin/main', newer);
+  git('switch', '-qc', 'task', base);
+  const head = commit('task');
+  const read = async () => (await changes(cwd, undefined, base, true)).delivery;
+  const info = await read();
+  assert.equal(info?.commits, 1);
+  assert.equal(info?.dirty, false);
+  assert.deepEqual(info?.comparison, { target: 'origin/main', ahead: 1, behind: 1, overlap: 1 });
+  git('update-ref', 'refs/remotes/origin/main', head);
+  writeFileSync(join(cwd, 'sample.txt'), 'local edit');
+  const included = await read();
+  assert.equal(included?.dirty, true);
+  assert.equal(included?.comparison?.ahead, 0);
 });

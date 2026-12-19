@@ -392,6 +392,14 @@ nav h2[data-drop] .label,
   nav .label svg {
     transition: transform 180ms ease-out;
   }
+  /* Keep row snapshots inside the scrollport even when the window regains focus. */
+  nav[aria-label='Thread list'] {
+    view-transition-name: thread-scrollport;
+    view-transition-group: contain;
+  }
+  ::view-transition-group-children(thread-scrollport) {
+    overflow: clip;
+  }
   ::view-transition-group(.thread-heading),
   ::view-transition-group(.thread-move),
   ::view-transition-group(.thread-transfer) {
@@ -771,13 +779,55 @@ h1 {
 .bottom > * {
   pointer-events: auto;
 }
+/* A new chat gathers its heading and composer in the middle of the window. The first message
+   returns the composer to the foot of the conversation. */
+.conversation:has(> .log > .intro) > .log {
+  flex: 0 1 auto;
+  margin-top: auto;
+  padding-bottom: 0;
+}
+.conversation:has(> .log > .intro) > .bottom {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin-bottom: auto;
+}
+.conversation:has(> .log > .intro) .intro {
+  padding: 24px 0 26px;
+}
 .scroll-to-end {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--paper);
+  box-shadow: 0 2px 8px #0002;
   color: var(--accent-text);
   border: 1px solid var(--line);
   border-radius: 50%;
   padding: 0;
   width: 30px;
   height: 30px;
+}
+.scroll-to-end[hidden] {
+  display: none;
+  opacity: 0;
+  translate: 0 6px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scroll-to-end {
+    transition:
+      opacity 160ms ease-out,
+      translate 180ms ease-out,
+      display 180ms allow-discrete;
+  }
+  @starting-style {
+    .scroll-to-end:not([hidden]) {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
 }
 .storage-failure strong {
   display: block;
@@ -1175,7 +1225,7 @@ pre {
   min-width: 0;
   margin-left: calc(-1 * var(--tool-gap));
 }
-.tools .composer-project {
+.composer-project {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1204,18 +1254,80 @@ pre {
 .new-thread-options:not([hidden]) {
   display: flex;
 }
+/* Where and how a new chat runs sits under the composer, so the composer itself only holds what
+   shapes the message. */
 .new-thread-options {
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   height: 40px;
-  padding-top: 6px;
+  padding: 6px 6px 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .new-thread-options .dropdown {
   min-height: 30px;
   padding: 5px 8px;
   font-size: 12px;
   gap: 5px;
-  background: var(--paper);
+  background: none;
+}
+.thread-location {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+.new-thread-options .permission {
+  flex: none;
+}
+.thread-location .composer-project {
+  min-width: 34px;
+  min-height: 30px;
+  padding: 5px 8px;
+  color: inherit;
+}
+.new-thread-options .workspace-choice button {
+  height: 30px;
+  color: inherit;
+}
+.new-thread-options :is(.composer-project, .workspace-choice button, .schedule-choice):is(button):hover {
+  color: light-dark(#25251e, #e7e7ea);
+}
+.new-thread-options .schedule-choice {
+  flex: none;
+  margin-left: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  gap: 5px;
+  font-size: 12px;
+  color: inherit;
+}
+/* Keep a scheduled date readable even with a second computer and a long mode name.
+   Reserve the same two lines before scheduling so the controls stay in place. */
+@container composer (width < 560px) {
+  .new-thread-options:not([hidden]) {
+    display: grid;
+  }
+  .new-thread-options {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-auto-rows: minmax(26px, 1fr);
+    justify-items: start;
+    height: 72px;
+  }
+  .thread-location {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+  .thread-location .runs-on {
+    margin-left: auto;
+  }
+  .new-thread-options .permission {
+    max-width: 100%;
+  }
+}
+.new-thread-options :is(.schedule-choice, .workspace-choice button).lit {
+  background: light-dark(#fff1bf, #392f1e);
+  color: light-dark(#785414, #ffda87);
 }
 .mode-label {
   color: var(--muted);
@@ -1255,58 +1367,6 @@ pre {
       padding-top: 0;
       opacity: 0;
     }
-  }
-}
-.permission-slot {
-  min-width: 0;
-  flex: none;
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .permission-slot {
-    interpolate-size: allow-keywords;
-    width: auto;
-    overflow: clip;
-    overflow-clip-margin: 2px;
-    transition:
-      width 180ms ease-out,
-      margin-right 180ms ease-out,
-      opacity 160ms ease-out,
-      display 180ms allow-discrete;
-  }
-  .permission-slot[hidden] {
-    width: 0;
-    margin-right: calc(-1 * var(--tool-gap));
-    opacity: 0;
-  }
-  @starting-style {
-    .permission-slot {
-      width: 0;
-      margin-right: calc(-1 * var(--tool-gap));
-      opacity: 0;
-    }
-  }
-}
-.tools .permission {
-  min-height: 32px;
-  padding: 6px 9px;
-  font-size: 12px;
-  gap: 4px;
-}
-@container composer (width < 490px) {
-  @media (prefers-reduced-motion: no-preference) {
-    .tools .model-trigger {
-      transition: max-width 180ms ease-out;
-    }
-  }
-  .tools:has(.permission-slot:not([hidden])) .model-trigger {
-    max-width: max(70px, calc(100cqw - 242px));
-  }
-  .tools .permission {
-    padding-inline: 6px;
-  }
-  .tools .permission svg {
-    display: none;
   }
 }
 .end {
@@ -1763,4 +1823,56 @@ meter {
   .draft-return section {
     animation: mode-enter 180ms ease-out;
   }
+}
+.sidebar-resize {
+  display: none;
+}
+@media (width > 800px) {
+  aside.collapsed {
+    opacity: 0;
+  }
+  .sidebar-resize {
+    display: block;
+    flex: none;
+    width: 10px;
+    margin-inline: -5px;
+    z-index: 2;
+    touch-action: none;
+    cursor: col-resize;
+    user-select: none;
+    background: linear-gradient(var(--amber), var(--amber)) center / 2px 100% no-repeat;
+    opacity: 0;
+  }
+  .sidebar-resize:not([inert]):is(:hover, :active, :focus-visible) {
+    opacity: 1;
+  }
+}
+@media (width > 800px) and (prefers-reduced-motion: no-preference) {
+  aside {
+    transition:
+      margin-left 200ms ease,
+      opacity 160ms ease;
+  }
+  .sidebar-resize {
+    transition: opacity 140ms ease;
+  }
+}
+
+.message-field {
+  position: relative;
+}
+#next-prompt {
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  color: var(--muted);
+  font: var(--chat-size) / 1.55 var(--chat-font);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#next-prompt .runtime-copy > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }

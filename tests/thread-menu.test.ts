@@ -431,6 +431,17 @@ test('the service lists closed projects, moves clean threads and renames on requ
     [[clean, 'Better name', list.projects[1].id]],
   );
   assert.ok(!JSON.stringify(list).includes(root), 'paths stay out of the renderer');
+  const live = {
+    ...list.threads[0],
+    status: 'approval' as const,
+    waiting: true as const,
+    chatMode: 'review' as const,
+  };
+  assert.deepEqual(
+    projects.threads(here.cwd, [], [live]).threads,
+    [live],
+    'live status replaces the closed summary',
+  );
 
   // The edited thread keeps working, and the project it left lists its own threads again.
   await app.close();

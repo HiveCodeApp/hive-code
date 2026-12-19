@@ -98,7 +98,7 @@ export function Modal({
   onEscape,
 }: {
   title:
-    | 'Projects'
+    | 'Choose a project'
     | 'Create project'
     | 'Open project'
     | 'Private keys'
@@ -142,7 +142,7 @@ export function Modal({
     >
       <div className="tool-body">
         <div className="tool-title">
-          {['Projects', 'Create project', 'Open project'].includes(title) ? (
+          {['Choose a project', 'Create project', 'Open project'].includes(title) ? (
             <FolderOpen size={19} />
           ) : changes ? (
             <GitCompare size={19} />

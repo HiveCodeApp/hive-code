@@ -29,15 +29,28 @@
   max-height: 50px;
   overflow: hidden;
 }
+.projects .project-scratch[data-start='true'] {
+  margin: 0 0 12px;
+  font-weight: 550;
+}
+.projects .project-scratch[data-start='true'] svg:first-child {
+  color: var(--accent-text);
+}
 .projects .project-scratch[hidden] {
   max-height: 0;
   padding-block: 0;
-  margin-top: 0;
+  margin-block: 0;
   border-width: 0;
   opacity: 0;
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .projects .project-hint {
+    transition:
+      min-height 210ms ease,
+      margin 210ms ease,
+      opacity 160ms ease;
+  }
   .projects .project-results {
     interpolate-size: allow-keywords;
     transition:
@@ -136,9 +149,15 @@
 }
 .project-hint {
   display: block;
+  overflow-wrap: anywhere;
   line-height: 1.5;
   margin-top: 3px;
   min-height: 3em;
+}
+.projects .project-hint[data-blank='true'] {
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
 }
 .project-hint[role='alert'] {
   color: var(--danger, #c45747);

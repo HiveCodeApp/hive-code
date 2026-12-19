@@ -928,6 +928,7 @@ export function openLibrary(options: Options) {
       project: copy.project.id,
       title: lead.title,
       provider: lead.provider,
+      ...(lead.chatMode ? { chatMode: lead.chatMode } : lead.peer ? { chatMode: 'swarm' } : {}),
       status: lead.status,
       created: lead.created,
       activityAt: lead.activityAt ?? lead.updated,

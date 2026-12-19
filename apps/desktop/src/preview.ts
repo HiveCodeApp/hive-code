@@ -9,7 +9,7 @@ import { PreviewError, type Offer, type Patch } from './feed.ts';
 import { previewSigner, readManifest } from './manifest.ts';
 
 const repo = 'HiveCodeApp/hive-code-private';
-const page = 'https://github.com/' + repo + '/releases/latest';
+const page = 'https://github.com/' + repo + '/releases/tag/';
 const env = () => ({
   ...process.env,
   GH_PROMPT_DISABLED: '1',
@@ -38,7 +38,9 @@ const args = (path: string, accept: string) => [
   'github.com',
   '-H',
   'Accept: ' + accept,
-  'repos/' + repo + '/releases/' + path,
+  '-H',
+  'Cache-Control: no-cache',
+  'repos/' + repo + '/releases' + (path.startsWith('?') ? '' : '/') + path,
 ];
 const json = 'application/vnd.github+json';
 const file = 'application/octet-stream';
@@ -48,16 +50,35 @@ async function gh(path: string, accept: string): Promise<string> {
     windowsHide: true,
     timeout: 20000,
     env: env(),
-    maxBuffer: 256 * 1024,
+    maxBuffer: path.startsWith('?') ? 1024 * 1024 : 256 * 1024,
   });
   return stdout;
 }
 
-const releaseSchema = z.object({
+const published = z.object({
+  tag_name: z.string().regex(/^preview-\d+$/),
   draft: z.literal(false),
   prerelease: z.literal(false),
+});
+const releaseSchema = published.extend({
   assets: z.array(z.object({ id: z.number().int().positive(), name: z.string() })).max(20),
 });
+
+const reason = (error: unknown) => (error as { stderr?: string })?.stderr ?? '';
+const buildOf = (release: { tag_name: string }) => Number(release.tag_name.slice('preview-'.length));
+
+// The workflow keeps 20 previews. A missing or stale "latest" pointer can
+// still leave the newest published build accessible through the release list.
+async function publishedPreview(request: typeof gh) {
+  const list = z.array(z.unknown()).parse(JSON.parse(await request('?per_page=30', json)));
+  const [latest] = list
+    .flatMap((item) => {
+      return published.safeParse(item).success ? [releaseSchema.parse(item)] : [];
+    })
+    .sort((a, b) => buildOf(b) - buildOf(a));
+  if (!latest) throw new PreviewError('No published Hive preview found. Try checking again later.');
+  return latest;
+}
 
 export async function latestPreview(
   build: number,
@@ -65,8 +86,8 @@ export async function latestPreview(
   request = gh,
   key = previewSigner,
 ): Promise<Offer> {
-  try {
-    const { assets } = releaseSchema.parse(JSON.parse(await request('latest', json)));
+  async function offer(release: z.infer<typeof releaseSchema>): Promise<Offer> {
+    const { assets } = release;
     const asset = (name: string) => {
       const found = assets.filter((a) => a.name === name);
       if (found.length !== 1) throw Error('Unexpected release files');
@@ -76,15 +97,26 @@ export async function latestPreview(
       await request('assets/' + asset('update.json'), file),
       key,
     );
+    if (manifest.build !== buildOf(release)) throw Error('Preview tag and signed build disagree');
     if (manifest.build <= build) return null;
-    if (electron !== runtime) return { page };
+    if (electron !== runtime) return { page: page + release.tag_name };
     const id = asset('Hive-patch-win32-x64-' + runtime + '.zip');
     return { ...manifest, digest: patch, source: { preview: id } };
+  }
+  try {
+    try {
+      const latest = releaseSchema.parse(JSON.parse(await request('latest', json)));
+      if (buildOf(latest) > build) return await offer(latest);
+    } catch (error) {
+      if (!/HTTP 404/.test(reason(error))) throw error;
+    }
+    return await offer(await publishedPreview(request));
   } catch (error) {
-    const reason = (error as { stderr?: string }).stderr || '';
-    // This person has no access, or nothing is published there.
-    if (/HTTP 404/.test(reason)) return null;
-    if (/auth login|HTTP 401/.test(reason))
+    if (/HTTP 40[34]/.test(reason(error)))
+      throw new PreviewError(
+        'Cannot read the Hive preview. Check GitHub CLI access to ' + repo + ' and retry.',
+      );
+    if (/auth login|HTTP 401/.test(reason(error)))
       throw new PreviewError('Run gh auth login in PowerShell to get preview builds.');
     throw error;
   }

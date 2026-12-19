@@ -215,10 +215,55 @@ try {
           animation.playState === 'running',
       ),
   );
+  assert.equal(
+    await nav.evaluate((el) => {
+      const clip = getComputedStyle(
+        document.documentElement,
+        '::view-transition-group-children(thread-scrollport)',
+      );
+      return getComputedStyle(el).viewTransitionName === 'thread-scrollport' && clip.overflow === 'clip';
+    }),
+    true,
+  );
   await more.waitFor({ state: 'detached' });
   assert.equal(await settled.locator('.thread-row').count(), 15);
   await row(a).scrollIntoViewIfNeeded();
   assert.equal(await settled.evaluate((el) => el.scrollTop), 0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const divider = page.getByRole('separator', { name: 'Resize sidebar' });
+  const workspace = page.locator('main.workspace');
+  const left = () => workspace.evaluate((el) => el.getBoundingClientRect().left);
+  await divider.hover();
+  await page.mouse.down();
+  await page.mouse.move(50, 400);
+  assert.equal(await left(), 240);
+  await page.mouse.move(360, 400);
+  await page.mouse.up();
+  assert.equal(await left(), 360);
+  await divider.press('ArrowRight');
+  assert.equal(await left(), 370);
+  const toggle = page.locator('button[aria-controls="thread-sidebar"]');
+  await toggle.click();
+  assert.equal(await left(), 0);
+  assert.ok(await nav.evaluate((el) => el.closest('aside')?.inert));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole('button', { name: 'Threads', exact: true }).click();
+  await nav.waitFor();
+  await page.getByRole('button', { name: 'Close navigation' }).click({ position: { x: 340, y: 300 } });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Expand sidebar' }).waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const target of [370, 0]) {
+    await toggle.click();
+    await page.waitForFunction(() => {
+      const x = document.querySelector('main.workspace')!.getBoundingClientRect().left;
+      return x > 0 && x < 370;
+    });
+    await page.waitForFunction(
+      (end) => document.querySelector('main.workspace')!.getBoundingClientRect().left === end,
+      target,
+    );
+  }
   assert.deepEqual(errors, []);
   console.log('Thread drag checks passed');
 } finally {
