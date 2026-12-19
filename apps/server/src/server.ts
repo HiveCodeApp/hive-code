@@ -25,7 +25,7 @@ import type { Project } from './runtime.ts';
 import { lstatSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { contextSettings, projectOverview } from './project-context.ts';
 import { workspaceService } from './workspace-service.ts';
-import { recentRepositories } from '../../../packages/core/src/recent-projects.ts';
+import { recentRepositories, threadRepositories } from '../../../packages/core/src/recent-projects.ts';
 import { openPhones, phoneAccess, PhoneFault, type PhoneProject } from './phones.ts';
 import { privatePhoneFile } from './phone-trust.ts';
 import { sharedMemory, sections, type GlobalMemory } from '../../../packages/core/src/personal.ts';
@@ -1561,6 +1561,15 @@ export async function serve(
       }));
     },
     projectOpen: (db: string) => [...open.values()].some((w) => w.project.db === db),
+    // Only take Scratch offline for an import if a chat actually mentions
+    // this repository. The importer still checks the entire family on disk.
+    scratchMentions(repo: string) {
+      const key = repo.toLowerCase();
+      return (
+        open.get(scratchProject)?.engine.list.some((thread) => threadRepositories(thread).includes(key)) ??
+        false
+      );
+    },
     get storageFailureSignal() {
       return storageFailure.signal;
     },

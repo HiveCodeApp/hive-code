@@ -52,9 +52,13 @@ try {
       }
       return choices;
     },
+    onFolderReady:listener=>{window.folderReady=listener;return ()=>{delete window.folderReady}},
     openProject:async request => {
       window.lastRequest=request;
       window.opens=(window.opens||0)+1;
+        if(request.kind==='folder' && window.slowFolder) {
+          return new Promise(resolve=>{window.finishFolder=resolve});
+        }
       if(window.rejectOpen) {
         window.rejectOpen=false;
         throw Error('Desktop request failed');
@@ -205,12 +209,32 @@ try {
   await dialog.getByText('team/Orbit').click();
   await dialog.getByRole('alert').waitFor();
   assert.deepEqual(await request(), { kind: 'repository', repo: 'team/Orbit' });
+  await field.fill('https://github.com/team/Other/tree/main');
+  await dialog.getByText(/select Code then HTTPS/).waitFor();
+  const clone = dialog.locator('button[aria-label="Clone & open"]');
+  assert.ok(await clone.isDisabled());
   await field.fill('https://github.com/team/Other.git');
+  await dialog.getByText(/Sign in to GitHub if prompted/).waitFor();
+  assert.ok(await clone.isEnabled());
+  const expanded = await clone.evaluate(async (button) => {
+    const row = button.closest('.project-match')!;
+    const animation = row
+      .getAnimations()
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows');
+    if (!animation) return false;
+    animation.pause();
+    animation.currentTime = 65;
+    const height = row.clientHeight;
+    animation.play();
+    await animation.finished;
+    return height > 0 && height < row.clientHeight;
+  });
+  assert.ok(expanded, 'The clone action expands smoothly');
   await field.press('Enter');
   await dialog.getByRole('alert').waitFor();
   assert.deepEqual(await request(), { kind: 'repository', repo: 'team/Other' });
   await field.fill('https://example.org/org/repo');
-  assert.equal(await dialog.locator('button[aria-label="Save & open"]').isDisabled(), true);
+  assert.ok(await clone.isDisabled());
   await field.fill('');
   await button('team/Studio').click();
   assert.deepEqual(await request(), { kind: 'saved', id: 'p1' });
@@ -220,8 +244,16 @@ try {
   await field.fill('New Folder');
   await dialog.getByText('Create folder “New Folder”').click();
   assert.deepEqual(await request(), { kind: 'create', name: 'New Folder' });
-  await button('File Explorer').click();
+  await page.evaluate('window.slowFolder=true');
+  await button('Open folder').click();
   assert.deepEqual(await request(), { kind: 'folder' });
+  await dialog.getByText(/Checking folder access/).waitFor();
+  await page.evaluate("window.folderReady('Atlas')");
+  await dialog.getByText(/Atlas.*Opening your workspace/).waitFor();
+  assert.ok(await button('Open folder').isDisabled());
+  await page.evaluate("window.finishFolder('That folder moved or was deleted.')");
+  await dialog.getByText(/That folder moved/).waitFor();
+  assert.ok(await button('Open folder').isEnabled());
   await button('Return to scratch').click();
   assert.deepEqual(await request(), { kind: 'scratch' });
   await page.keyboard.press('Escape');

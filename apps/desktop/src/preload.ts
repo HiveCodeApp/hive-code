@@ -149,6 +149,13 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   searchFolders: (query) => ipcRenderer.invoke('hive:search-folders', query),
   suggestProject: (query, account) => ipcRenderer.invoke('hive:suggest-project', query, account),
   cancelSuggestion: () => ipcRenderer.send('hive:cancel-suggestion'),
+  onFolderReady: (listener) => {
+    const ready = (_event: Electron.IpcRendererEvent, name: string) => listener(name);
+    ipcRenderer.on('hive:folder-ready', ready);
+    return () => {
+      ipcRenderer.removeListener('hive:folder-ready', ready);
+    };
+  },
   openProject: (request, moveChat) => ipcRenderer.invoke('hive:open-project', request, moveChat),
   projectThreads: () => ipcRenderer.invoke('hive:project-threads'),
   moveThread: (thread, project) => ipcRenderer.invoke('hive:move-thread', thread, project),

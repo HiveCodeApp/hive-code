@@ -20,7 +20,12 @@ export class ProjectSearch {
     private state: string,
     private roots: string[],
   ) {}
+  private generation = 0;
+  refresh() {
+    this.cache = undefined;
+  }
   private async scan() {
+    const generation = ++this.generation;
     const found: LocalFolder[] = [];
     const state = await realpath(this.state).catch(() => this.state);
     const queue = this.roots.map((path) => ({ path, root: path, depth: 0 }));
@@ -58,7 +63,7 @@ export class ProjectSearch {
         /* Missing or inaccessible library. */
       }
     }
-    this.folders = next;
+    if (this.generation === generation) this.folders = next;
     return found;
   }
   async search(query: string) {

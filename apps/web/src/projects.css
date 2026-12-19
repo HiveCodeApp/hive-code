@@ -149,6 +149,7 @@
 }
 .project-hint {
   display: block;
+  overflow-wrap: anywhere;
   line-height: 1.5;
   margin-top: 3px;
   min-height: 3em;

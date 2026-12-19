@@ -1,6 +1,7 @@
 import { ProjectSearch } from './project-search.ts';
 import { moveProjectChats } from '../../../packages/core/src/move-project-chats.ts';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { opendir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
@@ -110,12 +111,50 @@ export class Projects {
   remember(project: Project) {
     return this.saved.remember(project);
   }
-  async resolve(request: ProjectRequest, pick: Pick) {
-    if (request.kind === 'local') {
-      const path = await this.search.resolve(request.id);
-      if (!path) throw new ProjectError('Folder unavailable. Search again or open it in the folder picker.');
-      return this.home.project(path);
+  private async localFolder(path: string | undefined, id?: string) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      const folder = path ?? (await this.search.resolve(id!));
+      if (!folder)
+        throw new ProjectError('Folder unavailable. Search again or open it in the folder picker.');
+      // Check actual directory access without walking the checkout or requiring Git.
+      const dir = await opendir(folder);
+      await dir.close();
+      return folder;
+    };
+    try {
+      const folder = await Promise.race([
+        check(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new ProjectError(
+                  'The folder took too long to respond. Make sure it is available offline, then try again.',
+                ),
+              ),
+            10000,
+          );
+        }),
+      ]);
+      return this.home.project(folder);
+    } catch (error) {
+      if (error instanceof ProjectError) throw error;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        throw new ProjectError('That folder moved or was deleted. Choose its new location.');
+      if ((error as NodeJS.ErrnoException).code)
+        throw new ProjectError(
+          'Hive couldn’t read the folder. Check its permissions and make sure its files are available offline.',
+        );
+      throw new ProjectError(
+        'Choose the project folder itself, outside Hive storage and below your home folder or drive.',
+      );
+    } finally {
+      clearTimeout(timer);
     }
+  }
+  async resolve(request: ProjectRequest, pick: Pick) {
+    if (request.kind === 'local') return this.localFolder(undefined, request.id);
     if (request.kind === 'create') {
       if (!folderName(request.name)) throw new ProjectError('Choose a simple folder name.');
       const parent = await pick(undefined, request.name);
@@ -134,7 +173,7 @@ export class Projects {
     if (request.kind === 'scratch') return this.home.project();
     if (request.kind === 'folder') {
       const selected = await pick();
-      return selected ? this.home.project(selected) : undefined;
+      return selected ? this.localFolder(selected) : undefined;
     }
     const repo = request.kind === 'repository' && githubRepository(request.repo);
     const saved = this.entries().find((entry) =>
@@ -153,14 +192,18 @@ export class Projects {
     checkProject(target, this.home.root, homedir());
     try {
       mkdirSync(target);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw new ProjectError(
+          'A folder named “' +
+            basename(target) +
+            '” already exists. Open the existing folder with the folder button above or choose a different location.',
+        );
       throw new ProjectError(
-        'Choose a writable folder without an existing ' +
-          basename(target) +
-          ' subfolder, or open the existing folder directly.',
+        'Hive couldn’t create the project folder. Choose a location where you can save files, such as Documents.',
       );
     }
-    await clone(repo, target);
+    await clone(repo, target, { desktopSignIn: true });
     return this.home.project(target);
   }
 }
