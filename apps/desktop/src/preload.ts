@@ -1,4 +1,7 @@
 import { arcadeMouse } from './arcade-mouse-preload.ts';
+import { chatLink } from '../../../packages/contracts/src/chat-link.ts';
+import { linkMenu } from './link-menu.ts';
+import { linkShortcut, type LinkTarget } from './terminal-link.ts';
 import type { DesktopBridge, UpdateAction } from '../../../packages/contracts/src/updates.ts';
 import type { Computers } from '../../../packages/contracts/src/computers.ts';
 import { captionHeight, captionWidth } from './caption.ts';
@@ -6,13 +9,27 @@ import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'ele
 
 // Only forward a real click, keyboard activation or middle click. Keep the
 // renderer without a general-purpose browser launcher and deny all popups.
+let showLinks: ReturnType<typeof linkMenu> | undefined;
 function openChatLink(event: MouseEvent) {
   if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof Element)) return;
   if (event.button !== (event.type === 'auxclick' ? 1 : 0)) return;
   const link = event.target.closest('a.chat-link[href]');
   if (!link) return;
   event.preventDefault();
-  ipcRenderer.send('hive:chat-link', link.getAttribute('href'));
+  const url = chatLink(link.getAttribute('href'));
+  if (!url) return;
+  const open = (target: LinkTarget) => ipcRenderer.send('hive:chat-link', url, target);
+  if (!windows || event.button === 1 || !link.closest('.workspace')) return open('external');
+  const target = linkShortcut(event);
+  if (target) return open(target);
+  const bounds = link.getBoundingClientRect();
+  showLinks ??= linkMenu();
+  showLinks(
+    url,
+    event.detail ? event.clientX : bounds.left,
+    event.detail ? event.clientY : bounds.bottom,
+    open,
+  );
 }
 document.addEventListener('click', openChatLink);
 document.addEventListener('auxclick', openChatLink);
@@ -40,11 +57,29 @@ if (process.platform === 'win32') {
 ipcRenderer.on('hive:backgrounding', () => window.dispatchEvent(new Event('hive-backgrounding')));
 const windows = process.platform === 'win32' && process.arch === 'x64';
 if (windows) {
+  function navigate(event: KeyboardEvent | MouseEvent) {
+    if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    if (event instanceof KeyboardEvent) {
+      if (
+        event.key !== 'Enter' ||
+        event.repeat ||
+        event.isComposing ||
+        !(event.target instanceof HTMLInputElement)
+      )
+        return;
+    } else if (!(event.target instanceof HTMLButtonElement)) return;
+    if (!event.target.closest('#website-panel:not([inert])')) return;
+    const url = chatLink(event.target.dataset.browserUrl);
+    if (url) ipcRenderer.send('hive:chat-link', url, 'hive');
+  }
+  document.addEventListener('keydown', navigate);
+  document.addEventListener('click', navigate);
   ipcRenderer.on('hive:terminal-layout', (_event, { height, side, busy, visible }) => {
     const root = document.documentElement;
     if (!root) return;
     root.style.setProperty('--terminal-height', height + 'px');
     root.style.setProperty('--terminal-side', side + 'px');
+    root.toggleAttribute('data-browser-visible', side > 0);
     root.toggleAttribute('data-terminal-visible', visible);
     root.toggleAttribute('data-terminal-running', busy);
     window.dispatchEvent(new Event('hive-terminal'));
@@ -99,6 +134,7 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   ...(windows
     ? {
         terminal: () => ipcRenderer.send('hive:terminal'),
+        closeBrowser: () => ipcRenderer.send('hive:close-browser'),
         terminalShortcut: (keys: string[]) => ipcRenderer.send('hive:terminal-shortcut', keys),
         background: (next?: import('../../../packages/contracts/src/updates.ts').DesktopSettings) =>
           ipcRenderer.invoke('hive:background', next),
@@ -113,7 +149,14 @@ contextBridge.exposeInMainWorld('hiveDesktop', {
   searchFolders: (query) => ipcRenderer.invoke('hive:search-folders', query),
   suggestProject: (query, account) => ipcRenderer.invoke('hive:suggest-project', query, account),
   cancelSuggestion: () => ipcRenderer.send('hive:cancel-suggestion'),
-  openProject: (request) => ipcRenderer.invoke('hive:open-project', request),
+  onFolderReady: (listener) => {
+    const ready = (_event: Electron.IpcRendererEvent, name: string) => listener(name);
+    ipcRenderer.on('hive:folder-ready', ready);
+    return () => {
+      ipcRenderer.removeListener('hive:folder-ready', ready);
+    };
+  },
+  openProject: (request, moveChat) => ipcRenderer.invoke('hive:open-project', request, moveChat),
   projectThreads: () => ipcRenderer.invoke('hive:project-threads'),
   moveThread: (thread, project) => ipcRenderer.invoke('hive:move-thread', thread, project),
   onOpenProject: (listener) => {

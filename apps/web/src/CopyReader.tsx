@@ -1,5 +1,5 @@
 import { useEffect, useState, ViewTransition, startTransition, type ReactNode } from 'react';
-import { Menu, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Thread } from '../../../packages/contracts/src/index';
 import type { ThreadCopy } from '../../../packages/contracts/src/library';
 import type { ProjectThread } from '../../../packages/contracts/src/projects';
@@ -19,7 +19,7 @@ export function CopyReader({
 }: {
   row: ProjectThread;
   name: string;
-  menu: () => void;
+  menu: ReactNode;
   close: () => void;
   theme: ReactNode;
   notice: ReactNode;
@@ -66,9 +66,7 @@ export function CopyReader({
   return (
     <>
       <header className="copy-header">
-        <button className="mobile icon" onClick={menu} aria-label="Threads">
-          <Menu size={19} />
-        </button>
+        {menu}
         <b>{row.copy!.projectName}</b>
         <span>{row.title}</span>
         {theme}

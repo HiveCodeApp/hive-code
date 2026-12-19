@@ -44,7 +44,7 @@ export function pageCover(options: {
     view.setBounds({ x: 0, y: 0, width, height });
   };
 
-  async function show() {
+  async function show(signal: AbortSignal) {
     if (view || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return;
     if (!allowed(options.active().getURL())) return;
     const capture = options
@@ -61,6 +61,15 @@ export function pageCover(options: {
       },
     });
     const wc = next.webContents;
+    // A capture or decode can stall when the window is occluded. Never
+    // attach a late still over a project that has already opened.
+    signal.addEventListener(
+      'abort',
+      () => {
+        if (view !== next && !wc.isDestroyed()) wc.close();
+      },
+      { once: true },
+    );
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (event) => event.preventDefault());
     next.setBackgroundColor('#00000000');
@@ -69,12 +78,14 @@ export function pageCover(options: {
         capture.then((still) => still && !still.isEmpty() && still.toJPEG(92).toString('base64')),
         wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(coverPage)),
       ]);
+      if (signal.aborted) return;
       if (!jpeg || win.isDestroyed() || !depth) return wc.close();
       await wc.executeJavaScript(`window.showStill('${jpeg}')`);
     } catch {
-      wc.close();
+      if (!wc.isDestroyed()) wc.close();
       return;
     }
+    if (signal.aborted) return;
     if (win.isDestroyed() || !depth) return wc.close();
     view = next;
     win.contentView.addChildView(next);
@@ -106,9 +117,13 @@ export function pageCover(options: {
     revision++;
     depth++;
     try {
-      preparing ??= show().finally(() => {
-        preparing = undefined;
-      });
+      if (!preparing) {
+        const capture = new AbortController();
+        preparing = bounded(show(capture.signal), 900).finally(() => {
+          capture.abort();
+          preparing = undefined;
+        });
+      }
       await preparing;
       return await change();
     } finally {

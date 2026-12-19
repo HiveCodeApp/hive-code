@@ -1,3 +1,5 @@
+import { Stages, recapPrompt } from './Stages';
+import { ThreadPanel, PanelToggle, WebsitePanel } from './ThreadPanel';
 import { PermissionPicker } from './PermissionPicker';
 import { KeyRequests } from './Secrets';
 import { looksLikeSecret } from '../../../packages/contracts/src/secrets';
@@ -18,6 +20,7 @@ import { CopyReader } from './CopyReader';
 import { projectDesktop, apiPath, visitProject, tabProject } from './api';
 import { alignTeam } from './teamAccounts';
 import { accountLabel } from './accountLabel';
+import { nextPrompt } from './nextPrompt';
 import { DraftTextarea } from './DraftField';
 import { Mark } from './Mark';
 import { watchSnapshots } from './snapshotStream';
@@ -46,6 +49,7 @@ import type { ComputeChoice } from '../../../packages/contracts/src/compute.ts';
 import { ThreadMenu, useThreadMenu } from './ThreadMenu';
 import { readPreference, savePreference } from './browserPreference';
 import { useSidebarProjects } from './sidebarProjects';
+import { Sidebar, useSidebarLayout } from './Sidebar';
 import { Dropdown } from './Dropdown';
 import { scratchProject, type ProjectThread } from '../../../packages/contracts/src/projects.ts';
 import { RenameThread, ThreadTitle } from './ThreadTitle';
@@ -117,9 +121,9 @@ import {
   GitBranch,
   GitFork,
   Hourglass,
-  Menu,
   Mic,
   Monitor,
+  PanelRight,
   Ellipsis,
   LoaderCircle,
   Moon,
@@ -297,7 +301,12 @@ const HistoryRow = memo(function HistoryRow({
         <small>{time(m.at)}</small>
         {speak && <ReadAloud id={thread + ':' + m.id} text={m.text} disabled={dictating} />}
       </div>
-      {m.attachments?.length ? (
+      {m.role === 'user' && m.text === recapPrompt ? (
+        <details className="recap-request">
+          <summary>Summarize thread and check merge status</summary>
+          <p>{m.text}</p>
+        </details>
+      ) : m.attachments?.length ? (
         <AttachedText text={m.text} files={m.attachments} />
       ) : (
         <ChatMarkdown thread={thread} text={m.text} streaming={streaming} />
@@ -339,10 +348,31 @@ function ChatWorkspace({ children, reader }: { children: ReactNode; reader?: Rea
     </ViewTransition>
   );
 }
+function ChatSplit({
+  children,
+  preview,
+  viewing,
+  busy,
+}: {
+  children: ReactNode;
+  preview: ReactNode;
+  viewing: boolean;
+  busy: boolean;
+}) {
+  return (
+    <div className="chat-split">
+      <div className={viewing ? 'conversation viewing-agent' : 'conversation'} aria-busy={busy}>
+        {children}
+      </div>
+      {preview}
+    </div>
+  );
+}
 function Intro({
   choose,
   suggestionsDisabled,
   demo,
+  scratch,
   project,
   switchProject,
   dictating,
@@ -350,6 +380,7 @@ function Intro({
   choose: (s: string) => void;
   suggestionsDisabled: boolean;
   demo: boolean;
+  scratch: boolean;
   project: string;
   switchProject?: () => void;
   dictating: boolean;
@@ -360,19 +391,29 @@ function Intro({
         [Clock3, 'Simulate a limit', '/quota'],
         [Zap, 'See a streamed reply', 'Hello Hive'],
       ] as const)
-    : ([
-        [
-          Search,
-          'Explore code',
-          'Explain the structure of this project and where to start. Do not edit anything.',
-        ],
-        [
-          GitBranch,
-          'Review changes',
-          'Review current changes for correctness and testing gaps. Do not make edits.',
-        ],
-        [FileCode2, 'Plan a feature', 'Help me make a plan for '],
-      ] as const);
+    : scratch
+      ? ([
+          [Search, 'Explain a topic', 'Help me understand '],
+          [Zap, 'Brainstorm ideas', 'Brainstorm ideas for '],
+          [
+            FileCode2,
+            'Plan a project',
+            'Help me plan a new project. Ask questions first and wait before creating files. My idea is ',
+          ],
+        ] as const)
+      : ([
+          [
+            Search,
+            'Explore code',
+            'Explain the structure of this project and where to start. Do not edit anything.',
+          ],
+          [
+            GitBranch,
+            'Review changes',
+            'Review current changes for correctness and testing gaps. Do not make edits.',
+          ],
+          [FileCode2, 'Plan a feature', 'Help me make a plan for '],
+        ] as const);
   return (
     <section className="intro">
       <div className="flight">
@@ -389,22 +430,26 @@ function Intro({
         </svg>
         <Mark hero />
       </div>
-      <h1 aria-label={`What are we building in ${project}?`}>
-        What are we building in{' '}
-        {switchProject ? (
-          <button
-            disabled={dictating}
-            data-tip={dictating ? 'Finish dictation before switching projects' : 'Switch project'}
-            aria-haspopup="dialog"
-            onClick={switchProject}
-          >
-            {project}
-          </button>
-        ) : (
-          <span>{project}</span>
-        )}
-        ?
-      </h1>
+      {scratch ? (
+        <h1>What would you like to ask or plan?</h1>
+      ) : (
+        <h1 aria-label={`What are we building in ${project}?`}>
+          What are we building in{' '}
+          {switchProject ? (
+            <button
+              disabled={dictating}
+              data-tip={dictating ? 'Finish dictation before switching projects' : 'Switch project'}
+              aria-haspopup="dialog"
+              onClick={switchProject}
+            >
+              {project}
+            </button>
+          ) : (
+            <span>{project}</span>
+          )}
+          ?
+        </h1>
+      )}
       <div className="suggestions">
         {ideas.map(([Icon, label, value]) => (
           <button key={label} disabled={suggestionsDisabled} onClick={() => choose(value)}>
@@ -530,6 +575,7 @@ function DraftNotice({ reason, done, team }: { reason?: DraftReview; done: () =>
 function App() {
   const shortcuts = useShortcuts();
   const searchField = useRef<HTMLInputElement>(null);
+  const { menu, showMenu, collapsed, toggle: sidebarToggle, reveal } = useSidebarLayout();
   // A model list that loads can give an alias its version: draw every model name again.
   const modelRevision = useSyncExternalStore(subscribeModelNames, modelNamesVersion);
   const [keepHere, setKeepHere] = useState(false);
@@ -591,8 +637,17 @@ function App() {
   const [defaultModel, setDefaultModel] = useState(readDefaultModel),
     [override, setOverride] = useState<DraftModel>(),
     [drafts, setDrafts] = useState<Record<string, string>>({}),
-    [menu, showMenu] = useState(false),
     [details, showDetails] = useState('');
+  const [panelThread, setPanelThread] = useState('');
+  const panel = panelThread === selected;
+  const [previewThread, setPreviewThread] = useState('');
+  const browserOpen = useSyncExternalStore(subscribeTerminal, () =>
+    root.hasAttribute('data-browser-visible'),
+  );
+  const previewOpen = !!selected && previewThread === selected && !browserOpen;
+  useEffect(() => {
+    if (browserOpen) setPreviewThread('');
+  }, [browserOpen]);
   const [changes, review] = useState(false);
   const [build, setBuild] = useState<number>();
   const [reviewSlot, setReviewSlot] = useState<string>();
@@ -636,7 +691,7 @@ function App() {
   /** A row whose chat is opening on another computer. */
   const [opening, setOpening] = useState<string>();
   const sidebar = useSidebarProjects((!!state && !locked) || missingProject);
-  const canSwitch = !!projectDesktop || !!sidebar.host;
+  const canSwitch = !!projectDesktop?.projects || !!sidebar.host;
   const context = useThreadMenu();
   const [renaming, renameRow] = useState<string>();
   const [writing, setWriting] = useState<string[]>([]);
@@ -978,6 +1033,13 @@ function App() {
     () => groupToolActivity(t?.messages ?? [], t?.active?.id),
     [t?.messages, t?.active?.id],
   );
+  const stages = useMemo(
+    () =>
+      timeline.filter(
+        (item): item is Thread['messages'][number] => !('events' in item) && item.role === 'user',
+      ),
+    [timeline],
+  );
   const groupedTimeline = useMemo(() => groupAgentSpawns(timeline), [timeline]);
   // A create receipt can arrive before the snapshot. Never treat a selected
   // thread that hasn't loaded (or an old bookmark) as a new draft.
@@ -1267,14 +1329,16 @@ function App() {
     void openComputer(placed.computer, placed.project, placed.thread).catch(explain);
   }, [placed, computers, dirty, online, editorThread, copyRow]);
   const pickerReady = workspaceReady && canSwitch && !dictating;
+  const toggleDetails = () => setPanelThread(panel ? '' : selected);
   useShortcutActions(shortcuts, {
+    ...(workspaceReady && t && !copyRow && { details: toggleDetails }),
     ...(window.hiveDesktop?.terminal && { terminal: () => window.hiveDesktop?.terminal?.() }),
     ...(pickerReady && { openProject: () => showProjects('open') }),
     ...(workspaceReady && {
       newThread: () => newThread(),
       settings: () => showSettings(true),
       search: () => {
-        if (matchMedia('(max-width: 800px)').matches) showMenu(true);
+        reveal();
         requestAnimationFrame(() => searchField.current?.select());
       },
     }),
@@ -1299,15 +1363,46 @@ function App() {
       }),
     [pickerReady, showProjects],
   );
-  const voiceTarget = dictating && destination !== selected && (
+  const dictatingHere = dictating && destination === selected;
+  const [dismissedPrompt, dismissPrompt] = useState<string>();
+  const promptHint =
+    t?.status === 'idle' &&
+    !t.queue.length &&
+    !pending &&
+    !dictatingHere &&
+    editorThread === t.id &&
+    !editorDraft &&
+    !attachments.files.length &&
+    last?.role === 'assistant' &&
+    dismissedPrompt !== last.id
+      ? nextPrompt(last.text)
+      : undefined;
+  const detached = dictating && !dictatingHere;
+  const voiceTarget = detached && (
     <div className="voice-target" role="status">
-      Dictating to {state?.threads.find((thread) => thread.id === destination)?.title ?? 'New thread'}
+      <span>
+        Dictating to{' '}
+        {state?.threads.find((thread) => thread.id === destination)?.title ??
+          (destination ? 'Original thread' : 'New thread')}
+      </span>
+      {!showAccounts && (!destination || state?.threads.some((thread) => thread.id === destination)) && (
+        <button type="button" onClick={() => navigate(destination)}>
+          Return
+        </button>
+      )}
     </div>
+  );
+  const recorder = dictating ? (
+    <ViewTransition name="thread-dictation" default="thread-move">
+      {controls}
+    </ViewTransition>
+  ) : (
+    controls
   );
   const floatingVoice = dictating && (
     <div className="voice-overlay">
       {voiceTarget}
-      {controls}
+      {recorder}
     </div>
   );
   const viewCopy = (row?: ProjectThread) => {
@@ -1330,7 +1425,7 @@ function App() {
     editThread(id);
     if (
       !switchingComputer &&
-      !!id !== !!selected &&
+      (!!id !== !!selected || (dictating && id !== selected)) &&
       matchMedia('(prefers-reduced-motion: no-preference)').matches
     ) {
       startTransition(() => {
@@ -1728,6 +1823,14 @@ function App() {
   if (!state) return loading;
   const accounts = state.accounts.filter((a) => a.connected && !a.mismatch && !a.unconfirmed);
   const newThread = () => {
+    // Keep the recorder on this project while opening a separate draft.
+    if (canSwitch && !dictating) {
+      if (pickerReady) showProjects('projects');
+      return;
+    }
+    startHere();
+  };
+  const startHere = () => {
     // Returning to an unsent draft should preserve its account, manual model,
     // and an explicit choice to ignore model suggestions.
     if (
@@ -1767,7 +1870,7 @@ function App() {
             });
             setDrafts((d) => ({ ...d, '': d[selected], [selected]: '' }));
             setKeepHere(true);
-            newThread();
+            startHere();
           }}
         >
           Move unsent draft to new thread
@@ -2090,7 +2193,7 @@ function App() {
     )
       return;
     if (needsAccount) return openAccounts();
-    if (dictating || !hasDraft || pending || savingPermission || !online) return;
+    if (dictatingHere || !hasDraft || pending || savingPermission || !online) return;
     if (showTeam) {
       if (reviewIssue) return fail(reviewIssue);
       if (
@@ -2455,7 +2558,9 @@ function App() {
                 />
               ) : x.pinned ? (
                 <Pin size={14} role="img" aria-label="Pinned" />
-              ) : remote ? null : x.parent ? (
+              ) : remote ? (
+                <ModeIcon mode={x.chatMode ?? 'normal'} />
+              ) : x.parent ? (
                 <CornerDownRight size={15} />
               ) : (
                 <ModeIcon
@@ -2465,7 +2570,11 @@ function App() {
               )}
               <span>{x.title}</span>
             </span>
-            {remote ? <RemoteStatus waiting={x.waiting} compact={compact} /> : <ThreadStatus thread={x} />}
+            {remote ? (
+              <RemoteStatus status={x.status} waiting={x.waiting} compact={compact} />
+            ) : (
+              <ThreadStatus thread={x} />
+            )}
             {(!remote || multiple) && !compact && (
               <span className="thread-footer">
                 <span className="thread-machine" data-tip={machine}>
@@ -2574,7 +2683,7 @@ function App() {
           computers={computers}
           refresh={sidebar.refresh}
           close={() => showProjects(undefined)}
-          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          startHere={projectsOpen === 'projects' ? startHere : undefined}
           confirmSwitch={confirmPageChange}
         />
       )}
@@ -2584,13 +2693,24 @@ function App() {
           computers={computers}
           accounts={accounts}
           selected={chosen?.id}
-          startHere={projectsOpen === 'projects' ? newThread : undefined}
+          startHere={projectsOpen === 'projects' ? startHere : undefined}
+          chat={
+            projectsOpen === 'open' && state.scratchWorkspace && t && !t.parent && !t.retired
+              ? {
+                  id: t.id,
+                  blocker:
+                    activeThread || t.schedule || t.queue.length
+                      ? 'Finish or stop pending work and schedules before moving this chat.'
+                      : moveBlocker(t.id),
+                }
+              : undefined
+          }
           confirmSwitch={confirmProject}
           close={() => showProjects(undefined)}
         />
       )}
       {menu && <button className="shade" aria-label="Close navigation" onClick={() => showMenu(false)} />}
-      <aside className={menu ? 'open' : ''} inert={state.checkingAccounts}>
+      <Sidebar menu={menu} collapsed={collapsed} inert={state.checkingAccounts}>
         <div className="brand">
           <Mark />
           Hive
@@ -2621,6 +2741,8 @@ function App() {
           )}
           <button
             aria-label="New thread"
+            aria-haspopup={canSwitch && !dictating ? 'dialog' : undefined}
+            disabled={canSwitch && !workspaceReady}
             aria-keyshortcuts={ariaShortcut(shortcuts.newThread)}
             data-tip={shortcutTip('New thread', shortcuts.newThread)}
             onClick={newThread}
@@ -2775,7 +2897,7 @@ function App() {
             <Settings size={17} />
           </button>
         </div>
-      </aside>
+      </Sidebar>
       <ChatWorkspace
         reader={
           copyRow && (
@@ -2819,7 +2941,7 @@ function App() {
                   </div>
                 )
               }
-              menu={() => showMenu(true)}
+              menu={sidebarToggle}
               close={() => viewCopy()}
               theme={theme}
               notice={
@@ -2850,9 +2972,7 @@ function App() {
         }
       >
         <header inert={state.checkingAccounts}>
-          <button className="mobile icon" onClick={() => showMenu(true)} aria-label="Threads">
-            <Menu size={19} />
-          </button>
+          {sidebarToggle}
           {canSwitch ? (
             <button
               className="project-picker"
@@ -2942,6 +3062,22 @@ function App() {
               </button>
             </ViewTransition>
           )}
+          {t && <PanelToggle open={panel} toggle={toggleDetails} />}
+          {(t || browserOpen) && (
+            <button
+              aria-label="Browser panel"
+              data-tip={browserOpen || previewOpen ? 'Close browser panel' : 'Open browser panel'}
+              aria-expanded={browserOpen || previewOpen}
+              aria-controls={browserOpen ? undefined : 'website-panel'}
+              onClick={() => {
+                if (browserOpen) return window.hiveDesktop?.closeBrowser?.();
+                if (!previewOpen) setPanelThread('');
+                setPreviewThread(previewOpen ? '' : selected);
+              }}
+            >
+              <PanelRight size={17} />
+            </button>
+          )}
           <TerminalButton />
           <Arcade
             ref={arcade}
@@ -2973,9 +3109,20 @@ function App() {
           />
           {theme}
         </header>
-        <div
-          className={focusedAgent ? 'conversation viewing-agent' : 'conversation'}
-          aria-busy={loadingHistory}
+        <ChatSplit
+          viewing={!!focusedAgent}
+          busy={!!loadingHistory}
+          preview={
+            t && (
+              <WebsitePanel
+                key={t.id}
+                open={previewOpen}
+                close={() => setPreviewThread('')}
+                disabled={pending || dictating || editorThread !== selected || !!t.retired || summarizing}
+                append={(note) => write([draft, note].filter(Boolean).join('\n\n'))}
+              />
+            )
+          }
         >
           <div className="chat-notices">
             <QueueStatus
@@ -3167,6 +3314,20 @@ function App() {
               </ChatNotice>
             </ChatAlerts>
           </div>
+          <ViewTransition default="thread-heading">
+            {t && stages.length > 0 && (
+              <Stages
+                key={t.id}
+                items={stages}
+                log={log}
+                release={() => {
+                  scrollingFrom.current = null;
+                  follow.current = false;
+                }}
+                details={() => setPanelThread(t.id)}
+              />
+            )}
+          </ViewTransition>
           <div
             className="log"
             data-queued={!!queued.length || undefined}
@@ -3192,6 +3353,7 @@ function App() {
             {!t ? (
               <Intro
                 demo={provider === 'demo'}
+                scratch={!!state.scratchWorkspace}
                 project={projectLabel}
                 switchProject={canSwitch ? () => showProjects('open') : undefined}
                 dictating={dictating}
@@ -3202,7 +3364,7 @@ function App() {
                   !!reviewRequired ||
                   !!attachments.files.length ||
                   pending ||
-                  dictating
+                  dictatingHere
                 }
                 choose={(v) => {
                   write(v);
@@ -3294,6 +3456,21 @@ function App() {
             />
           )}
           <div className="bottom" ref={measureDock} inert={state.checkingAccounts || loadingHistory}>
+            <button
+              className="scroll-to-end"
+              hidden={!showJump}
+              inert={!showJump}
+              data-tip="Scroll to end"
+              aria-label="Scroll to end"
+              onClick={() => {
+                follow.current = true;
+                if (log.current) followToEnd(log.current);
+                setShowJump(false);
+              }}
+            >
+              <ArrowDown size={16} />
+            </button>
+            <ViewTransition default="thread-move">{(detached || t?.retired) && floatingVoice}</ViewTransition>
             {t && (
               <KeyRequests
                 key={t.id}
@@ -3325,7 +3502,6 @@ function App() {
             )}
             {t?.retired ? (
               <div className="strip">
-                {floatingVoice}
                 Workspace retired · History only
                 <button onClick={newThread}>New thread</button>
                 {moveDraft}
@@ -3395,8 +3571,31 @@ function App() {
                         }}
                         rows={2}
                         placeholder={
-                          activeThread ? 'Send a follow-up…' : 'Describe a task, ask a question, or dictate…'
+                          promptHint
+                            ? ''
+                            : activeThread
+                              ? 'Send a follow-up…'
+                              : 'Describe a task, ask a question, or dictate…'
                         }
+                        aria-describedby={promptHint ? 'next-prompt' : undefined}
+                        onKeyDown={(e) => {
+                          if (
+                            !promptHint ||
+                            !last ||
+                            e.currentTarget.value ||
+                            e.defaultPrevented ||
+                            e.nativeEvent.isComposing ||
+                            e.shiftKey ||
+                            e.ctrlKey ||
+                            e.altKey ||
+                            e.metaKey
+                          )
+                            return;
+                          if (e.key !== 'Tab' && e.key !== ' ' && e.key !== 'Escape') return;
+                          e.preventDefault();
+                          dismissPrompt(last.id);
+                          if (e.key !== 'Escape') write(promptHint);
+                        }}
                         aria-label="Message"
                         aria-keyshortcuts={ariaShortcut(shortcuts.focus)}
                         maxLength={32000}
@@ -3404,8 +3603,10 @@ function App() {
                         onValue={write}
                       />
                     )}
+                    <span id="next-prompt">
+                      <RuntimeText text={promptHint ? 'Tab or Space · ' + promptHint : ''} />
+                    </span>
                   </div>
-                  {voiceTarget}
                   <div className="team-collapse subscription-choice" hidden={!drainOrder} inert={!drainOrder}>
                     <div className="context-conflict" role="status">
                       <RuntimeText
@@ -3455,17 +3656,7 @@ function App() {
                       />
                     )}
                     {summarizing && <span className="muted">Read-only summary</span>}
-                    <div className="permission-slot" hidden={!showPermission} inert={!showPermission}>
-                      <PermissionPicker
-                        label="Thread mode"
-                        value={threadPermission}
-                        change={changePermission}
-                        disabled={!online || savingPermission || pending}
-                        restricted={restricted}
-                        readOnly={restriction === 'read-only'}
-                      />
-                    </div>
-                    {!t?.parent && !dictating && hasDraft && (
+                    {!t?.parent && !dictatingHere && hasDraft && (
                       <TaskHardware
                         key={'hardware:' + selected}
                         state={state}
@@ -3638,20 +3829,6 @@ function App() {
                         </div>
                       </ViewTransition>
                     )}
-                    {showJump && (
-                      <button
-                        className="scroll-to-end"
-                        data-tip="Scroll to end"
-                        aria-label="Scroll to end"
-                        onClick={() => {
-                          follow.current = true;
-                          if (log.current) followToEnd(log.current);
-                          setShowJump(false);
-                        }}
-                      >
-                        <ArrowDown size={16} />
-                      </button>
-                    )}
                     {/* Where the message will run, beside the button that sends it. The slot takes the
                         row's spare room, so the name shortens before anything wraps. */}
                     <div className="composer-project-slot">
@@ -3678,7 +3855,7 @@ function App() {
                       )}
                     </div>
                     <div className="end">
-                      <ContextMeter thread={t} hidden={dictating} />
+                      <ContextMeter thread={t} hidden={dictatingHere} />
                       {t && activeThread && mode === 'persistent' && hasDraft && (
                         <button
                           aria-label="Stop goal"
@@ -3688,9 +3865,9 @@ function App() {
                           <Square size={14} />
                         </button>
                       )}
-                      {!dictating && <AttachButton insert={attachments.insert} />}
-                      {controls}
-                      {!dictating && (
+                      {!dictatingHere && <AttachButton insert={attachments.insert} />}
+                      {!detached && recorder}
+                      {!dictatingHere && (
                         <button
                           key={stopThread ? 'stop' : 'send'}
                           className="submit"
@@ -3754,8 +3931,50 @@ function App() {
               </ViewTransition>
             )}
           </div>
-        </div>
+        </ChatSplit>
+        {t && (
+          <ThreadPanel
+            key={t.id}
+            thread={t}
+            open={panel}
+            close={() => setPanelThread('')}
+            recap={() =>
+              void send({ kind: 'send', id: t.id, prompt: recapPrompt, mode: 'queue', compute: 'cpu' })
+            }
+            recapBlock={
+              voiceBlocked ||
+              needsAccount ||
+              contextConflict ||
+              dictating ||
+              t.parent ||
+              t.retired ||
+              mode !== 'normal' ||
+              t.waitFor ||
+              t.status === 'sleeping' ||
+              t.status === 'approval' ||
+              t.status === 'blocked' ||
+              t.status === 'waiting'
+                ? 'Available in a connected, ready Normal chat.'
+                : draft || attachments.files.length
+                  ? 'Finish your draft before requesting a recap.'
+                  : undefined
+            }
+            review={() => review(true)}
+          >
+            {showPermission && (
+              <PermissionPicker
+                label="Thread mode"
+                value={threadPermission}
+                change={changePermission}
+                disabled={!online || savingPermission || pending}
+                restricted={restricted}
+                readOnly={restriction === 'read-only'}
+              />
+            )}
+          </ThreadPanel>
+        )}
       </ChatWorkspace>
+      {copyRow && floatingVoice}
       {timeOpen && (!t || managing) && (
         <TimeDialog
           schedule={managing ? scheduleChoice(managing) : t ? undefined : schedule}

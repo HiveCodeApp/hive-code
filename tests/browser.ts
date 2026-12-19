@@ -599,7 +599,8 @@ try {
         return (
           log.bottom > composer.bottom &&
           message.bottom > composer.top &&
-          !!document.elementFromPoint(log.left + 3, composer.top + 10)?.closest('.log')
+          // The sidebar divider now owns the first five pixels of the desktop margin.
+          !!document.elementFromPoint(log.left + 7, composer.top + 10)?.closest('.log')
         );
       }),
       'Conversation scrolls behind the composer and its open margins remain interactive',
@@ -1071,6 +1072,7 @@ try {
   await owner.getByLabel('Close settings').click();
   await beforeStart.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: /Active fixture/ }).click();
+  await owner.getByRole('button', { name: 'Thread details', exact: true }).click();
   await permission.getByText('Supervised').waitFor();
   await owner.getByRole('button', { name: 'Settings', exact: true }).click();
   await threads.click();

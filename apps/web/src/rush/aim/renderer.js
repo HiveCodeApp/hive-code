@@ -1,4 +1,4 @@
-import { aimBounds, TAU, RAD, carbonGrid, clamp, lerp, rgb, color, view, dot } from './simulation.js';
+import { cameraFocal, aimBounds, TAU, carbonGrid, clamp, lerp, rgb, color, view, dot } from './simulation.js';
 // Skybox plates retain their independent resolutions. The front face can be a
 // full 4096² texture even when the less visible sides use a smaller budget.
 const vertexSource = `#version 300 es
@@ -409,12 +409,19 @@ export function createRenderer(surface, scope, face, pause) {
       this.unit = Math.min(this.w / 1630, this.h / 1080);
       this.ui = Math.max(this.unit, Math.min(this.w / 840, this.h / 540, ratio * 0.91));
     }
+    panel() {
+      const compact = this.w / this.ratio < 800;
+      const H = compact ? this.ui * 0.94 : this.ui;
+      return { compact, H, panelTop: (compact ? 10 : 23) * H };
+    }
     focal(c, free) {
-      const base = (this.w * 0.5) / Math.tan(c.fov * RAD * 0.5);
+      const base = cameraFocal(c, this.w, this.h);
       if (!free) return base;
       // Fixed-camera play needs to keep the complete spawn field within reach.
       const { x, y } = aimBounds(c);
-      return Math.min(base, (this.w * 4.8) / x, (this.h * 4.6) / y);
+      const { H, panelTop } = this.panel();
+      const inset = c.hud ? panelTop + 92 * H : 0;
+      return Math.min(base, (this.w * 4.8) / x, (this.h * 4.6) / y, ((this.h / 2 - inset) * 10) / y);
     }
     sprite(tint, skin, glow) {
       const key = tint * 8 + skin * 2 + Number(glow);
@@ -509,7 +516,7 @@ export function createRenderer(surface, scope, face, pause) {
         const p = project(a.x, a.y, a.z),
           inactive = m === 13 && i !== active;
         const tint = a.danger ? 0x263243 : inactive ? 0x718296 : c.color;
-        if (!inactive && !a.danger) {
+        if (c.indicators && !inactive && !a.danger) {
           const q = 1 - dot(v.front, a.x, a.y, a.z) / Math.hypot(a.x, a.y, a.z);
           if (q < nearest) {
             arrow = Math.atan2(-dot(v.up, a.x, a.y, a.z), dot(v.right, a.x, a.y, a.z));
@@ -624,10 +631,23 @@ export function createRenderer(surface, scope, face, pause) {
           ctx.globalAlpha = 1;
         }
 
-      const compact = w / this.ratio < 800,
-        H = compact ? U * 0.94 : U;
-      const panelTop = compact ? 10 * H : 23 * H;
+      const { compact, H, panelTop } = this.panel();
+      // A camera turn can put a sphere anywhere, even over the timer.
+      // Fade each panel independently over the last few pixels of clearance.
+      const opacity = (halfWidth, top, bottom) => {
+        let alpha = 1;
+        for (const { x, y, s, a } of targets) {
+          const dx = Math.abs(x - cx);
+          const gap = Math.max(dx - halfWidth, top - y, y - bottom);
+          const r = s * a.r;
+          const extent = (r * Math.hypot(k, dx, y - cy)) / Math.max(1, k - r);
+          alpha = Math.min(alpha, clamp((gap - extent - 3 * H) / (16 * H), 0, 1));
+        }
+        return alpha;
+      };
       if (c.hud) {
+        ctx.save();
+        ctx.globalAlpha = opacity(255 * H, panelTop, panelTop + 86 * H);
         const rem = Math.max(0, Math.ceil(c.secs - t));
         const clock = String(Math.floor(rem / 60)).padStart(2, '0') + ':' + String(rem % 60).padStart(2, '0');
         rect(cx - 255 * H, panelTop, 510 * H, 83 * H, PANEL);
@@ -652,6 +672,7 @@ export function createRenderer(surface, scope, face, pause) {
         }
         for (const x of [-1, 1]) rect(cx + x * 86 * H, panelTop + 19 * H, 1.1 * H, 44 * H, '#72869c99');
         if (m === 15 || g.combo >= 3 || c.adaptive) {
+          ctx.globalAlpha = opacity(106 * H, panelTop + 95 * H, panelTop + 131 * H);
           let s =
             m === 15
               ? g.lives + ' LIVES'
@@ -662,6 +683,7 @@ export function createRenderer(surface, scope, face, pause) {
           rect(cx - 106 * H, panelTop + 95 * H, 212 * H, 36 * H, PANEL);
           text(s, cx, panelTop + 113 * H, 22 * H, GOLD);
         }
+        ctx.restore();
       }
       if (c.goal && !opt.replay && !opt.countdown) {
         const sec = Math.floor(t),
@@ -743,9 +765,7 @@ export function createRenderer(surface, scope, face, pause) {
       }
     }
     pauseHit(x, y) {
-      const compact = this.w / this.ratio < 800,
-        H = compact ? this.ui * 0.94 : this.ui,
-        top = compact ? 10 * H : 23 * H;
+      const { H, panelTop: top } = this.panel();
       return x <= 156 * H && y <= top + 49 * H;
     }
     destroy() {

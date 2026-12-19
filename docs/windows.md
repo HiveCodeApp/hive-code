@@ -11,15 +11,22 @@ Quit Hive before running a newer setup file over an older one. Remove it under *
 
 **Without the installer:** download [Hive-Windows-x64.zip](https://github.com/HiveCodeApp/hive-code/releases/latest/download/Hive-Windows-x64.zip), extract all of it into a new folder you can write to and run **Hive.exe**. The smaller patch ZIP is for the updater only.
 
-The desktop app contains its own runtime. It needs no Node installation or access key. Choose **Open project** or press Ctrl+O. Use **Open folder** for an existing checkout, or paste a GitHub repository URL or `owner/repo` and choose **Save & open**. Select the parent folder for the new checkout. Hive uses Git over HTTPS and your local Git credentials. For a private repo, make sure Git can clone it without a prompt. Hive never overwrites an existing folder.
+The desktop app includes its own runtime. Press Ctrl+O to open the project picker. Already cloned the project? Choose **Open folder** and select the folder that contains your files, such as **Desktop → MyProject**. You can open it without GitHub sign-in. If the files are in OneDrive, make sure they are available offline.
+
+To download a project from GitHub for the first time, follow these steps.
+
+1. If Git isn't installed, install [Git for Windows](https://git-scm.com/download/win) with Git Credential Manager and restart Hive.
+2. On the repository page, choose **Code** then **HTTPS** and copy the link. Paste it into Hive and choose **Clone & open**.
+3. Choose a location such as Documents and select **Clone here**. Hive creates a folder named after the repository and never overwrites an existing folder.
+4. If Git asks you to sign in, use a GitHub account that can open the repository. For a private project, accept the owner's invitation first. Never paste a password or token into Hive.
 
 **Repos from recent chats** suggests GitHub repositories from up to 20 eligible chats in the current project over the last 30 days. Select a connected account to see its suggestions. Turning off **Settings → Project context → Use in new threads** disables suggestions. Selecting a suggestion asks where to clone it. Nothing is cloned while browsing.
 
-Beside **Find a thread**, the pencil starts a **New thread** and the folder opens **Projects**. Select a saved project to start a thread there. To save a new project, choose **Create project**, enter a folder name or GitHub URL, click **Create & open** and select the parent folder. Use **File Explorer** for a folder that already exists.
+Beside **Find a thread**, the pencil starts a **New thread** and the folder opens **Projects**. Select a saved project to start a thread there. To save a new project, choose **Create project**, enter a folder name, click **Create & open** and select the parent folder. Use **Open folder** for a folder that already exists.
 
 **New thread** opens a chat in the current project with the message box ready for typing. Other conversations keep their drafts. To work somewhere else, select the project name in the welcome question and choose another project or **Return to scratch**. Hive asks before switching if you have unsent drafts or work in progress.
 
-**Open project** searches local folder names as you type. It checks up to three levels of Desktop, Documents and common code folders in your home directory. It skips hidden folders, links, dependency folders and the contents of Git checkouts. Choose **File Explorer** on Windows to browse elsewhere. Type a new name and choose **Create folder** to start an empty project.
+**Open project** searches local folder names as you type. It checks up to three levels of Desktop, Documents and common code folders in your home directory. It skips hidden folders, links, dependency folders and the contents of Git checkouts. Choose **Open folder** on Windows to browse elsewhere. Type a new name and choose **Create folder** to start an empty project.
 
 **Ask agent** sends your search and a shortlist of names to the selected connected agent for a read-only recommendation. This can use subscription quota. The agent can suggest a match or name a new folder. Select the suggestion and choose a parent folder to create it. A new folder stays local and does not create a GitHub repo.
 

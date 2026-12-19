@@ -52,9 +52,13 @@ try {
       }
       return choices;
     },
+    onFolderReady:listener=>{window.folderReady=listener;return ()=>{delete window.folderReady}},
     openProject:async request => {
       window.lastRequest=request;
       window.opens=(window.opens||0)+1;
+        if(request.kind==='folder' && window.slowFolder) {
+          return new Promise(resolve=>{window.finishFolder=resolve});
+        }
       if(window.rejectOpen) {
         window.rejectOpen=false;
         throw Error('Desktop request failed');
@@ -71,7 +75,7 @@ try {
   await button('Try the local demo').waitFor();
   await page.evaluate('window.showPicker()');
   await button('Try the local demo').click();
-  const projects = page.getByRole('dialog', { name: 'Projects' });
+  const projects = page.getByRole('dialog', { name: 'Choose a project' });
   const creation = page.getByRole('dialog', { name: 'Create project' });
   const toolbar = page.locator('.thread-tools');
   const screenshot = async (name: string) => {
@@ -94,8 +98,22 @@ try {
   await screenshot('hive-compact-thread-tools.png');
   await page.evaluate('window.emptyProjects=true');
   await button('Projects').click();
+  const chat = button('Start a chat without a project');
+  await chat.waitFor();
+  const chatBox = await chat.boundingBox();
+  const searchBox = await projects.getByRole('textbox').boundingBox();
+  assert.ok(chatBox && searchBox && chatBox.y + chatBox.height <= searchBox.y);
   await projects.getByRole('button', { name: 'Create project' }).click();
   await creation.waitFor();
+  const opacity = await creation.locator('.project-scratch[data-start="true"]').evaluate((el) => {
+    const fade = el
+      .getAnimations()
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === 'opacity');
+    if (!fade) return -1;
+    fade.currentTime = 70;
+    return Number(getComputedStyle(el).opacity);
+  });
+  assert.ok(opacity > 0 && opacity < 1, 'Chat fades while the create action expands');
   const partial = await creation.locator('.project-submit').evaluate((el) => {
     const transition = el
       .getAnimations()
@@ -191,12 +209,32 @@ try {
   await dialog.getByText('team/Orbit').click();
   await dialog.getByRole('alert').waitFor();
   assert.deepEqual(await request(), { kind: 'repository', repo: 'team/Orbit' });
+  await field.fill('https://github.com/team/Other/tree/main');
+  await dialog.getByText(/select Code then HTTPS/).waitFor();
+  const clone = dialog.locator('button[aria-label="Clone & open"]');
+  assert.ok(await clone.isDisabled());
   await field.fill('https://github.com/team/Other.git');
+  await dialog.getByText(/Sign in to GitHub if prompted/).waitFor();
+  assert.ok(await clone.isEnabled());
+  const expanded = await clone.evaluate(async (button) => {
+    const row = button.closest('.project-match')!;
+    const animation = row
+      .getAnimations()
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows');
+    if (!animation) return false;
+    animation.pause();
+    animation.currentTime = 65;
+    const height = row.clientHeight;
+    animation.play();
+    await animation.finished;
+    return height > 0 && height < row.clientHeight;
+  });
+  assert.ok(expanded, 'The clone action expands smoothly');
   await field.press('Enter');
   await dialog.getByRole('alert').waitFor();
   assert.deepEqual(await request(), { kind: 'repository', repo: 'team/Other' });
   await field.fill('https://example.org/org/repo');
-  assert.equal(await dialog.locator('button[aria-label="Save & open"]').isDisabled(), true);
+  assert.ok(await clone.isDisabled());
   await field.fill('');
   await button('team/Studio').click();
   assert.deepEqual(await request(), { kind: 'saved', id: 'p1' });
@@ -206,19 +244,35 @@ try {
   await field.fill('New Folder');
   await dialog.getByText('Create folder “New Folder”').click();
   assert.deepEqual(await request(), { kind: 'create', name: 'New Folder' });
-  await button('File Explorer').click();
+  await page.evaluate('window.slowFolder=true');
+  await button('Open folder').click();
   assert.deepEqual(await request(), { kind: 'folder' });
+  await dialog.getByText(/Checking folder access/).waitFor();
+  await page.evaluate("window.folderReady('Atlas')");
+  await dialog.getByText(/Atlas.*Opening your workspace/).waitFor();
+  assert.ok(await button('Open folder').isDisabled());
+  await page.evaluate("window.finishFolder('That folder moved or was deleted.')");
+  await dialog.getByText(/That folder moved/).waitFor();
+  assert.ok(await button('Open folder').isEnabled());
   await button('Return to scratch').click();
   assert.deepEqual(await request(), { kind: 'scratch' });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
-  // Saved projects must not interrupt the first keystroke in a new chat.
+  // Cancelling the destination choice preserves the current editor.
   const message = page.getByLabel('Message', { exact: true });
   await message.fill('First conversation');
   await message.press('Enter');
   await page.locator('nav .chosen').getByText('First conversation').waitFor();
   await message.fill('Keep this reply');
   await button('New thread').click();
+  await button('Start a chat without a project').click();
+  assert.deepEqual(await request(), { kind: 'scratch' });
+  await page.keyboard.press('Escape');
+  await projects.waitFor({ state: 'detached' });
+  assert.equal(await message.inputValue(), 'Keep this reply');
+  await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await page.keyboard.type('Next task');
   const intro = page.locator('.intro h1');
   await intro.waitFor();
@@ -230,6 +284,8 @@ try {
   await page.locator('nav .chosen').getByText('First conversation').waitFor();
   assert.equal(await message.inputValue(), 'Keep this reply');
   await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await intro.waitFor();
   assert.equal(await message.inputValue(), 'Next task');
   assert.deepEqual(await request(), { kind: 'scratch' });
@@ -248,6 +304,8 @@ try {
   await page.waitForFunction('window.dirty === true && !!sessionStorage.getItem("hive.composer.v1")');
   await page.reload();
   await button('New thread').click();
+  await projects.getByText('Here').click();
+  await projects.waitFor({ state: 'detached' });
   await intro.getByRole('button', { name: basename(cwd) }).click();
   // The reloaded owner still has both editor drafts. A current desktop
   // confirms project switches in its main process.

@@ -54,6 +54,7 @@ const check: ArcadeCheck = async ({ page, dialog, grid, button, back }) => {
     ['Rooftop Rhythm', '.rr-menu'],
     ['Floe Fox', '.floe-fox'],
     ['Vault Tanks', '.vault-tanks'],
+    ['Emberwing', '.ember-flight'],
     ['Agent Roll', '[aria-label="Rolling course"]'],
     ['Rush League', 'iframe[title="Rush League"]'],
   ]) {
@@ -64,6 +65,6 @@ const check: ArcadeCheck = async ({ page, dialog, grid, button, back }) => {
     await back.click();
   }
   await button('Close game').click();
-  return 'Desktop Arcade opened all eight games and passed hover, cancelled press and keyboard checks';
+  return 'Desktop Arcade opened the bundled games and passed hover, cancelled press and keyboard checks';
 };
 export default check;

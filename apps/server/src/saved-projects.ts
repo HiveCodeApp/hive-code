@@ -55,13 +55,13 @@ export function labeledProjects(entries: SavedFolder[]) {
 export const sameRepository = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-const git = (args: string[], timeout: number, signal?: AbortSignal) =>
+const git = (args: string[], timeout: number, signal?: AbortSignal, desktopSignIn = false) =>
   promisify(execFile)('git', args, {
     windowsHide: true,
     timeout,
     signal,
     maxBuffer: 128 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(desktopSignIn ? {} : { GCM_INTERACTIVE: 'never' }) },
   });
 
 export async function origin(cwd: string) {
@@ -74,6 +74,37 @@ export async function origin(cwd: string) {
   }
 }
 
+// Git diagnostics can include credentials. Return only fixed messages.
+export function cloneFailure(error: unknown, desktop: boolean) {
+  const {
+    code,
+    stderr = '',
+    killed,
+  } = (error ?? {}) as NodeJS.ErrnoException & { stderr?: string; killed?: boolean };
+  if (code === 'ENOENT')
+    return desktop
+      ? 'Hive couldn’t find Git. Install Git from git-scm.com, restart Hive and try again.'
+      : 'Install Git on the host computer and restart Hive.';
+  if (killed) return 'The download timed out. Check your connection and try again.';
+  if (/could not resolve|failed to connect|connection (reset|timed out)|network is unreachable/i.test(stderr))
+    return 'Git couldn’t reach GitHub. Check your internet connection or VPN, then try again.';
+  if (
+    /authentication failed|repository not found|could not read username|terminal prompts disabled|error: 40[13]|user cancel/i.test(
+      stderr,
+    )
+  )
+    return desktop
+      ? 'Check that you can open this link on GitHub. For a private project, ask the owner for access and sign in with that account when Git prompts you.'
+      : 'Check the repository link and make sure Git on the host has access to it.';
+  if (/no space left|disk full/i.test(stderr))
+    return 'Free up disk space on the destination drive and try again.';
+  if (/permission denied|access is denied|read-only file system/i.test(stderr))
+    return 'Check that you have permission to save files in the destination folder.';
+  return desktop
+    ? 'Could not clone this project. Try cloning it in GitHub Desktop, then use the folder button above to open the downloaded folder.'
+    : 'Could not clone this project. Check the repository link and GitHub access on the host.';
+}
+
 export const githubUrl = 'https://github.com/';
 
 /**
@@ -83,20 +114,26 @@ export const githubUrl = 'https://github.com/';
 export async function clone(
   repo: string,
   target: string,
-  { source = githubUrl, signal }: { source?: string; signal?: AbortSignal } = {},
+  {
+    source = githubUrl,
+    signal,
+    desktopSignIn = false,
+  }: { source?: string; signal?: AbortSignal; desktopSignIn?: boolean } = {},
 ) {
   const redirect = source === githubUrl ? [] : ['-c', `url.${source}.insteadOf=${githubUrl}`];
   try {
-    await git([...redirect, 'clone', '--quiet', '--', githubUrl + repo + '.git', target], 300000, signal);
-  } catch {
+    await git(
+      [...redirect, 'clone', '--quiet', '--', githubUrl + repo + '.git', target],
+      300000,
+      signal,
+      desktopSignIn,
+    );
+  } catch (error) {
     // Only remove our empty reservation. Never delete files after a failed clone.
     try {
       rmdirSync(target);
     } catch {}
-    // Git's own message can contain a credential from its configuration.
-    throw new CatalogError(
-      'Could not clone the repository. Check Git, your connection and GitHub access. You can also open an existing checkout.',
-    );
+    throw new CatalogError(cloneFailure(error, desktopSignIn));
   }
 }
 

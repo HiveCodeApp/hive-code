@@ -104,6 +104,11 @@ try {
     await dialog.getByRole('img', { name: 'Project sample' }).waitFor();
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
+    // Let the transcript finish scrolling before hover starts the tooltip timer.
+    await guide.scrollIntoViewIfNeeded();
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
     await guide.hover();
     const tip = page.getByRole('tooltip', { name: url });
     await tip.waitFor();
@@ -152,8 +157,10 @@ try {
       const process = {platform:'win32', arch:'x64'};
       const require = () => ({
         webFrame: {getZoomFactor: () => 1},
-        ipcRenderer: {sendSync: () => undefined, send: (...args) => window.sent.push(args), on: () => {}},
-        contextBridge: {exposeInMainWorld: () => {}}
+        ipcRenderer: {sendSync: () => undefined, send: (...args) => window.sent.push(args), on: (name, handler) => {
+          if (name === 'hive:terminal-layout') window.layout = handler;
+        }},
+        contextBridge: {exposeInMainWorld: (name, bridge) => {window[name] = {closeBrowser: bridge.closeBrowser}}}
       });
       ${preload}
     })()`,
@@ -161,20 +168,75 @@ try {
     await page.reload();
     await load.waitFor();
     await local.waitFor();
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.style.setProperty('--terminal-side', '480px');
+      root.style.setProperty('--terminal-height', '250px');
+      document.addEventListener('transitionrun', (event) => {
+        const el = event.target;
+        if (!(el instanceof HTMLElement) || el.id !== 'link-menu' || event.propertyName !== 'opacity') return;
+        for (const animation of el.getAnimations()) animation.currentTime = 70;
+        el.dataset.mid = getComputedStyle(el).opacity;
+      });
+    });
     await guide.locator('strong').click();
+    const menu = page.locator('#link-menu:popover-open');
+    await menu.waitFor();
+    await page.waitForFunction(() => {
+      const opacity = Number(document.getElementById('link-menu')?.dataset.mid);
+      return opacity > 0 && opacity < 1;
+    });
+    const bounds = (await menu.boundingBox())!;
+    assert.ok(bounds.x + bounds.width <= 700 && bounds.y + bounds.height <= 550);
+    assert.equal(await menu.locator('strong').textContent(), 'example.org');
+    assert.deepEqual(await page.evaluate('window.sent'), []);
+    await menu.getByRole('button', { name: /Open in Hive/ }).click();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--terminal-side');
+      document.documentElement.style.removeProperty('--terminal-height');
+    });
     await guide.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await guide.click({ modifiers: ['Control'] });
+    await guide.click({ modifiers: ['Control', 'Shift'] });
+    await guide.press('Enter');
+    await menu.waitFor();
+    await menu.locator('button').first().dispatchEvent('click');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
     await chat.getByRole('link', { name: 'https://example.org/help' }).click({ button: 'middle' });
     await page.evaluate(() =>
       window.addEventListener('click', (event) => event.preventDefault(), { once: true }),
     );
     await guide.dispatchEvent('click', { button: 0, cancelable: true, bubbles: true });
     assert.deepEqual(await page.evaluate('window.sent'), [
-      ['hive:chat-link', url],
-      ['hive:chat-link', url],
-      ['hive:chat-link', 'https://example.org/help'],
+      ['hive:chat-link', url, 'hive'],
+      ['hive:chat-link', url, 'external'],
+      ['hive:chat-link', url, 'hive'],
+      ['hive:chat-link', url, 'external'],
+      ['hive:chat-link', 'https://example.org/help', 'external'],
     ]);
     assert.equal(context.pages().length, 1);
     assert.equal(page.url(), original);
+    const browserButton = page.getByRole('button', { name: 'Browser panel' });
+    await browserButton.click();
+    const address = page.getByLabel('Website address', { exact: true });
+    await address.fill('example.org/docs');
+    await address.dispatchEvent('keydown', { key: 'Enter' });
+    assert.equal(await page.evaluate('window.sent.length'), 5);
+    await address.press('Enter');
+    assert.deepEqual(await page.evaluate('window.sent.at(-1)'), [
+      'hive:chat-link',
+      'https://example.org/docs',
+      'hive',
+    ]);
+    await page.evaluate('window.layout(null, {height:0, side:360, visible:false, busy:false})');
+    await page.locator('#website-panel[inert]').waitFor({ state: 'attached' });
+    await browserButton.click();
+    assert.deepEqual(await page.evaluate('window.sent.at(-1)'), ['hive:close-browser']);
+    await page.evaluate('window.layout(null, {height:0, side:0, visible:false, busy:false})');
+    await page.locator('#website-panel').waitFor({ state: 'hidden' });
     await page.locator('.log').evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
@@ -186,9 +248,14 @@ try {
     assert.ok(await chat.locator('.chat-table').evaluate((el) => el.scrollWidth > el.clientWidth));
     assert.ok(await page.locator('.log').evaluate((el) => el.scrollWidth === el.clientWidth));
     await page.screenshot({ path: join(tmpdir(), 'hive-chat-links-mobile.png') });
+    await guide.scrollIntoViewIfNeeded();
     await guide.hover();
     await tip.waitFor();
     assert.equal(await tip.evaluate((el) => el.getAnimations().length), 0);
+    await guide.click();
+    await menu.waitFor();
+    assert.equal(await menu.evaluate((el) => el.getAnimations().length), 0);
+    await page.keyboard.press('Escape');
     await context.route('https://example.org/pixel', (route) => route.fulfill({ status: 404 }));
     await load.click();
     await chat.getByRole('button', { name: /Retry image/ }).waitFor();

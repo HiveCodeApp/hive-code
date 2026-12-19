@@ -39,7 +39,10 @@ function config(input) {
   val('speed', 1, 0.4, 2.5);
   val('spread', 1, 0.45, 1.5);
   val('yaw', defaultYaw, minYaw, maxYaw);
-  val('fov', 103, 65, 132);
+  val('fov', 103, 30, 150);
+  val('fovAxis', 0, 0, 3, true);
+  c.indicators = input.indicators === true;
+  val('cursorSpeed', 1, 0.25, 3);
   val('crossSize', 1, 0.4, 3);
   val('brightness', 1, 0.15, 1.25);
   val('life', 1, 0.4, 3);
@@ -122,6 +125,12 @@ export function aimBounds(c) {
     x: (wide * 10) / nearest + drift + 1.25 * c.size,
     y: top + drift * 0.51 + 1.18 * c.size,
   };
+}
+
+// Horizontal angles can refer to the current display or a game's reference aspect.
+export function cameraFocal(c, width, height) {
+  const span = [width, height, (height * 4) / 3, (height * 16) / 9][c.fovAxis ?? 0];
+  return span / (2 * Math.tan((c.fov * RAD) / 2));
 }
 
 class Game {

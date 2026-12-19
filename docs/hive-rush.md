@@ -10,6 +10,10 @@ Open the gamepad in the top bar to browse the games. Select a tile or search by 
 - Aim Relay captures the mouse during drills. Press **P** or **Esc** to pause and release it. Switching windows or finishing a drill also releases it.
 - Choose **Manage extensions** in the gallery or **Settings → Extensions** to change which games appear. Turning a game off revokes its access and ends its current session. [Local packages](extensions.md) can add new boards.
 
+## Emberwing
+
+Tap, click or press **Space** to lift the phoenix. Coast down between flaps. Each gate you clear earns a point and speeds up the canyon. The gaps narrow and gates start drifting at gate five. Hit a crystal or either edge of the canyon and the flight ends. Press **P** to pause or resume. Your best score lasts for the arcade session.
+
 ## Aim Relay
 
 Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge code** to play the same mix of settings and seed as a friend. Under **Playlists**, try the daily run, follow a circuit or build a custom sequence. Use the sliders beside **Start run** to edit a drill. Choose **Race against** for a live score difference against a simulated pace or your personal best.
@@ -17,7 +21,10 @@ Start with **Grid Rush** or open **View all** for 24 drills. Pick **Challenge co
 - Click targets to score. In tracking and charge drills hold the primary button. On a touchscreen tap or drag over the targets.
 - **Space** starts a run. **P** pauses, **R** restarts and leaving the game pauses it. In replay use **Space** to freeze, **← / →** to seek, **↑ / ↓** to change speed and **Esc** to return.
 - **Esc** or **P** pauses a run and releases the mouse. If capture fails or the game loses focus, choose **Resume** to try again.
-- Open **Settings** and choose **Valorant** under **Sensitivity scale**. Enter your in-game **Sensitivity** and **Mouse DPI**. Leave **Hive DPI** blank unless your mouse changes DPI outside Valorant. On Windows, leave **Raw mouse input** on and choose **Apply**. In a browser, leave **Direct cursor** off to turn the camera.
+- Open **Aim settings** to adjust the crosshair and input. Match the target game's **cm / 360°** and **FOV** first. Choose horizontal, vertical, or horizontal at the game's reference aspect ratio (4:3 or 16:9). For a fixed cursor view Hive may widen the view to fit the drill. Off-screen target arrows are off by default. **Test aim** runs a repeatable 10-second Grid Rush trial without saving a score or replacing your replay. Press **P** or **Esc** to return early. Choose **Apply** to save your changes.
+- With raw camera input, choose **Calibrate 10 cm**. Move horizontally 10 cm in one direction, even if the camera reaches its limit. Press **P** and accept the estimated Hive DPI to preserve your target distance. Adjusted input cannot measure hardware DPI.
+- Enter a game name and choose **Save profile** to store its aim settings locally. Saving again under the same name updates it. Load a profile and choose **Apply** to use it. To experiment with a faster sensitivity, save it under a different name.
+- To match Valorant, choose **Valorant** under **Sensitivity scale**. Enter your in-game **Sensitivity** and **Mouse DPI**. Leave **Hive DPI** blank unless your mouse changes DPI outside Valorant. On Windows, leave **Raw mouse input** on and choose **Apply**. In a browser, leave **Direct cursor** off to turn the camera.
 - **Carbon Grid** is the default arena. It skips scenic image loading and WebGL. Use the arena picker to change it. Saved drill overrides and challenge codes retain their own arenas.
 - In **Settings**, enter your mouse's hardware DPI. Choose a sensitivity scale and type your usual unzoomed sensitivity, or enter the distance you want for a full turn in **cm / 360°**. Changing scales preserves your rotation. For example, at 800 DPI, Valorant 0.4, CS2 1.2727 and The Finals 28 each give about 40.82 cm per turn.
 - DPI helps calculate physical distance. Changing it here does not reprogram your mouse. If you double your hardware DPI, halve sensitivity to keep the same distance. Browser pointer acceleration can affect the estimate when raw input is unavailable. Camera turns stop at the edges of the drill area. Turn off raw input on Windows or enable **Direct cursor** in a browser to move a reticle across a fixed view. This mode uses system mouse movement and keeps the reticle inside the game.

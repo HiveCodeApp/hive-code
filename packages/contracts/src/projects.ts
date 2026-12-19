@@ -9,10 +9,19 @@ export type ProjectChoices = {
 };
 export type LocalFolder = { id: string; label: string };
 export type ProjectSuggestion = { label: string; request: ProjectRequest };
-/** A thread in a project that isn't open. Its database is only read. */
+/** A sidebar summary from another project. */
 export type ProjectThread = Pick<
   Thread,
-  'id' | 'title' | 'provider' | 'status' | 'settled' | 'pinned' | 'snoozedUntil' | 'created' | 'activityAt'
+  | 'id'
+  | 'title'
+  | 'chatMode'
+  | 'provider'
+  | 'status'
+  | 'settled'
+  | 'pinned'
+  | 'snoozedUntil'
+  | 'created'
+  | 'activityAt'
 > & {
   project: string;
   /** It or one of its agents needs the owner, for an approval or a key. */

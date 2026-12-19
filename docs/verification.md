@@ -85,6 +85,7 @@ pnpm exec tsx tests/agent-library-browser.ts
 pnpm exec tsx tests/render-browser.ts
 pnpm exec tsx tests/workspace-browser.ts
 pnpm exec tsx tests/projects-browser.ts
+pnpm exec tsx tests/general-chat-browser.ts
 pnpm exec tsx tests/swarm-browser.ts
 pnpm exec tsx tests/separate-workers-browser.ts
 pnpm exec tsx tests/delegation-browser.ts

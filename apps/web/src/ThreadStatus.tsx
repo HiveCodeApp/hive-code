@@ -56,10 +56,23 @@ export function Elapsed({ start, end }: { start: number; end?: number }) {
   );
 }
 
-export function RemoteStatus({ waiting, compact }: { waiting?: true; compact: boolean }) {
-  const [Icon, label, tone] = states.approval;
+export function RemoteStatus({
+  waiting,
+  compact,
+  status,
+}: {
+  waiting?: true;
+  compact: boolean;
+  status: Thread['status'];
+}) {
+  const working = status === 'running' || status === 'queued';
+  const [Icon, label, tone] = states[!waiting && working ? status : 'approval'];
   return (
-    <span className={'thread-status ' + tone} aria-hidden={!waiting} data-tip={waiting && label}>
+    <span
+      className={'thread-status ' + tone}
+      aria-hidden={!waiting && !working}
+      data-tip={(waiting || working) && label}
+    >
       <Icon size={compact ? 14 : 16} aria-label={label} role="img" />
     </span>
   );

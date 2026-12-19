@@ -7,6 +7,10 @@
 1. Choose **Try the local demo** on the first screen and try **Try an approval**. Refresh before deciding. The same question should be waiting. Try `/key` for a [private key request](secrets.md), `/quota` for a pause or `/crash` for simulated interruption.
 2. Use the [chat mode picker](swarm.md) beside the model to choose **Swarm**, **Review**, **Zerg** or **Persistent**. Select the active mode again to return to Normal. In Swarm or Zerg, choose **Edit agents → Lead decides** to let the lead solve a task alone or select a team. To wait for several agents, open **Parallel** on a later assignment and check each prerequisite. To give each writer a separate checkout, start a live Git thread with **Own worktree** and select [**Edit agents → Separate Git worktrees**](swarm.md#separate-git-worktrees). Review individual worker approvals from the lead chat. The sidebar shows the mode on each thread.
 3. Use the clock to [schedule a prompt](schedules.md) once or on a repeating schedule. Select its next run to pause, edit or run it early. Open machine activity for load and running work. The Git button previews workspace changes, including changes made outside Hive. It filters common secret filenames, skips untracked directories and caps the list at 150 entries.
+
+   Open **Thread details** in the upper right or press **Ctrl+Shift+B** (**Command+Shift+B** on Mac) for status, permissions, recaps and Git totals.
+
+   Use the separate **Browser panel** beside it for a live website preview. Enter a local HTTP address such as `localhost:3000`. Drag the left edge to resize the preview or double-click to reset its width. Choose **Annotate** to pin feedback and add it to your draft. On Windows x64, you can also enter a web address or choose **Open in Hive** on a link to browse in the same right-hand space.
 4. Press the microphone or hold **Ctrl+Shift+D** to dictate. Choose **Review** to edit the transcript or **Send** to submit the draft when transcription finishes. Open **Settings → General → Voice** for pause detection, project spellings and optional local playback. See [voice and model downloads](voice.md).
 5. For live work, use **Settings → Providers** to create an isolated CLI sign-in. In browser mode run the displayed login command on the host. Confirm the email and plan, then choose a model and its reasoning level from the composer. **Auto** allows workspace edits and commands by default. To approve actions yourself, choose another [mode](windows.md) in **Settings → Threads → Default mode** or below the message box before you send. See [accounts and updates](windows.md).
 6. In a Git project a new thread starts in its own worktree, from a committed snapshot, with its edits kept apart. Turn the worktree control off in the composer to edit the project folder directly, or change the starting choice in **Settings → Isolated workspaces**. Threads see [what the others are working on](coordination.md). Separate checkouts can edit the same files in parallel. See [isolated threads](workspaces.md) for ownership and cleanup. Choose **Project changes → Review integration** to combine compatible edits in a [local review branch](workspaces.md#review-integration). Manage pins, preview cleanup or enable seven-day retention in **Settings → Isolated workspaces**.
@@ -32,6 +36,10 @@ During account setup, select the computer name next to **Accounts on** to switch
 To stop sharing a project’s chats, open that project and choose **Settings → Computers → Keep on this PC** (on a server, **Keep on this computer**). Hive removes existing copies on the other computers. See [how shared chats work](computers.md).
 
 ### Keyboard shortcuts
+
+When project selection is available, **New thread** lets you choose a saved project, open a folder, create a project or start a **General chat (no project)** in Scratch. Use General chat for questions or to sketch a plan. The usual agent permissions still apply.
+
+On desktop, to keep planning in a new folder, finish any running work and send or clear drafts in the chat. Choose **Open project** then **Create project**, enter a folder name and choose **Create & move chat**. Hive moves the conversation and its team into the new project. Files stay in Scratch. **Create & open** starts fresh.
 
 Press **Ctrl+N** for a new thread, **Ctrl+K** to find a thread or **Ctrl+,** to open Settings. On Mac, use Command in place of Ctrl. Some browsers reserve shortcuts such as Ctrl+N for their own windows.
 
@@ -73,7 +81,7 @@ The context stays out of the visible chat. It becomes part of the lead provider�
 
 In Hive desktop, right-click selected chat text for **Copy** and **Select All**. Right-click in the message box for **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Delete** and **Select All**. The web app uses your browser’s menu.
 
-Click a web link or focus it and press Enter. Hive desktop opens your default browser on this computer. In the browser, links open in a new tab. Hover over a link or focus it with Tab to check the destination first.
+Click a chat link or focus it and press Enter. On Windows x64, choose **Open in Hive** for a side panel or **Default browser** for your system browser. As in the terminal, **Ctrl+click** opens in Hive and **Ctrl+Shift+click** opens in your default browser. Middle-click also uses the default browser. In the web app, links open in a new tab. Hover over a link or focus it with Tab to check the destination first.
 
 Chat recognizes plain web addresses, Markdown links and reference links, including in agent replies. It also renders tables, task lists and strikethrough. Code samples stay literal. Only HTTP and HTTPS links open.
 
@@ -95,7 +103,7 @@ Right-click a thread, press the Menu key or **Shift+F10**, or touch and hold the
 
 **Pin** keeps a thread at the top of **Working**. Pinning a settled thread brings it back, and settling a thread removes its pin. You can reorder pinned and unpinned threads separately.
 
-On desktop, use **All projects** below search to narrow the list to one project. Hive remembers your filter on this device until you open a project it would hide. Opening a thread from another project switches to that project. Until then you can only open it. Use **Move to project** on an idle thread to move its conversation to another saved project. A thread with changes in its own worktree can’t move. Files and saved memories stay with the old project. Your next message starts a new session in the destination project.
+On desktop, use **All projects** below search to narrow the list to one project. Hive remembers your filter on this device until you open a project it would hide. Opening a thread from another project or Scratch switches the conversation in the same window. Runs, queues and schedules keep going across projects while Hive stays open. Hive still warns before discarding drafts or closing a terminal. Use **Move to project** on an idle thread to move its conversation to another saved project. A thread with changes in its own worktree can’t move. Files and saved memories stay with the old project. Your next message starts a new session in the destination project.
 
 Within each part of **Working**, active threads appear first, newest request first. Queued work and threads waiting for approval or review keep their place as replies stream. Finished threads appear below active ones, most recently finished first. **Settled** stays at the bottom. Click a heading to expand or collapse its list independently. Hive remembers these choices on this device and opens the lists temporarily during search.
 

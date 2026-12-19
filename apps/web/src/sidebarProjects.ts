@@ -46,7 +46,12 @@ export function useSidebarProjects(ready: boolean) {
       if (!response.ok) return;
       next = await response.json();
     }
-    if (version === request.current) startTransition(() => setCatalog(next));
+    if (version === request.current) {
+      // Native dialogs return focus even on Cancel. Do not animate an unchanged list.
+      startTransition(() =>
+        setCatalog((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next)),
+      );
+    }
   }, []);
   useEffect(() => {
     if (!ready && !projectDesktop) return;

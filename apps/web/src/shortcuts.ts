@@ -11,6 +11,7 @@ export { stroke, ariaShortcut, formatShortcut } from '../../../packages/contract
 const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? 'Meta+' : 'Ctrl+';
 export const defaults = {
   newThread: [mod + 'N'],
+  details: [mod + 'Shift+B'],
   search: [mod + 'K'],
   openProject: [mod + 'O'],
   terminal: defaultTerminal,
@@ -25,6 +26,7 @@ type Action = keyof typeof defaults;
 export type Bindings = Record<Action, string[]>;
 export const actions: { id: Action; label: string; group: string; desktop?: boolean }[] = [
   { id: 'newThread', label: 'New thread', group: 'Workspace' },
+  { id: 'details', label: 'Toggle thread details', group: 'Workspace' },
   { id: 'search', label: 'Find a thread', group: 'Workspace' },
   { id: 'openProject', label: 'Open project', group: 'Workspace' },
   { id: 'terminal', label: 'Toggle terminal', group: 'Workspace', desktop: true },
@@ -61,6 +63,8 @@ function readBindings(): Bindings {
     if (!stored) return defaults;
     const result = { ...defaults };
     for (const { id } of actions) if (isShortcut(stored[id])) result[id] = stored[id];
+    // Preserve older custom shortcuts that already occupy the new default.
+    if (!isShortcut(stored.details) && validateShortcut('details', result.details, result)) result.details = [];
     if (!actions.some(({ id }) => validateShortcut(id, result[id], result))) return result;
   } catch {
     /* Unavailable storage or invalid JSON. */
