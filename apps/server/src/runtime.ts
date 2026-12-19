@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import {
   mkdirSync,
+  readdirSync,
   realpathSync,
   statSync,
   readFileSync,
@@ -11,7 +12,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, relative, resolve, posix, win32 } from 'node:path';
-import { maxTurns } from '../../../packages/contracts/src/index.ts';
+import { maxTurns, type PermissionMode } from '../../../packages/contracts/src/index.ts';
 
 export type Project = {
   cwd: string;
@@ -62,12 +63,15 @@ export function checkProject(
 }
 export const restoreFolder = 'before-update.restore';
 
-export function openHome(directory = defaultHome()) {
+export function openHome(directory = defaultHome(), initialPermission?: PermissionMode) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const root = realpathSync(directory);
   // Windows synthesizes POSIX mode bits. The default lives in the user's private LocalAppData profile.
   if (process.platform !== 'win32' && (statSync(root).mode & 0o077) !== 0)
     throw Error('Hive state directory must be private (0700)');
+  // Older installations may have used Auto for years without a permission file.
+  // Check before creating Scratch or the lock, then seed only under the home lock.
+  const fresh = initialPermission && readdirSync(root).length === 0;
   const scratch = join(root, 'scratch');
   mkdirSync(scratch, { recursive: true });
   const lock = new DatabaseSync(join(root, 'host-lock.sqlite'));
@@ -82,6 +86,7 @@ export function openHome(directory = defaultHome()) {
   try {
     if (lstatSync(join(root, restoreFolder), { throwIfNoEntry: false }))
       throw Error('An update could not restore Hive’s databases. Recover them from before-update first');
+    if (fresh) writeFileSync(join(root, 'permission'), initialPermission, { flag: 'wx', mode: 0o600 });
   } catch (error) {
     lock.close();
     throw error;
