@@ -13,6 +13,7 @@ const workspace = { root: process.cwd(), contains: (path: string) => path !== 'o
 
 function fixture(permission: Permission) {
   const asked: string[] = [];
+  const commands: boolean[] = [];
   const input: RunProviderInput = {
     provider: 'codex',
     permission,
@@ -21,12 +22,13 @@ function fixture(permission: Permission) {
     signal: new AbortController().signal,
     onSteer() {},
     emit() {},
-    async approve(text) {
+    async approve(text, _cancelled, _auto, commandEligible) {
       asked.push(text);
+      commands.push(!!commandEligible?.());
       return false;
     },
   };
-  return { asked, input };
+  return { asked, input, commands };
 }
 
 type Reply = (message: unknown) => void;
@@ -58,7 +60,7 @@ function processStub(
 }
 
 async function claude(permission: Permission) {
-  const { input, asked } = fixture(permission);
+  const { input, asked, commands } = fixture(permission);
   const results = new Map<string, string>();
   let settings: Record<string, any> = {};
   const calls: [string, Record<string, unknown>][] = [
@@ -93,8 +95,13 @@ async function claude(permission: Permission) {
     (args) => (settings = JSON.parse(args[args.indexOf('--settings') + 1]!)),
   );
   await runClaude({ ...input, provider: 'claude' }, workspace, start, true);
-  return { results, asked, settings };
+  return { results, asked, settings, commands };
 }
+
+test('Claude offers a turn grant for shell commands but not edits', async () => {
+  const { commands } = await claude('ask');
+  assert.deepEqual(commands, [false, true]);
+});
 
 test(
   'Claude Auto-accept edits writes files in the project and asks before commands',
@@ -213,6 +220,57 @@ test(
   },
 );
 
+test('a shell grant covers queued and later commands only until the mode changes', async () => {
+  const run = await codex('auto');
+  try {
+    const shell = (id: string, extra = {}) =>
+      run.notify({
+        id,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'provider', command: id, cwd: workspace.root, ...extra },
+      });
+    shell('first');
+    shell('network', { networkApprovalContext: { host: 'example.invalid' } });
+    shell('queued');
+    await nextTick();
+    const approve = () =>
+      run.engine.command(randomUUID(), {
+        kind: 'decide',
+        id: run.id,
+        approval: run.t.approval!.id,
+        accept: true,
+        allowCommands: true,
+      });
+    assert.equal(run.t.approval?.canAllowCommands, true);
+    approve();
+    shell('later');
+    shell('outside', { cwd: 'outside' });
+    shell('child', { threadId: 'child' });
+    await nextTick();
+    for (const id of ['first', 'queued', 'later']) assert.equal(run.results.get(id), 'accept');
+    for (const id of ['outside', 'child']) assert.equal(run.results.get(id), 'decline');
+    assert.match(run.t.approval!.text, /network/);
+    assert.equal(run.t.approval?.canAllowCommands, undefined);
+    assert.throws(approve, /unavailable/);
+    run.engine.command(randomUUID(), {
+      kind: 'decide',
+      id: run.id,
+      approval: run.t.approval!.id,
+      accept: false,
+    });
+    await run.engine.setTurnPermission(run.id, run.t.active!.id, 'edits');
+    shell('after change');
+    await nextTick();
+    assert.match(run.t.approval!.text, /after change/);
+    await run.engine.setTurnPermission(run.id, run.t.active!.id, 'full');
+    await nextTick();
+    assert.equal(run.results.get('after change'), 'accept');
+    assert.equal(run.results.get('network'), 'decline');
+  } finally {
+    await run.finish();
+  }
+});
+
 test(
   'Codex Full access starts without a sandbox or approvals and keeps it for the turn',
   { timeout: 4000 },
@@ -222,6 +280,14 @@ test(
     assert.equal(run.seen.thread.sandbox, 'danger-full-access');
     assert.equal(run.seen.turn.approvalPolicy, 'never');
     assert.equal(run.seen.turn.sandboxPolicy.type, 'dangerFullAccess');
+    run.notify({
+      id: 'shell',
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'provider', command: 'git status' },
+    });
+    await nextTick();
+    assert.equal(run.results.get('shell'), 'accept');
+    assert.equal(run.t.approval, undefined);
     const turn = run.t.active!.id;
     await assert.rejects(run.engine.setTurnPermission(run.id, turn, 'ask'), /could not switch|Full access/);
     assert.equal(run.t.active?.permission, 'full');

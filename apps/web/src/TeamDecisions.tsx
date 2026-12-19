@@ -15,10 +15,17 @@ export function DecisionBody({ thread, pending, send }: Controls & { thread: Thr
   return (
     <>
       <pre>{approval.text}</pre>
-      {thread.provider === 'claude' && (
+      {approval.canAllowCommands ? (
         <p>
-          Only approve trusted operations. Shell commands may run with the host account’s full permissions.
+          Allowing shell commands covers all commands from this agent until this turn ends. They may run
+          outside the sandbox with your account permissions.
         </p>
+      ) : (
+        thread.provider === 'claude' && (
+          <p>
+            Only approve trusted operations. Shell commands may run with the host account’s full permissions.
+          </p>
+        )
       )}
       {[false, true].map((accept) => (
         <button
@@ -31,6 +38,23 @@ export function DecisionBody({ thread, pending, send }: Controls & { thread: Thr
           {accept ? 'Approve once' : 'Deny'}
         </button>
       ))}
+      {approval.canAllowCommands && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            void send({
+              kind: 'decide',
+              id: thread.id,
+              approval: approval.id,
+              accept: true,
+              allowCommands: true,
+            })
+          }
+        >
+          Allow shell commands this turn
+        </button>
+      )}
     </>
   );
 }

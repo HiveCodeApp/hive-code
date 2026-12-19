@@ -981,7 +981,7 @@ function App() {
         const layout = JSON.stringify([
           working.map((x) => [x.id, x.waitFor, x.pinned, x.title]),
           settled.map((x) => [x.id, x.waitFor, x.status, x.goalPaused, x.title]),
-          next.threads.filter((t) => t.swarmWorker && t.approval).map((t) => t.approval!.id),
+          next.threads.flatMap((t) => (t.approval ? [t.approval.id] : [])),
           next.threads.flatMap((t) => (t.secretRequest ? [t.secretRequest.id] : [])),
           queueLayout(next),
           next.checkingAccounts,
@@ -3483,12 +3483,14 @@ function App() {
               />
             )}
             {t?.approval && (
-              <details className="approval" key={t.approval.id} open>
-                <summary>
-                  <ShieldCheck size={15} /> Decision needed <ChevronRight size={14} />
-                </summary>
-                <DecisionBody thread={t} pending={!online || pending} send={send} />
-              </details>
+              <ViewTransition name="command-decision" default="thread-move">
+                <details className="approval" key={t.approval.id} open>
+                  <summary>
+                    <ShieldCheck size={15} /> Decision needed <ChevronRight size={14} />
+                  </summary>
+                  <DecisionBody thread={t} pending={!online || pending} send={send} />
+                </details>
+              </ViewTransition>
             )}
             {t && (
               <TeamDecisions

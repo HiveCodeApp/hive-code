@@ -79,6 +79,7 @@ type Decision = {
   secret?: SecretRequest;
   resolve: (yes: boolean) => void;
   eligibleForAuto?: () => boolean;
+  commandEligible?: () => boolean;
 };
 type Live = {
   assignment?: ComputeAssignment;
@@ -88,6 +89,7 @@ type Live = {
   includeContext?: boolean;
   done?: Promise<void>;
   decisions: Decision[];
+  allowCommands?: boolean;
   setPermission?: (mode: Permission) => Promise<void>;
   changingPermission?: boolean;
   steer?: Steer;
@@ -1971,12 +1973,29 @@ export class Engine {
           // Keep unresolved decisions reachable until the write succeeds, so
           // a rollback can deny every request, including this one.
           const decision = l.decisions[0];
-          this.showDecision(t, l.decisions.slice(1));
-          this.note(t, c.accept ? 'Approved once.' : 'Denied.');
+          if (c.allowCommands)
+            check(
+              c.accept && !l.changingPermission && decision.commandEligible?.(),
+              'Command approval unavailable',
+            );
+          const approved = new Set(
+            c.allowCommands ? l.decisions.filter((d) => d === decision || d.commandEligible?.()) : [decision],
+          );
+          const remaining = l.decisions.filter((d) => !approved.has(d));
+          this.showDecision(t, remaining);
+          this.note(
+            t,
+            c.allowCommands
+              ? 'Allowed shell commands for this turn.'
+              : c.accept
+                ? 'Approved once.'
+                : 'Denied.',
+          );
           effect = () => {
             if (l.decisions[0] !== decision) return;
-            l.decisions.shift();
-            decision.resolve(c.accept);
+            l.decisions = remaining;
+            if (c.allowCommands) l.allowCommands = true;
+            for (const d of approved) d.resolve(c.accept);
           };
           break;
         }
@@ -2282,9 +2301,10 @@ export class Engine {
     );
     job.permission = mode;
     t.permission = mode;
+    delete l.allowCommands;
     if (t.delegate || t.swarmWorker) job.requireAsk = mode === 'ask' || undefined;
-    // Recheck paths and sandbox eligibility at decision time. Never infer
-    // eligibility from approval text or approve a pending escalation.
+    // Recheck provider eligibility at decision time. Auto leaves Codex
+    // command escalations pending. Full access also covers eligible commands.
     const approved =
       mode === 'auto' || mode === 'full' ? l.decisions.filter((d) => d.eligibleForAuto?.()) : [];
     if (approved.length) {
@@ -3423,11 +3443,27 @@ export class Engine {
             update();
           }
         },
-        approve: async (text, cancelled, eligibleForAuto) => {
+        approve: async (text, cancelled, eligibleForAuto, commandCheck) => {
           delete job.settleIfEmpty;
           if (readOnly || !current() || cancelled?.aborted) return false;
-          const request = { text: redact(text), id: this.uid() };
-          return this.askOwner(t, l, current, { request, eligibleForAuto }, cancelled);
+          const commandEligible =
+            commandCheck && !t.parent && !restrictedAccess(t.personal) && !job.requireAsk
+              ? () => current() && !cancelled?.aborted && commandCheck()
+              : undefined;
+          const canAllow = commandEligible?.();
+          if (canAllow && l.allowCommands && !l.changingPermission) return true;
+          const request = {
+            text: redact(text),
+            id: this.uid(),
+            ...(canAllow && { canAllowCommands: true as const }),
+          };
+          return this.askOwner(
+            t,
+            l,
+            current,
+            { request, eligibleForAuto, commandEligible: canAllow ? commandEligible : undefined },
+            cancelled,
+          );
         },
         emit: (e) => {
           if (!current()) return;

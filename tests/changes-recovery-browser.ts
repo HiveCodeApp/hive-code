@@ -60,6 +60,13 @@ const approveFinal = 'Finalize the reviewed report?';
 const attempts: string[] = [];
 const writes: string[] = [];
 const simulation: Adapter = async (input) => {
+  if (input.prompt === 'Check commands') {
+    for (const command of ['git status', 'git diff']) {
+      if (!(await input.approve(command, undefined, undefined, () => true))) return;
+    }
+    input.emit({ type: 'text', text: 'Both checks finished.' });
+    return;
+  }
   attempts.push(input.prompt);
   assert.equal(input.cwd, cwd);
   if (input.prompt === stopRequest) {
@@ -266,6 +273,22 @@ try {
   assert.deepEqual(writes, ['draft', 'complete']);
   assert.equal(git('rev-parse', 'HEAD'), head);
   assert.equal(git('ls-files', '--stage'), index);
+  const allowCommands = button('Allow shell commands this turn');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const fading = (side: 'old' | 'new') =>
+    page.waitForFunction((side) => {
+      const pseudo = '::view-transition-' + side + '(command-decision)';
+      const opacity = Number(getComputedStyle(document.documentElement, pseudo).opacity);
+      return opacity > 0 && opacity < 1;
+    }, side);
+  await Promise.all([fading('new'), send('Check commands')]);
+  await Promise.all([fading('old'), allowCommands.click()]);
+  await page.getByText('Both checks finished.', { exact: true }).waitFor();
+  await status('Done');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await send('Check commands');
+  await allowCommands.waitFor();
+  await button('Deny').click();
   assert.deepEqual(errors, []);
   console.log(
     'Git recovery passed · filtered previews, refresh, reload, failed and interrupted retries, Stop',
